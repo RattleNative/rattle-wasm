@@ -9,7 +9,11 @@ const root = resolve("build/staging", id);
 const { compatibility_date } = JSON.parse(readFileSync("examples/events/wrangler.jsonc"));
 const { wrangler } = JSON.parse(readFileSync("package.json")).devDependencies;
 
-for (const [variant, entry] of [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]]) {
+const entries = process.argv.includes("--stats")
+  ? [["hono", "bench/events/hono-stats.js"], ["wasm", "examples/reports/worker.js"]]
+  : [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]];
+
+for (const [variant, entry] of entries) {
   const dir = resolve(root, variant);
   mkdirSync(dir, { recursive: true });
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));

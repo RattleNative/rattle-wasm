@@ -1,3 +1,4 @@
+import { statsInputs } from "./stats.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { measure } from "./client.js";
 
@@ -12,7 +13,8 @@ for (const variant of ["hono", "wasm"]) {
 }
 const clients = Number(process.argv[2] ?? 4);
 if (![4, 8].includes(clients)) throw new Error("Choose 4 or 8 concurrent requests");
-const result = await measure(endpoints, STAGE_KEY, { clients });
+const fixtures = process.argv.includes("--stats") ? statsInputs : undefined;
+const result = await measure(endpoints, STAGE_KEY, { clients, fixtures });
 writeFileSync("samples.json", JSON.stringify(result));
 console.log("Samples", result.samples.length, "failed", result.samples.filter(s => !s.ok).length);
 if (result.samples.some(s => !s.ok)) process.exitCode = 1;

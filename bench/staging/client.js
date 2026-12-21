@@ -16,7 +16,7 @@ export const inputs = [
   batch(1), batch(64),
 ];
 
-export async function measure(endpoints, key, { rounds = 8, clients = 4 } = {}) {
+export async function measure(endpoints, key, { rounds = 8, clients = 4, fixtures = inputs } = {}) {
   const started = Date.now();
   const samples = [];
   async function request(variant, input, phase, index) {
@@ -39,14 +39,14 @@ export async function measure(endpoints, key, { rounds = 8, clients = 4 } = {}) 
 
   const order = ["hono", "wasm"];
   for (const variant of order) {
-    await request(variant, inputs[3], "initial", 0);
-    for (const [i, input] of inputs.entries()) await request(variant, input, "warmup", i + 1);
+    await request(variant, fixtures.find(input => input.body.length === 16384) ?? fixtures[0], "initial", 0);
+    for (const [i, input] of fixtures.entries()) await request(variant, input, "warmup", i + 1);
   }
-  for (const [i, input] of inputs.entries()) {
+  for (const [i, input] of fixtures.entries()) {
     for (let round = 0; round < rounds; round++) {
       for (const variant of order) {
         await Promise.all(Array.from({ length: clients }, (_, lane) =>
-          request(variant, input, "timed", 6 + (i * rounds + round) * clients + lane)));
+          request(variant, input, "timed", fixtures.length + 1 + (i * rounds + round) * clients + lane)));
       }
       order.reverse();
     }

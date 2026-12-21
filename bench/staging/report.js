@@ -1,3 +1,4 @@
+import { statsInputs } from "./stats.js";
 import { readFileSync } from "node:fs";
 import { inputs } from "./client.js";
 import { sampledCpu } from "./sampled.js";
@@ -9,12 +10,13 @@ function percentiles(rows, key) {
   return [0.5, 0.95].map(p => values[Math.ceil(values.length * p) - 1]);
 }
 
-for (const path of process.argv.slice(2)) {
+const fixtures = process.argv.includes("--stats") ? statsInputs : inputs;
+for (const path of process.argv.slice(2).filter(arg => arg !== "--stats")) {
   const data = JSON.parse(readFileSync(path));
   if (Array.isArray(data)) {
     for (const variant of ["hono", "wasm"]) {
       const rows = data.filter(r => r.variant === variant);
-      for (const { label, count, meanUs } of sampledCpu(rows, inputs)) {
+      for (const { label, count, meanUs } of sampledCpu(rows, fixtures)) {
         console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
       }
       const starts = rows.filter(r => r.startupCpuTimeUs > 0);

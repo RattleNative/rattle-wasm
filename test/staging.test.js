@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { sampledCpu } from "../bench/staging/sampled.js";
 import { gate } from "../bench/staging/gate.js";
 import { inputs, measure } from "../bench/staging/client.js";
+import honoStats from "../bench/events/hono-stats.js";
+import { statsInputs } from "../bench/staging/stats.js";
 import hono from "../bench/events/hono.js";
 import { bindEvents } from "../examples/events/binding.js";
 import { createWorker } from "../examples/events/fetch.js";
@@ -33,6 +35,24 @@ test("the staging driver pairs exact responses and separates initial calls from 
   assert.equal(result.samples.filter(s => s.phase === "timed").length, inputs.length * 8);
   assert.equal(inputs.at(-1).body.length, 1048576);
   await assert.rejects(measure(endpoints, "wrong"), /returned 404/);
+});
+
+test("latency staging checks the same one-pass measurements in Hono and Wasm", async t => {
+  const wasm = new WebAssembly.Module(readFileSync("build/reports.wasm"));
+  const apps = {
+    hono: gate(honoStats),
+    wasm: gate(createWorker(bindEvents(wasm), { "/http/latency": "latency" })),
+  };
+  t.mock.method(globalThis, "fetch", (url, init) => {
+    const req = new Request(url, init);
+    req.headers.set("Content-Length", Buffer.byteLength(init.body));
+    return apps[url.hostname].fetch(req, { STAGE_KEY: "test" });
+  });
+  const endpoints = { hono: "https://hono", wasm: "https://wasm" };
+  assert.deepEqual(statsInputs.map(input => input.body.length), [16384, 1048576]);
+  const result = await measure(endpoints, "test", { fixtures: statsInputs, clients: 2, rounds: 1 });
+  assert.equal(result.samples.length, 14);
+  assert.ok(result.samples.every(s => s.ok && (s.phase === "initial") === s.first));
 });
 
 test("analytics weights only successful samples with an unambiguous response", () => {
