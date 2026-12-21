@@ -1,5 +1,13 @@
 #![dialect(Rattle)]
 
+use std::simd::prelude::{SimdPartialEq, u8x32};
+
+// Each set bit marks a line ending. Keep the mask until every line ending
+// in the block has been consumed, including adjacent empty records.
+fn endings(bytes: &[u8]) -> u64 {
+    u8x32::from_slice(bytes).simd_eq(u8x32::splat(10)).to_bitmask()
+}
+
 // Count every LF-terminated record and the final unterminated record.
 // CR is valid JSON whitespace. An empty line is an invalid document.
 pub fn summarize(bytes: &[u8]) -> (usize, usize, usize) {
@@ -7,11 +15,23 @@ pub fn summarize(bytes: &[u8]) -> (usize, usize, usize) {
     let mut valid = 0;
     let mut first_invalid = 0;
     let mut start = 0;
+    let mut offset = 0;
+    let mut mask = 0u64;
     while start < bytes.len() {
-        let mut end = start;
-        while end < bytes.len() && bytes[end] != 10 {
-            end += 1;
+        while mask == 0 && bytes.len() - offset >= 32 {
+            mask = endings(&bytes[offset..]);
+            offset += 32;
         }
+        let end = if mask != 0 {
+            let index = offset - 32 + mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            index
+        } else {
+            while offset < bytes.len() && bytes[offset] != 10 { offset += 1; }
+            let index = offset;
+            if offset < bytes.len() { offset += 1; }
+            index
+        };
         records += 1;
         if crate::valid_json(&bytes[start..end]) {
             valid += 1;

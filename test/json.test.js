@@ -71,3 +71,12 @@ test("batch framing counts blank lines, accepts CRLF, and never adds a trailing 
   assert.throws(() => json.valid(new Uint8Array(32729)), RangeError);
   assert.equal(json.valid(Buffer.from("null")), true);
 });
+
+test("line masks handle every block offset, adjacent delimiters, and scalar tails", () => {
+  for (let prefix = 0; prefix < 96; prefix++) {
+    for (let suffix = 0; suffix < 32; suffix++) {
+      const input = " ".repeat(prefix) + "0\n\n{\nnull\ntrue" + " ".repeat(suffix);
+      assert.deepEqual(json.summarize(Buffer.from(input)), { records: 5, valid: 3, firstInvalid: 2 });
+    }
+  }
+});

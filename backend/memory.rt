@@ -547,6 +547,9 @@ impl<'a, 'b> Frame<'a, 'b> {
             // Loads zero-extend to i64. The destination store narrows to its own width.
             Rvalue::Cast(from, to, op) | Rvalue::TruncatingCast(from, to, op)
                 if (unsigned(from) || matches!(from, Ty::Bool)) && unsigned(to) => self.scalar(op)?,
+            Rvalue::Unary(UnaryOp::TrailingZeros, Ty::Int(IntTy::U64), op) => {
+                format!("(i64.ctz {})", self.scalar(op)?)
+            }
             Rvalue::Unary(UnaryOp::Not, Ty::Bool, op) => {
                 format!("(i64.extend_i32_u (i64.eqz {}))", self.scalar(op)?)
             }
@@ -649,13 +652,17 @@ impl<'a, 'b> Frame<'a, 'b> {
                     format!("(i8x16.splat (i32.wrap_i64 {}))", self.scalar(*byte)?)
                 }
                 VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr, Ty::Int(IntTy::U8), Operand::Copy(a), Operand::Copy(b))) |
-                VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Ge, Ty::Int(IntTy::U8), Operand::Copy(a), Operand::Copy(b))) => {
+                VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Ge | BinaryOp::Eq, Ty::Int(IntTy::U8), Operand::Copy(a), Operand::Copy(b))) => {
                     let left = self.slots[*a as usize];
                     let right = self.slots[*b as usize];
                     if self.vector_bytes(left)? != count || self.vector_bytes(right)? != count {
                         return Err("vector sizes differ".into());
                     }
-                    let code = if matches!(&op, VectorOp::EachLane(_)) { "v128.or" } else { "i8x16.ge_u" };
+                    let code = match &op {
+                        VectorOp::EachLane(_) => "v128.or",
+                        VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Eq, ..)) => "i8x16.eq",
+                        _ => "i8x16.ge_u",
+                    };
                     format!("({code} (v128.load {}) (v128.load {}))",
                         add(&left.addr(), offset), add(&right.addr(), offset))
                 }
