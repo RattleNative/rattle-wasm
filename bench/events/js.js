@@ -39,4 +39,9 @@ function aggregate(bytes) {
   return { records, matched, sum };
 }
 
-export const js = { capacity: bodyLimit, field, aggregate };
+function prefix(bytes) {
+  const consumed = bytes.lastIndexOf(10) + 1;
+  return { ...aggregate(bytes.subarray(0, consumed)), consumed };
+}
+
+export const js = { capacity: bodyLimit, field, aggregate, prefix };

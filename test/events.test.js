@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { bindEvents, bodyLimit, keyLimit } from "../examples/events/binding.js";
+import { aggregateStream } from "../examples/events/stream.js";
 
 const module = new WebAssembly.Module(readFileSync("build/events.wasm"));
 const events = bindEvents(module);
@@ -138,6 +139,105 @@ test("event Fetch policy enforces method, path, body, and key limits", async () 
   assert.deepEqual(await summary.json(), { records: 1, matched: 1, sum: 3 });
 });
 
+test("event streams respect byte limits across arbitrary UTF-8 and CRLF splits", async () => {
+  assert.deepEqual(await (await aggregateStream(null, events)).json(), { records: 0, matched: 0, sum: 0 });
+  const line = Buffer.from('{"tag":"😀雪","ok":true,"value":17}\r\n');
+  const middle = Buffer.concat([line, Buffer.from([255, 10, 10]), line]);
+  for (let split = 0; split <= middle.length; split++) {
+    const chunks = [
+      Buffer.alloc(bodyLimit - split, 32), Buffer.from("\n"),
+      middle.subarray(0, split), middle.subarray(split), line.subarray(0, -2),
+    ];
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    const response = await aggregateStream(stream, events);
+    assert.equal(response.headers.get("Content-Type"), "application/json");
+    assert.deepEqual(await response.json(), { records: 6, matched: 3, sum: 51 });
+    assert.equal(stream.locked, false);
+  }
+  const exact = Buffer.from('{"ok":true,"value":99}'.padEnd(bodyLimit));
+  for (const ending of ["", "\n", "\r\n", " "]) {
+    const response = await aggregateStream(new Blob([exact, ending]).stream(), events);
+    if (ending.length && ending !== "\n") assert.equal(response.status, 413);
+    else assert.deepEqual(await response.json(), { records: 1, matched: 1, sum: 99 });
+  }
+});
+
+test("an oversized line cancels the input and discards earlier totals", async () => {
+  for (const fragmented of [true, false]) {
+    let canceled = false;
+    const stream = new ReadableStream({
+      start(controller) {
+        const bytes = Buffer.from('{"ok":true,"value":5}\n' + " ".repeat(bodyLimit + 1) + "\n");
+        if (fragmented) controller.enqueue(bytes.subarray(0, 17));
+        controller.enqueue(bytes.subarray(fragmented ? 17 : 0));
+      },
+      cancel() { canceled = true; },
+    });
+    const response = await aggregateStream(stream, events);
+    assert.equal(response.status, 413);
+    assert.equal(await response.text(), "");
+    assert.equal(canceled, true);
+    assert.equal(stream.locked, false);
+  }
+  const broken = new ReadableStream({ pull() { throw new Error("upload failed"); } });
+  await assert.rejects(aggregateStream(broken, events), /upload failed/);
+  assert.equal(broken.locked, false);
+});
+
+test("a byte reader uses bounded views and keeps request state outside Wasm", async () => {
+  await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+    const row = Buffer.from('{"ok":true,"value":' + i + '}\n');
+    const count = Math.ceil((bodyLimit + 1) * 4 / row.length);
+    const bytes = Buffer.from(row.toString().repeat(count));
+    let offset = 0;
+    let released = false;
+    const body = {
+      getReader({ mode }) {
+        assert.equal(mode, "byob");
+        return {
+          async readAtLeast(minimum, view) {
+            assert.equal(view.length, bodyLimit + 1);
+            assert.ok(minimum > 0 && minimum <= view.length);
+            await Promise.resolve();
+            assert.equal(events.field(Buffer.from("{}"), "x".repeat(keyLimit)).status, 404);
+            if (offset === bytes.length) return { done: true };
+            const n = bytes.copy(view, 0, offset, offset + minimum);
+            offset += n;
+            return { done: false, value: new Uint8Array(view.buffer.transfer(), 0, n) };
+          },
+          releaseLock() { released = true; },
+        };
+      },
+    };
+    const result = await aggregateStream(body, events);
+    assert.deepEqual(await result.json(), { records: count, matched: count, sum: count * i });
+    assert.equal(released, true);
+  }));
+});
+
+test("streaming preserves the exact numeric token above the JS safe integer range", async () => {
+  const row = '{"ok":true,"value":4294967295}\n';
+  const block = Buffer.from(row.repeat(1024));
+  let remaining = 2048;
+  const input = new ReadableStream({
+    pull(controller) {
+      if (remaining-- > 0) controller.enqueue(block);
+      else {
+        controller.enqueue(Buffer.from(row));
+        controller.close();
+      }
+    },
+  });
+  const result = await aggregateStream(input, events);
+  const sum = 2097153n * 4294967295n;
+  assert.equal(await result.text(), `{"records":2097153,"matched":2097153,"sum":${sum}}`);
+});
+
 test("workerd isolates concurrent selections and sums fragmented event batches", async t => {
   const { createTestHarness } = await import("wrangler");
   const server = createTestHarness({ workers: [{ configPath: "./examples/events/wrangler.jsonc" }] });
@@ -156,6 +256,11 @@ test("workerd isolates concurrent selections and sums fragmented event batches",
   assert.equal((await post("/field?key=k", " ".repeat(bodyLimit + 1))).status, 413);
   assert.equal((await post("/field?key=k", '{"k":1,"bad":}')).status, 400);
   assert.equal((await post("/field?key=k", '{"nested":{"k":2}}')).status, 404);
+  const large = '{"ok":true,"value":11,"tag":"雪"}\n'.repeat(65536);
+  assert.deepEqual(await (await post("/events", large)).json(), {
+    records: 65536, matched: 65536, sum: 720896,
+  });
+  assert.equal((await post("/events", large + "x".repeat(bodyLimit + 1))).status, 413);
   const full = "x".repeat(bodyLimit - 8);
   assert.equal(await (await post("/field?key=k", '{"k":"' + full + '"}')).text(), '"' + full + '"');
   await Promise.all(Array.from({ length: 32 }, async (_, i) => {
@@ -173,6 +278,13 @@ test("Hono, plain JS, and Wasm return identical statuses and bytes on the benchm
   const { default: plain } = await import("../bench/events/plain.js");
   const { createWorker } = await import("../examples/events/fetch.js");
   const workers = [hono, plain, createWorker(events)];
+  for (const worker of workers) {
+    const row = '{"ok":true,"value":7,"tag":"雪"}\n';
+    const response = await worker.fetch(new Request("https://example.org/events", {
+      method: "POST", body: row.repeat(8192),
+    }));
+    assert.deepEqual(await response.json(), { records: 8192, matched: 8192, sum: 57344 });
+  }
   for (const { path, body, status, expected, label } of cases) {
     for (const worker of workers) {
       const result = await worker.fetch(new Request("https://example.org" + path, { method: "POST", body }));

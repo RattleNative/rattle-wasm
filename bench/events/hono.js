@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { readBody } from "../../worker/body.js";
+import { aggregateStream } from "../../examples/events/stream.js";
 import { js } from "./js.js";
 
 const app = new Hono();
@@ -12,9 +13,5 @@ app.post("/field", async c => {
   if (status !== 200) return c.body(null, status);
   return c.body(body, 200, { "Content-Type": "application/json" });
 });
-app.post("/events", async c => {
-  const bytes = await readBody(c.req.raw, js.capacity);
-  if (!bytes) return c.body(null, 413);
-  return c.json(js.aggregate(bytes));
-});
+app.post("/events", c => aggregateStream(c.req.raw.body, js));
 export default app;
