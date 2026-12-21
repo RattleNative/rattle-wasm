@@ -5,7 +5,7 @@ use codegen::Unit;
 use layout::{Concrete, Environment, ItemMap, Types, View};
 use limits::CompilationConfig;
 use mir::{BinaryOp, Body, BulkOp, Declaration, Entry, Function, FunctionRef, GenericArg, IntTy,
-    Constant, Intrinsic, Place, Projection, Term, Operand, Rvalue, Statement, Ty, UnaryOp};
+    Constant, Intrinsic, Place, Projection, Term, Operand, Rvalue, Statement, Ty, UnaryOp, VectorOp};
 
 #[derive(Clone, PartialEq, Eq)]
 struct Instance {
@@ -408,6 +408,11 @@ impl<'a, 'b> Frame<'a, 'b> {
                 return self.read_at(slot, &src);
             }
             Rvalue::AddressOf(place) => format!("(i64.extend_i32_u {})", self.place(place)?.0),
+            Rvalue::AlignOf(ty) => {
+                let ty = self.env.resolve(ty).map_err(|_| "unknown type")?;
+                let align = self.module.types.layout(ty).map_err(|_| "unknown alignment")?.align();
+                format!("(i64.const {align})")
+            }
             Rvalue::SizeOf(ty) => {
                 let ty = self.env.resolve(ty).map_err(|_| "unknown type")?;
                 let size = self.module.types.layout(ty).map_err(|_| "unknown size")?.size();
@@ -606,6 +611,61 @@ impl<'a, 'b> Frame<'a, 'b> {
         self.module.intern(Instance { id, args })
     }
 
+    fn vector_bytes(&self, slot: Slot) -> Result<u64, String> {
+        if let View::Simd(element, count) = self.module.types.view(slot.ty) {
+            if matches!(count, 16 | 32 | 64)
+                && matches!(self.module.types.view(element), View::Scalar(Ty::Int(IntTy::I8 | IntTy::U8))) {
+                return Ok(count);
+            }
+        }
+        Err("expected a 16-, 32-, or 64-byte vector".into())
+    }
+
+    // Split wider byte vectors into consecutive Wasm SIMD blocks. Each
+    // operation reads the entire block before overwriting its destination.
+    fn vector(&mut self, dst: Slot, op: VectorOp) -> Result<(), String> {
+        if let VectorOp::ToBitmask(Operand::Copy(n)) = op {
+            let src = self.slots[n as usize];
+            let count = self.vector_bytes(src)?;
+            let mut bits = String::from("(i64.const 0)");
+            for i in 0..count / 16 {
+                let addr = add(&src.addr(), i * 16);
+                let mask = format!("(i64.extend_i32_u (i8x16.bitmask (v128.load {addr})))");
+                bits = format!("(i64.or {bits} (i64.shl {mask} (i64.const {})))", i * 16);
+            }
+            return self.set(dst, &bits, u64::MAX);
+        }
+        let count = self.vector_bytes(dst)?;
+        if let VectorOp::FromArray(Operand::Copy(n)) = op {
+            let src = self.slots[n as usize];
+            if src.size != count { return Err("array size differs from vector".into()); }
+            self.copy(count, &dst.addr(), &src.addr());
+            return Ok(());
+        }
+        for i in 0..count / 16 {
+            let offset = i * 16;
+            let value = match &op {
+                VectorOp::EachLane(Rvalue::Operand(byte)) => {
+                    format!("(i8x16.splat (i32.wrap_i64 {}))", self.scalar(*byte)?)
+                }
+                VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr, Ty::Int(IntTy::U8), Operand::Copy(a), Operand::Copy(b))) |
+                VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Ge, Ty::Int(IntTy::U8), Operand::Copy(a), Operand::Copy(b))) => {
+                    let left = self.slots[*a as usize];
+                    let right = self.slots[*b as usize];
+                    if self.vector_bytes(left)? != count || self.vector_bytes(right)? != count {
+                        return Err("vector sizes differ".into());
+                    }
+                    let code = if matches!(&op, VectorOp::EachLane(_)) { "v128.or" } else { "i8x16.ge_u" };
+                    format!("({code} (v128.load {}) (v128.load {}))",
+                        add(&left.addr(), offset), add(&right.addr(), offset))
+                }
+                _ => return Err(format!("unsupported byte vector operation {op:?}")),
+            };
+            self.wat.push_str(&format!("(v128.store {} {value})\n", add(&dst.addr(), offset)));
+        }
+        Ok(())
+    }
+
     fn body(&mut self, mut body: Body, depth: u32) -> Result<(), String> {
         // Facts apply only to a straight-line run of assignments. Do not carry
         // them into a loop, across a call, or through a control-flow join.
@@ -669,6 +729,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                     call.push(')');
                     self.set(self.slots[n as usize], &call, u64::MAX)?;
                 }
+                Statement::Vector(n, op) => self.vector(self.slots[n as usize], op)?,
                 Statement::WithStorage(n, ty, inner) => {
                     let tmp = self.alloc(ty)?;
                     let dst = self.slots[n as usize];

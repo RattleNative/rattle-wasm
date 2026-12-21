@@ -358,3 +358,28 @@ test("byte repeats and unsigned shifts preserve widths and enforce strict counts
     }
   }
 });
+
+test("SIMD byte masks preserve lane order across 128-bit blocks", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-simd-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "simd.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "high_bits"]);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const base = api.__input_base.value;
+    const view = new DataView(api.memory.buffer, base);
+    const bytes = new Uint8Array(view.buffer, view.byteLength + base - 64);
+    view.setBigUint64(0, BigInt(bytes.byteOffset), true);
+    view.setBigUint64(8, 64n, true);
+    for (let i = 0; i <= 64; i++) {
+      bytes.fill(127);
+      if (i === 64) bytes.fill(255);
+      else bytes[i] = 128;
+      api["vectors::high_bits"](base + 16, base);
+      const mask = i === 64 ? 0xffffffffffffffffn : 1n << BigInt(i);
+      assert.equal(view.getBigUint64(16, true), BigInt.asUintN(16, mask | (mask >> 16n)));
+      assert.equal(view.getBigUint64(24, true), BigInt.asUintN(32, mask));
+      assert.equal(view.getBigUint64(32, true), mask);
+    }
+  }
+});

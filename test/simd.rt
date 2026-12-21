@@ -1,0 +1,13 @@
+#![dialect(Rattle)]
+
+use std::simd::prelude::{SimdPartialOrd, u8x16, u8x32, u8x64};
+
+pub fn high_bits(bytes: &[u8]) -> (u64, u64, u64) {
+    let a = u8x16::from_slice(bytes);
+    let b = u8x32::from_slice(bytes);
+    let c = u8x64::from_slice(bytes);
+    let both = a | u8x16::from_slice(&bytes[16..]);
+    (both.simd_ge(u8x16::splat(128)).to_bitmask(),
+        b.simd_ge(u8x32::splat(128)).to_bitmask(),
+        c.simd_ge(u8x64::splat(128)).to_bitmask())
+}

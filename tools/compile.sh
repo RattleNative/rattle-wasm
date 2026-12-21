@@ -33,7 +33,7 @@ trap 'rm -rf "$tmp"' EXIT
 node "$sdk/wat2wasm.cjs" "$tmp/mod.wat" -o "$tmp/mod.wasm"
 if [[ $optimize == true ]]; then
     # Keep the original WAT for inspecting MIR lowering. Preserve observable traps.
-    node "$sdk/wasm-opt.cjs" --enable-multivalue --enable-bulk-memory \
+    node "$sdk/wasm-opt.cjs" --enable-multivalue --enable-bulk-memory --enable-simd \
         -O3 --always-inline-max-function-size=80 --converge "$tmp/mod.wasm" -o "$tmp/optimized.wasm"
     mv "$tmp/optimized.wasm" "$tmp/mod.wasm"
 fi
