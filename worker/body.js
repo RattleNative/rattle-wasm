@@ -1,7 +1,5 @@
-const bodyLimit = 65536;
-
 // Stop at the limit even when the client omits Content-Length.
-export async function readBody(request) {
+export async function readBody(request, bodyLimit = 65536) {
   if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   let buffer;

@@ -25,3 +25,10 @@ test("chunked bodies enforce the limit without a Content-Length", async () => {
   assert.equal((await readBody(request(chunk, chunk))).length, 65536);
   assert.equal(await readBody(request(chunk, chunk, Uint8Array.of(1))), null);
 });
+
+test("a Worker can cap fragmented input at its Wasm buffer capacity", async () => {
+  const chunk = Uint8Array.of(1, 2);
+  assert.deepEqual(await readBody(request(chunk, chunk), 4), Uint8Array.of(1, 2, 1, 2));
+  assert.equal(await readBody(request(chunk, chunk), 3), null);
+  assert.equal(await readBody(request(chunk), 1), null);
+});
