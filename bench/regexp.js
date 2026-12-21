@@ -1,4 +1,4 @@
 import { createWorker } from "../examples/router/fetch.js";
-import { match } from "./lookup/hono.js";
+import { smallRouter } from "./lookup/hono.js";
 
-export default createWorker(match);
+export default createWorker(smallRouter());
