@@ -1,0 +1,1738 @@
+{
+  "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "kernel": "7.3.8-4-omarchy",
+  "clients": 12,
+  "requests": 5000,
+  "rounds": 6,
+  "runs": {
+    "hono": [
+      {
+        "initial_kib": 58352,
+        "peak_kib": 237972,
+        "end_private_kib": 234108,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 26.0135852,
+            "p50_us": 315.051,
+            "p95_us": 382.919,
+            "path": "small object",
+            "rps": 35219.62308917344
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 43.736187400000006,
+            "p50_us": 466.485,
+            "p95_us": 1108.12,
+            "path": "numeric array",
+            "rps": 21183.858760536492
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 47.084144,
+            "p50_us": 539.763,
+            "p95_us": 617.088,
+            "path": "late syntax error",
+            "rps": 19950.634787701627
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 54.852734600000005,
+            "p50_us": 592.101,
+            "p95_us": 949.722,
+            "path": "long string",
+            "rps": 17207.067113157478
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 47.940577,
+            "p50_us": 546.185,
+            "p95_us": 663.506,
+            "path": "string IDs",
+            "rps": 19874.326208668277
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 83.0416292,
+            "p50_us": 943.38,
+            "p95_us": 1221.542,
+            "path": "events",
+            "rps": 11572.818744707462
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 89.999347,
+            "p50_us": 992.782,
+            "p95_us": 1370.803,
+            "path": "events, 1 invalid",
+            "rps": 10657.928393177612
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 93.35573699999999,
+            "p50_us": 1021.096,
+            "p95_us": 1324.686,
+            "path": "events, 4 invalid",
+            "rps": 10331.633598458411
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 95.5365714,
+            "p50_us": 1067.493,
+            "p95_us": 1178.812,
+            "path": "events, 8 invalid",
+            "rps": 10095.662092277753
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 105.1223978,
+            "p50_us": 1177.81,
+            "p95_us": 1309.938,
+            "path": "events, 16 invalid",
+            "rps": 9189.652728187986
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 125.9409228,
+            "p50_us": 1424.293,
+            "p95_us": 1629.999,
+            "path": "events, 32 invalid",
+            "rps": 7697.907197374799
+          }
+        ]
+      },
+      {
+        "initial_kib": 58128,
+        "peak_kib": 239280,
+        "end_private_kib": 236252,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 29.9013448,
+            "p50_us": 340.929,
+            "p95_us": 423.334,
+            "path": "small object",
+            "rps": 30961.37343265478
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 43.9645856,
+            "p50_us": 465.043,
+            "p95_us": 1109.842,
+            "path": "numeric array",
+            "rps": 21218.268350215174
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 48.694284399999994,
+            "p50_us": 554.912,
+            "p95_us": 611.838,
+            "path": "late syntax error",
+            "rps": 19310.220539016384
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 54.4434094,
+            "p50_us": 596.589,
+            "p95_us": 663.445,
+            "path": "long string",
+            "rps": 17342.302480825732
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 50.5866584,
+            "p50_us": 548.75,
+            "p95_us": 617.428,
+            "path": "string IDs",
+            "rps": 18784.55773954717
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 84.5817804,
+            "p50_us": 957.086,
+            "p95_us": 1058.146,
+            "path": "events",
+            "rps": 11379.09626243433
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 91.0358182,
+            "p50_us": 996.22,
+            "p95_us": 1148.935,
+            "path": "events, 1 invalid",
+            "rps": 10548.298354416513
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 92.1219844,
+            "p50_us": 1027.989,
+            "p95_us": 1129.8,
+            "path": "events, 4 invalid",
+            "rps": 10466.612359601779
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 96.73773759999999,
+            "p50_us": 1086.388,
+            "p95_us": 1172.5,
+            "path": "events, 8 invalid",
+            "rps": 9964.151652746063
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 107.225507,
+            "p50_us": 1202.186,
+            "p95_us": 1386.562,
+            "path": "events, 16 invalid",
+            "rps": 9001.195711637376
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 126.811978,
+            "p50_us": 1422.73,
+            "p95_us": 1701.503,
+            "path": "events, 32 invalid",
+            "rps": 7643.090259512172
+          }
+        ]
+      },
+      {
+        "initial_kib": 58340,
+        "peak_kib": 239692,
+        "end_private_kib": 235856,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 29.2679056,
+            "p50_us": 336.171,
+            "p95_us": 408.176,
+            "path": "small object",
+            "rps": 31500.44904520123
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 45.212613,
+            "p50_us": 468.91,
+            "p95_us": 1229.367,
+            "path": "numeric array",
+            "rps": 20577.81466456232
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 49.2310228,
+            "p50_us": 552.226,
+            "p95_us": 619.663,
+            "path": "late syntax error",
+            "rps": 19137.016838071697
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 58.566655,
+            "p50_us": 617.859,
+            "p95_us": 747.572,
+            "path": "long string",
+            "rps": 16185.35798258473
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 60.4525388,
+            "p50_us": 582.072,
+            "p95_us": 1080.177,
+            "path": "string IDs",
+            "rps": 15758.202112683248
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 85.98629519999999,
+            "p50_us": 961.995,
+            "p95_us": 1044.33,
+            "path": "events",
+            "rps": 11178.003713252352
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 91.1205656,
+            "p50_us": 988.465,
+            "p95_us": 1327.902,
+            "path": "events, 1 invalid",
+            "rps": 10544.317425558167
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 91.3510634,
+            "p50_us": 1020.385,
+            "p95_us": 1116.726,
+            "path": "events, 4 invalid",
+            "rps": 10566.715658046254
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 96.415034,
+            "p50_us": 1077.792,
+            "p95_us": 1172.61,
+            "path": "events, 8 invalid",
+            "rps": 9985.374681324007
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 106.2697984,
+            "p50_us": 1183.831,
+            "p95_us": 1281.154,
+            "path": "events, 16 invalid",
+            "rps": 9109.78765168794
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 125.925504,
+            "p50_us": 1413.883,
+            "p95_us": 1602.967,
+            "path": "events, 32 invalid",
+            "rps": 7701.775045962961
+          }
+        ]
+      },
+      {
+        "initial_kib": 58320,
+        "peak_kib": 239272,
+        "end_private_kib": 236256,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 30.5264124,
+            "p50_us": 349.976,
+            "p95_us": 419.697,
+            "path": "small object",
+            "rps": 30257.45542340047
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 46.550171199999994,
+            "p50_us": 483.116,
+            "p95_us": 1247.671,
+            "path": "numeric array",
+            "rps": 20027.59177285436
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 63.739787,
+            "p50_us": 606.819,
+            "p95_us": 1232.402,
+            "path": "late syntax error",
+            "rps": 14718.280729604368
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 76.5529274,
+            "p50_us": 664.597,
+            "p95_us": 1432.708,
+            "path": "long string",
+            "rps": 12369.686955978075
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 52.142312,
+            "p50_us": 579.207,
+            "p95_us": 770.285,
+            "path": "string IDs",
+            "rps": 18300.663890987893
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 98.1938172,
+            "p50_us": 982.404,
+            "p95_us": 2034.498,
+            "path": "events",
+            "rps": 9786.53641992393
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 89.32071619999999,
+            "p50_us": 990.549,
+            "p95_us": 1191.456,
+            "path": "events, 1 invalid",
+            "rps": 10715.52142056199
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 97.6109828,
+            "p50_us": 1060.12,
+            "p95_us": 1451.654,
+            "path": "events, 4 invalid",
+            "rps": 9861.904247911703
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 98.23448979999999,
+            "p50_us": 1086.158,
+            "p95_us": 1325.457,
+            "path": "events, 8 invalid",
+            "rps": 9823.784374565997
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 107.1423296,
+            "p50_us": 1195.223,
+            "p95_us": 1312.643,
+            "path": "events, 16 invalid",
+            "rps": 9022.935544226839
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 154.666055,
+            "p50_us": 1477.362,
+            "p95_us": 3034.183,
+            "path": "events, 32 invalid",
+            "rps": 6263.830200401613
+          }
+        ]
+      },
+      {
+        "initial_kib": 58168,
+        "peak_kib": 238052,
+        "end_private_kib": 234540,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 28.7441764,
+            "p50_us": 331.723,
+            "p95_us": 475.553,
+            "path": "small object",
+            "rps": 32070.99152582418
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 47.5886144,
+            "p50_us": 476.524,
+            "p95_us": 1208.137,
+            "path": "numeric array",
+            "rps": 19628.305915580015
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 50.7561192,
+            "p50_us": 563.397,
+            "p95_us": 701.546,
+            "path": "late syntax error",
+            "rps": 18543.16719520874
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 57.4090792,
+            "p50_us": 614.604,
+            "p95_us": 780.524,
+            "path": "long string",
+            "rps": 16500.761247769482
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 52.8907618,
+            "p50_us": 566.483,
+            "p95_us": 733.777,
+            "path": "string IDs",
+            "rps": 18023.20902696029
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 86.9795106,
+            "p50_us": 957.065,
+            "p95_us": 1327.08,
+            "path": "events",
+            "rps": 11081.266330503746
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 88.0164266,
+            "p50_us": 980.419,
+            "p95_us": 1262.82,
+            "path": "events, 1 invalid",
+            "rps": 10929.373027510474
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 93.1592318,
+            "p50_us": 1035.142,
+            "p95_us": 1420.826,
+            "path": "events, 4 invalid",
+            "rps": 10320.431182991271
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 98.48309540000001,
+            "p50_us": 1075.598,
+            "p95_us": 1479.506,
+            "path": "events, 8 invalid",
+            "rps": 9813.844192547882
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 107.71267080000001,
+            "p50_us": 1185.424,
+            "p95_us": 1626.842,
+            "path": "events, 16 invalid",
+            "rps": 8963.73312837411
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 126.354371,
+            "p50_us": 1402.992,
+            "p95_us": 1919.111,
+            "path": "events, 32 invalid",
+            "rps": 7685.469811578334
+          }
+        ]
+      },
+      {
+        "initial_kib": 58980,
+        "peak_kib": 237620,
+        "end_private_kib": 233100,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 34.0893594,
+            "p50_us": 365.145,
+            "p95_us": 572.614,
+            "path": "small object",
+            "rps": 27307.539519908114
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 47.9170052,
+            "p50_us": 484.278,
+            "p95_us": 1378.447,
+            "path": "numeric array",
+            "rps": 19397.85158086128
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 50.505875999999994,
+            "p50_us": 557.536,
+            "p95_us": 696.607,
+            "path": "late syntax error",
+            "rps": 18606.06515451057
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 56.853938199999995,
+            "p50_us": 611.918,
+            "p95_us": 887.846,
+            "path": "long string",
+            "rps": 16656.741247691993
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 52.6597188,
+            "p50_us": 563.657,
+            "p95_us": 687.53,
+            "path": "string IDs",
+            "rps": 18092.43366463474
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 85.8807186,
+            "p50_us": 955.653,
+            "p95_us": 1144.818,
+            "path": "events",
+            "rps": 11205.332318243773
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 88.073769,
+            "p50_us": 988.044,
+            "p95_us": 1146.23,
+            "path": "events, 1 invalid",
+            "rps": 10907.831931095907
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 91.10921339999999,
+            "p50_us": 1023.62,
+            "p95_us": 1278.439,
+            "path": "events, 4 invalid",
+            "rps": 10582.958994318848
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 98.3673502,
+            "p50_us": 1085.587,
+            "p95_us": 1472.503,
+            "path": "events, 8 invalid",
+            "rps": 9811.329410901193
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 114.4719036,
+            "p50_us": 1215.3,
+            "p95_us": 1606.013,
+            "path": "events, 16 invalid",
+            "rps": 8413.044688276168
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 237.1163498,
+            "p50_us": 2717.288,
+            "p95_us": 3077.124,
+            "path": "events, 32 invalid",
+            "rps": 4070.3041625797487
+          }
+        ]
+      }
+    ],
+    "plain": [
+      {
+        "initial_kib": 57456,
+        "peak_kib": 239184,
+        "end_private_kib": 236024,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 26.9399808,
+            "p50_us": 329.298,
+            "p95_us": 400.551,
+            "path": "small object",
+            "rps": 34024.992472991165
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 44.4655006,
+            "p50_us": 472.707,
+            "p95_us": 1105.444,
+            "path": "numeric array",
+            "rps": 20879.941800419503
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 49.119755,
+            "p50_us": 544.261,
+            "p95_us": 711.726,
+            "path": "late syntax error",
+            "rps": 18955.252808576115
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 54.1012566,
+            "p50_us": 596.219,
+            "p95_us": 693.251,
+            "path": "long string",
+            "rps": 17484.45483347438
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 51.9060342,
+            "p50_us": 562.064,
+            "p95_us": 670.078,
+            "path": "string IDs",
+            "rps": 18369.91036604306
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 84.5022114,
+            "p50_us": 951.114,
+            "p95_us": 1292.285,
+            "path": "events",
+            "rps": 11363.342698704939
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 89.7047644,
+            "p50_us": 976.072,
+            "p95_us": 1356.125,
+            "path": "events, 1 invalid",
+            "rps": 10704.71582832103
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 92.13604240000001,
+            "p50_us": 1021.146,
+            "p95_us": 1288.488,
+            "path": "events, 4 invalid",
+            "rps": 10434.005157361806
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 103.998604,
+            "p50_us": 1146.161,
+            "p95_us": 1640.689,
+            "path": "events, 8 invalid",
+            "rps": 9255.366040952831
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 110.871809,
+            "p50_us": 1214.158,
+            "p95_us": 1658.683,
+            "path": "events, 16 invalid",
+            "rps": 8709.676586035459
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 131.519657,
+            "p50_us": 1441.716,
+            "p95_us": 2064.975,
+            "path": "events, 32 invalid",
+            "rps": 7359.517868917482
+          }
+        ]
+      },
+      {
+        "initial_kib": 57340,
+        "peak_kib": 238248,
+        "end_private_kib": 234420,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 27.0550134,
+            "p50_us": 324.61,
+            "p95_us": 388.629,
+            "path": "small object",
+            "rps": 33948.53672063504
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 43.7066024,
+            "p50_us": 470.552,
+            "p95_us": 1089.104,
+            "path": "numeric array",
+            "rps": 21224.329253359298
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 48.6226424,
+            "p50_us": 543.339,
+            "p95_us": 659.177,
+            "path": "late syntax error",
+            "rps": 19301.41061194026
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 54.6736072,
+            "p50_us": 598.674,
+            "p95_us": 913.694,
+            "path": "long string",
+            "rps": 17284.246566262318
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 51.853347199999995,
+            "p50_us": 551.845,
+            "p95_us": 729.529,
+            "path": "string IDs",
+            "rps": 18360.045081401575
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 85.697986,
+            "p50_us": 948.78,
+            "p95_us": 1435.754,
+            "path": "events",
+            "rps": 11214.501488023045
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 89.20214680000001,
+            "p50_us": 975.941,
+            "p95_us": 1344.533,
+            "path": "events, 1 invalid",
+            "rps": 10748.518139961283
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 91.35732300000001,
+            "p50_us": 1013.021,
+            "p95_us": 1275.964,
+            "path": "events, 4 invalid",
+            "rps": 10535.812793306228
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 97.71875999999999,
+            "p50_us": 1076.961,
+            "p95_us": 1363.368,
+            "path": "events, 8 invalid",
+            "rps": 9861.027922109974
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 104.499345,
+            "p50_us": 1176.538,
+            "p95_us": 1573.743,
+            "path": "events, 16 invalid",
+            "rps": 9216.813104007717
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 125.1402294,
+            "p50_us": 1391.431,
+            "p95_us": 1924.371,
+            "path": "events, 32 invalid",
+            "rps": 7733.603026549875
+          }
+        ]
+      },
+      {
+        "initial_kib": 57496,
+        "peak_kib": 238136,
+        "end_private_kib": 234188,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 30.8174572,
+            "p50_us": 346.941,
+            "p95_us": 445.987,
+            "path": "small object",
+            "rps": 30000.5077285928
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 45.4925614,
+            "p50_us": 482.836,
+            "p95_us": 1266.246,
+            "path": "numeric array",
+            "rps": 20473.087436621514
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 48.942877800000005,
+            "p50_us": 547.327,
+            "p95_us": 634.27,
+            "path": "late syntax error",
+            "rps": 19184.848230469022
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 57.0735576,
+            "p50_us": 609.253,
+            "p95_us": 1670.615,
+            "path": "long string",
+            "rps": 16515.32283560179
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 52.793779199999996,
+            "p50_us": 574.679,
+            "p95_us": 740.419,
+            "path": "string IDs",
+            "rps": 17975.801831222972
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 127.2196766,
+            "p50_us": 1444.961,
+            "p95_us": 2111.452,
+            "path": "events",
+            "rps": 7513.833128336681
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 91.0844532,
+            "p50_us": 1007.571,
+            "p95_us": 1155.348,
+            "path": "events, 1 invalid",
+            "rps": 10536.785450054746
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 159.25687280000002,
+            "p50_us": 1860.771,
+            "p95_us": 2086.134,
+            "path": "events, 4 invalid",
+            "rps": 6037.962019721482
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 103.185283,
+            "p50_us": 1138.296,
+            "p95_us": 1398.114,
+            "path": "events, 8 invalid",
+            "rps": 9319.41565586343
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 110.1125062,
+            "p50_us": 1251.208,
+            "p95_us": 1397.462,
+            "path": "events, 16 invalid",
+            "rps": 8785.118120947009
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 130.6453918,
+            "p50_us": 1450.932,
+            "p95_us": 1712.954,
+            "path": "events, 32 invalid",
+            "rps": 7430.155704203053
+          }
+        ]
+      },
+      {
+        "initial_kib": 57228,
+        "peak_kib": 235688,
+        "end_private_kib": 232048,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 28.984632,
+            "p50_us": 335.309,
+            "p95_us": 432.671,
+            "path": "small object",
+            "rps": 31766.76485456015
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 45.053385999999996,
+            "p50_us": 471.935,
+            "p95_us": 1188.28,
+            "path": "numeric array",
+            "rps": 20726.571712410576
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 48.9835852,
+            "p50_us": 544.953,
+            "p95_us": 635.322,
+            "path": "late syntax error",
+            "rps": 19214.93102825487
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 56.976108,
+            "p50_us": 614.393,
+            "p95_us": 700.555,
+            "path": "long string",
+            "rps": 16636.002133919956
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 48.709337,
+            "p50_us": 543.37,
+            "p95_us": 616.808,
+            "path": "string IDs",
+            "rps": 19571.43382328304
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 108.3860672,
+            "p50_us": 991.861,
+            "p95_us": 2018.528,
+            "path": "events",
+            "rps": 8830.687920620678
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 85.14681519999999,
+            "p50_us": 976.101,
+            "p95_us": 1068.775,
+            "path": "events, 1 invalid",
+            "rps": 11303.175728045122
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 87.77470699999999,
+            "p50_us": 1017.93,
+            "p95_us": 1090.696,
+            "path": "events, 4 invalid",
+            "rps": 10954.696497701589
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 95.8708416,
+            "p50_us": 1076.32,
+            "p95_us": 1178.602,
+            "path": "events, 8 invalid",
+            "rps": 10021.46409204992
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 105.2018056,
+            "p50_us": 1179.262,
+            "p95_us": 1261.968,
+            "path": "events, 16 invalid",
+            "rps": 9192.503689002288
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 130.699421,
+            "p50_us": 1397.752,
+            "p95_us": 2716.347,
+            "path": "events, 32 invalid",
+            "rps": 7384.042393831286
+          }
+        ]
+      },
+      {
+        "initial_kib": 57180,
+        "peak_kib": 240028,
+        "end_private_kib": 236796,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 30.3407006,
+            "p50_us": 346.781,
+            "p95_us": 421.972,
+            "path": "small object",
+            "rps": 30515.56809075418
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 83.6329048,
+            "p50_us": 883.037,
+            "p95_us": 2646.075,
+            "path": "numeric array",
+            "rps": 11141.985528249923
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 50.362201,
+            "p50_us": 561.995,
+            "p95_us": 628.63,
+            "path": "late syntax error",
+            "rps": 18599.331580941507
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 56.3963856,
+            "p50_us": 611.277,
+            "p95_us": 734.488,
+            "path": "long string",
+            "rps": 16759.88818151211
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 49.7386106,
+            "p50_us": 547.377,
+            "p95_us": 619.783,
+            "path": "string IDs",
+            "rps": 19134.403956811046
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 84.5093002,
+            "p50_us": 952.768,
+            "p95_us": 1030.925,
+            "path": "events",
+            "rps": 11385.878833199002
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 89.6665254,
+            "p50_us": 986.842,
+            "p95_us": 1149.547,
+            "path": "events, 1 invalid",
+            "rps": 10693.368149514246
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 92.2779366,
+            "p50_us": 1029.622,
+            "p95_us": 1147.894,
+            "path": "events, 4 invalid",
+            "rps": 10423.474454988938
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 108.42234739999999,
+            "p50_us": 1161.9,
+            "p95_us": 1968.143,
+            "path": "events, 8 invalid",
+            "rps": 8871.374304142042
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 114.8949618,
+            "p50_us": 1232.002,
+            "p95_us": 1980.496,
+            "path": "events, 16 invalid",
+            "rps": 8402.859616145239
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 145.9673474,
+            "p50_us": 1465.45,
+            "p95_us": 2803.119,
+            "path": "events, 32 invalid",
+            "rps": 6608.583535198135
+          }
+        ]
+      },
+      {
+        "initial_kib": 57204,
+        "peak_kib": 233648,
+        "end_private_kib": 229608,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 65.887523,
+            "p50_us": 698.511,
+            "p95_us": 859.483,
+            "path": "small object",
+            "rps": 14255.45780965113
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 74.2610176,
+            "p50_us": 647.966,
+            "p95_us": 2208.684,
+            "path": "numeric array",
+            "rps": 12554.531549374575
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 53.260239999999996,
+            "p50_us": 580.169,
+            "p95_us": 667.433,
+            "path": "late syntax error",
+            "rps": 17585.75954151083
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 59.1281712,
+            "p50_us": 628.519,
+            "p95_us": 730.21,
+            "path": "long string",
+            "rps": 16044.863955454119
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 49.8501754,
+            "p50_us": 556.835,
+            "p95_us": 653.937,
+            "path": "string IDs",
+            "rps": 19066.92160005213
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 85.2170364,
+            "p50_us": 961.874,
+            "p95_us": 1041.434,
+            "path": "events",
+            "rps": 11273.188853649852
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 86.0962756,
+            "p50_us": 983.776,
+            "p95_us": 1126.504,
+            "path": "events, 1 invalid",
+            "rps": 11156.264280994454
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 90.0611226,
+            "p50_us": 1027.688,
+            "p95_us": 1269.843,
+            "path": "events, 4 invalid",
+            "rps": 10647.197933053503
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 100.5008598,
+            "p50_us": 1110.784,
+            "p95_us": 1472.122,
+            "path": "events, 8 invalid",
+            "rps": 9587.644995561199
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 110.0527038,
+            "p50_us": 1199.22,
+            "p95_us": 1721.5,
+            "path": "events, 16 invalid",
+            "rps": 8783.92260655848
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 127.86816999999999,
+            "p50_us": 1421.527,
+            "p95_us": 1946.091,
+            "path": "events, 32 invalid",
+            "rps": 7583.982427682162
+          }
+        ]
+      }
+    ],
+    "wasm": [
+      {
+        "initial_kib": 58416,
+        "peak_kib": 146564,
+        "end_private_kib": 141484,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 31.0403728,
+            "p50_us": 348.805,
+            "p95_us": 590.819,
+            "path": "small object",
+            "rps": 29523.103274944704
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 104.4372126,
+            "p50_us": 1202.897,
+            "p95_us": 1635.128,
+            "path": "numeric array",
+            "rps": 9248.629757697461
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 105.43357460000001,
+            "p50_us": 1203.869,
+            "p95_us": 1680.854,
+            "path": "late syntax error",
+            "rps": 9149.678206000488
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 73.046282,
+            "p50_us": 819.978,
+            "p95_us": 1348.2,
+            "path": "long string",
+            "rps": 13041.019336983518
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 44.3805828,
+            "p50_us": 499.247,
+            "p95_us": 690.215,
+            "path": "string IDs",
+            "rps": 21276.118616403794
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 92.9505608,
+            "p50_us": 1093.562,
+            "p95_us": 1196.966,
+            "path": "events",
+            "rps": 10345.208753639767
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 94.7108406,
+            "p50_us": 1100.224,
+            "p95_us": 1246.699,
+            "path": "events, 1 invalid",
+            "rps": 10158.276244379545
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 93.3989288,
+            "p50_us": 1096.758,
+            "p95_us": 1201.254,
+            "path": "events, 4 invalid",
+            "rps": 10296.880884699603
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 93.04712239999999,
+            "p50_us": 1091.188,
+            "p95_us": 1168.141,
+            "path": "events, 8 invalid",
+            "rps": 10336.117496816181
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 92.3042876,
+            "p50_us": 1082.431,
+            "p95_us": 1172.31,
+            "path": "events, 16 invalid",
+            "rps": 10424.377317959328
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 91.71600079999999,
+            "p50_us": 1082.712,
+            "p95_us": 1157.331,
+            "path": "events, 32 invalid",
+            "rps": 10498.18644039206
+          }
+        ]
+      },
+      {
+        "initial_kib": 58508,
+        "peak_kib": 145120,
+        "end_private_kib": 141200,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 33.0110142,
+            "p50_us": 363.672,
+            "p95_us": 610.145,
+            "path": "small object",
+            "rps": 28194.815438091493
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 125.7509534,
+            "p50_us": 1359.762,
+            "p95_us": 2156.226,
+            "path": "numeric array",
+            "rps": 7669.342730425594
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 151.0547754,
+            "p50_us": 1856.554,
+            "p95_us": 2360.74,
+            "path": "late syntax error",
+            "rps": 6296.06534309463
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 108.0519324,
+            "p50_us": 1130.662,
+            "p95_us": 2192.123,
+            "path": "long string",
+            "rps": 8739.51280967085
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 45.7014976,
+            "p50_us": 505.879,
+            "p95_us": 660.459,
+            "path": "string IDs",
+            "rps": 20759.475444592194
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 101.050811,
+            "p50_us": 1145.65,
+            "p95_us": 1569.224,
+            "path": "events",
+            "rps": 9545.007130187143
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 98.96065279999999,
+            "p50_us": 1136.993,
+            "p95_us": 1335.866,
+            "path": "events, 1 invalid",
+            "rps": 9741.38603425256
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 100.69066099999999,
+            "p50_us": 1158.744,
+            "p95_us": 1401.6,
+            "path": "events, 4 invalid",
+            "rps": 9573.415681557406
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 99.41738219999999,
+            "p50_us": 1156.79,
+            "p95_us": 1298.716,
+            "path": "events, 8 invalid",
+            "rps": 9683.120163768055
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 102.8922866,
+            "p50_us": 1150.78,
+            "p95_us": 2104.428,
+            "path": "events, 16 invalid",
+            "rps": 9354.47294797461
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 100.71755879999999,
+            "p50_us": 1150.8,
+            "p95_us": 1534.769,
+            "path": "events, 32 invalid",
+            "rps": 9554.214711118151
+          }
+        ]
+      },
+      {
+        "initial_kib": 59020,
+        "peak_kib": 145772,
+        "end_private_kib": 141228,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 29.7986306,
+            "p50_us": 345.619,
+            "p95_us": 477.316,
+            "path": "small object",
+            "rps": 30947.365710714916
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 104.00015880000001,
+            "p50_us": 1193.48,
+            "p95_us": 1553.645,
+            "path": "numeric array",
+            "rps": 9314.219779402913
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 104.4317654,
+            "p50_us": 1199.731,
+            "p95_us": 1577.45,
+            "path": "late syntax error",
+            "rps": 9274.995904347308
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 73.17731819999999,
+            "p50_us": 827.533,
+            "p95_us": 1257.429,
+            "path": "long string",
+            "rps": 13056.21724609628
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 43.511585,
+            "p50_us": 491.262,
+            "p95_us": 625.604,
+            "path": "string IDs",
+            "rps": 21674.14804071662
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 107.28251540000001,
+            "p50_us": 1144.257,
+            "p95_us": 2267.214,
+            "path": "events",
+            "rps": 8966.617539346274
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 97.2378592,
+            "p50_us": 1119.03,
+            "p95_us": 1499.513,
+            "path": "events, 1 invalid",
+            "rps": 9923.87307648173
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 99.9306514,
+            "p50_us": 1117.637,
+            "p95_us": 2087.357,
+            "path": "events, 4 invalid",
+            "rps": 9651.792773986126
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 104.3082016,
+            "p50_us": 1133.006,
+            "p95_us": 2133.233,
+            "path": "events, 8 invalid",
+            "rps": 9238.016747681855
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 99.0539714,
+            "p50_us": 1126.705,
+            "p95_us": 1569.145,
+            "path": "events, 16 invalid",
+            "rps": 9720.567587207528
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 99.0763828,
+            "p50_us": 1132.104,
+            "p95_us": 1509.762,
+            "path": "events, 32 invalid",
+            "rps": 9725.200343308908
+          }
+        ]
+      },
+      {
+        "initial_kib": 59120,
+        "peak_kib": 149180,
+        "end_private_kib": 143808,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 32.6089006,
+            "p50_us": 357.992,
+            "p95_us": 497.193,
+            "path": "small object",
+            "rps": 28440.216949028058
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 114.5286024,
+            "p50_us": 1211.092,
+            "p95_us": 2088.219,
+            "path": "numeric array",
+            "rps": 8444.028195886884
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 113.4330894,
+            "p50_us": 1218.997,
+            "p95_us": 2022.866,
+            "path": "late syntax error",
+            "rps": 8519.33586549464
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 87.41519,
+            "p50_us": 872.086,
+            "p95_us": 2044.787,
+            "path": "long string",
+            "rps": 10875.73700900066
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 43.916823799999996,
+            "p50_us": 494.037,
+            "p95_us": 602.631,
+            "path": "string IDs",
+            "rps": 21512.035359934856
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 97.153368,
+            "p50_us": 1121.324,
+            "p95_us": 1313.134,
+            "path": "events",
+            "rps": 9935.803146399398
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 96.4280708,
+            "p50_us": 1111.004,
+            "p95_us": 1258.852,
+            "path": "events, 1 invalid",
+            "rps": 10018.77654980795
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 96.1048454,
+            "p50_us": 1118.539,
+            "p95_us": 1229.767,
+            "path": "events, 4 invalid",
+            "rps": 10048.290456109005
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 95.72068540000001,
+            "p50_us": 1111.265,
+            "p95_us": 1226.791,
+            "path": "events, 8 invalid",
+            "rps": 10086.845276641638
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 99.6280206,
+            "p50_us": 1139.268,
+            "p95_us": 1349.492,
+            "path": "events, 16 invalid",
+            "rps": 9669.120847466727
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 98.228084,
+            "p50_us": 1130.311,
+            "p95_us": 1288.838,
+            "path": "events, 32 invalid",
+            "rps": 9826.025482684783
+          }
+        ]
+      },
+      {
+        "initial_kib": 58968,
+        "peak_kib": 145876,
+        "end_private_kib": 141824,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 47.6709668,
+            "p50_us": 435.337,
+            "p95_us": 871.305,
+            "path": "small object",
+            "rps": 19467.932905669313
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 110.8510978,
+            "p50_us": 1229.086,
+            "p95_us": 1956.171,
+            "path": "numeric array",
+            "rps": 8721.980952362344
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 110.6352776,
+            "p50_us": 1241.629,
+            "p95_us": 1872.804,
+            "path": "late syntax error",
+            "rps": 8707.75654612521
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 88.821854,
+            "p50_us": 901.752,
+            "p95_us": 1789.798,
+            "path": "long string",
+            "rps": 10731.394454522726
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 45.4588544,
+            "p50_us": 509.376,
+            "p95_us": 626.114,
+            "path": "string IDs",
+            "rps": 20836.755770468633
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 107.4736226,
+            "p50_us": 1160.809,
+            "p95_us": 2108.456,
+            "path": "events",
+            "rps": 8954.92444396228
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 129.0472818,
+            "p50_us": 1245.747,
+            "p95_us": 2592.765,
+            "path": "events, 1 invalid",
+            "rps": 7402.759461500181
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 103.9899692,
+            "p50_us": 1156.019,
+            "p95_us": 1969.235,
+            "path": "events, 4 invalid",
+            "rps": 9242.281906241642
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 98.584653,
+            "p50_us": 1133.797,
+            "p95_us": 1325.608,
+            "path": "events, 8 invalid",
+            "rps": 9768.377335708645
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 100.2871578,
+            "p50_us": 1140.72,
+            "p95_us": 1705.64,
+            "path": "events, 16 invalid",
+            "rps": 9609.130826730698
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 99.6170034,
+            "p50_us": 1132.526,
+            "p95_us": 1629.678,
+            "path": "events, 32 invalid",
+            "rps": 9675.284319211167
+          }
+        ]
+      },
+      {
+        "initial_kib": 58308,
+        "peak_kib": 147276,
+        "end_private_kib": 141332,
+        "cases": [
+          {
+            "bytes": 35,
+            "main_cpu_us": 30.328122200000003,
+            "p50_us": 347.131,
+            "p95_us": 470.342,
+            "path": "small object",
+            "rps": 30504.875145772887
+          },
+          {
+            "bytes": 4097,
+            "main_cpu_us": 104.2241432,
+            "p50_us": 1194.741,
+            "p95_us": 1532.285,
+            "path": "numeric array",
+            "rps": 9303.15530169089
+          },
+          {
+            "bytes": 4098,
+            "main_cpu_us": 104.551457,
+            "p50_us": 1200.041,
+            "p95_us": 1471.25,
+            "path": "late syntax error",
+            "rps": 9277.777531401242
+          },
+          {
+            "bytes": 16384,
+            "main_cpu_us": 72.479291,
+            "p50_us": 829.245,
+            "p95_us": 932.349,
+            "path": "long string",
+            "rps": 13177.88360959532
+          },
+          {
+            "bytes": 3072,
+            "main_cpu_us": 43.653676399999995,
+            "p50_us": 492.083,
+            "p95_us": 603.733,
+            "path": "string IDs",
+            "rps": 21651.44443822567
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 96.2300096,
+            "p50_us": 1112.338,
+            "p95_us": 1297.885,
+            "path": "events",
+            "rps": 10039.257109430433
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 103.3696738,
+            "p50_us": 1170.135,
+            "p95_us": 1636.381,
+            "path": "events, 1 invalid",
+            "rps": 9325.773699525755
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 141.3270754,
+            "p50_us": 1484.916,
+            "p95_us": 2705.266,
+            "path": "events, 4 invalid",
+            "rps": 6756.505579096647
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 161.8956206,
+            "p50_us": 2138.252,
+            "p95_us": 2541.408,
+            "path": "events, 8 invalid",
+            "rps": 5934.625288281545
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 107.15994740000001,
+            "p50_us": 1176.487,
+            "p95_us": 2177.966,
+            "path": "events, 16 invalid",
+            "rps": 8999.355829709453
+          },
+          {
+            "bytes": 9704,
+            "main_cpu_us": 99.9747492,
+            "p50_us": 1131.523,
+            "p95_us": 1604.33,
+            "path": "events, 32 invalid",
+            "rps": 9646.714844830161
+          }
+        ]
+      }
+    ]
+  },
+  "workerd": "workerd 2026-12-16\nv8 16.0.141.12",
+  "go": "go version go1.27.3 linux/amd64",
+  "workerd_cpus": "4-7",
+  "driver_cpus": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ]
+}
