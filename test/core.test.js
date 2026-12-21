@@ -74,9 +74,14 @@ test("a relocated SDK builds without sibling checkouts or node_modules", t => {
 test("the memory ABI walks a slice and checks pointer narrowing", t => {
   const dir = mkdtempSync(join(tmpdir(), "rattle-slice-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const out = join(dir, "slice.wasm");
-  execFileSync("tools/rt2wasm.sh", ["--memory", "test/slice.rt", "sample", out, "segment"]);
-  const mod = new WebAssembly.Module(readFileSync(out));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "slice.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--memory", "test/slice.rt", "sample", out, "segment"]);
+    checkSegment(new WebAssembly.Module(readFileSync(out)));
+  }
+});
+
+function checkSegment(mod) {
   const api = new WebAssembly.Instance(mod).exports;
   const segment = api["sample::segment"];
   const view = new DataView(api.memory.buffer);
@@ -98,7 +103,7 @@ test("the memory ABI walks a slice and checks pointer narrowing", t => {
       input[i] = 65;
     }
   }
-});
+}
 
 test("slice equality handles short and block comparisons at the end of memory", t => {
   const dir = mkdtempSync(join(tmpdir(), "rattle-equal-"));
