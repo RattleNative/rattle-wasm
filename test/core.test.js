@@ -52,3 +52,32 @@ test("a relocated SDK builds without sibling checkouts or node_modules", t => {
   assert.match(missing.stderr.toString(), /missing function/);
   assert.deepEqual(readFileSync(output), status);
 });
+
+test("the memory ABI walks a slice and checks pointer narrowing", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-slice-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, "slice.wasm");
+  execFileSync("tools/rt2wasm.sh", ["--memory", "test/slice.rt", "sample", out, "segment"]);
+  const mod = new WebAssembly.Module(readFileSync(out));
+  const api = new WebAssembly.Instance(mod).exports;
+  const segment = api["sample::segment"];
+  const view = new DataView(api.memory.buffer);
+  const end = view.byteLength;
+  view.setBigUint64(65536, (1n << 32n) + 65568n, true);
+  view.setBigUint64(65544, 1n, true);
+  assert.throws(() => segment(65552, 65536), WebAssembly.RuntimeError);
+  for (const size of [0, 1, 15, 16, 17, 255, 256, 257]) {
+    view.setBigUint64(65536, BigInt(end - size), true);
+    view.setBigUint64(65544, BigInt(size), true);
+    const input = new Uint8Array(view.buffer, end - size, size);
+    input.fill(65);
+    segment(65552, 65536);
+    assert.equal(view.getUint8(65552), 1);
+    for (let i = 0; i < size; i++) {
+      input[i] = 47;
+      segment(65552, 65536);
+      assert.equal(view.getUint8(65552), 0);
+      input[i] = 65;
+    }
+  }
+});

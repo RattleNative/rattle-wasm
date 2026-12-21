@@ -1,0 +1,9 @@
+#![dialect(Rust)]
+
+// Exercise borrowed slices, iterator state, and the optional reference result.
+pub fn segment(bytes: &[u8]) -> bool {
+    for &byte in bytes {
+        if byte == b'/' { return false; }
+    }
+    true
+}

@@ -2,10 +2,10 @@
 // The external ABI passes addresses of values in wasm32 linear memory.
 use base::ItemId;
 use codegen::Unit;
-use layout::{Concrete, Environment, ItemMap, Types};
+use layout::{Concrete, Environment, ItemMap, Types, View};
 use limits::CompilationConfig;
 use mir::{BinaryOp, Body, Declaration, Entry, Function, FunctionRef, GenericArg, IntTy,
-    Operand, Rvalue, Statement, Ty, UnaryOp};
+    Constant, Intrinsic, Place, Projection, Term, Operand, Rvalue, Statement, Ty, UnaryOp};
 
 #[derive(Clone, PartialEq, Eq)]
 struct Instance {
@@ -15,11 +15,47 @@ struct Instance {
 
 struct Module<'a> {
     types: Types<'a>,
+    units: &'a [Unit],
+    statics: Vec<(ItemId, u64)>,
+    next_data: u64,
     queue: Vec<Instance>,
     wat: String,
 }
 
 impl<'a> Module<'a> {
+    fn data(&mut self, id: ItemId) -> Result<u64, String> {
+        for &(key, addr) in &self.statics {
+            if key == id { return Ok(addr); }
+        }
+        for unit in self.units {
+            for named in unit.declarations() {
+                if named.id() != id { continue; }
+                let Declaration::Static(mut st) = named.item().get() else { break; };
+                if st.writable || st.terms.len() != 1 { break; }
+                let Some(Term::FixedArray(ty, len)) = st.terms.next() else { break; };
+                let Constant::Aggregate(_, 0, fields) = st.initial else { break; };
+                let size = width(ty)?;
+                if size == 0 || len > (16384 - self.next_data) / size {
+                    return Err("static data exceeds reserved space".into());
+                }
+                let mut data = String::new();
+                for field in fields {
+                    let Constant::Scalar(_, bits) = field else { return Err("nested static".into()); };
+                    for i in 0..size {
+                        let byte = ((bits >> (8 * i)) & 255) as u8;
+                        data.push_str(&format!("\\{byte:02x}"));
+                    }
+                }
+                let addr = self.next_data;
+                self.next_data = (addr + size * len + 7) & !7;
+                self.statics.push((id, addr));
+                self.wat.push_str(&format!("(data (i32.const {addr}) \"{data}\")\n"));
+                return Ok(addr);
+            }
+        }
+        Err(format!("unsupported static {}", id.to_bits()))
+    }
+
     fn intern(&mut self, instance: Instance) -> Result<usize, String> {
         if let Some(i) = self.queue.iter().position(|x| x == &instance) { return Ok(i); }
         let index = self.queue.len();
@@ -53,7 +89,7 @@ struct Frame<'a, 'b> {
 fn width(ty: Ty) -> Result<u64, String> {
     match ty {
         Ty::Unit => Ok(0),
-        Ty::Bool | Ty::Int(IntTy::U8) => Ok(1),
+        Ty::Bool | Ty::Int(IntTy::U8 | IntTy::I8) => Ok(1),
         Ty::Int(IntTy::U16) => Ok(2),
         Ty::Int(IntTy::U32) => Ok(4),
         Ty::Int(IntTy::U64) | Ty::Usize | Ty::RawPointer | Ty::NonNull => Ok(8),
@@ -67,6 +103,10 @@ fn load(size: u64, src: &str) -> Result<String, String> {
         _ => return Err("invalid load width".into()),
     };
     Ok(format!("(i64.load{suffix} {src})"))
+}
+
+fn add(addr: &str, offset: u64) -> String {
+    format!("(i32.add {addr} (i32.const {offset}))")
 }
 
 impl<'a, 'b> Frame<'a, 'b> {
@@ -123,15 +163,120 @@ impl<'a, 'b> Frame<'a, 'b> {
         }
     }
 
+    fn field(&mut self, ty: Concrete, variant: u32, index: u32) -> Result<(u64, Concrete), String> {
+        let types = &mut self.module.types;
+        types.layout(ty).map_err(|_| "unknown field layout")?;
+        types.try_shape(ty).ok_or("missing field shape")?.field(variant, index as u64)
+            .ok_or_else(|| "no such field".into())
+    }
+
+    fn place(&mut self, place: Place) -> Result<(String, Concrete), String> {
+        let mut ty = self.env.resolve(place.ty).map_err(|_| "unknown place")?;
+        let mut ptr = self.scalar(place.pointer)?;
+        for projection in place.projections {
+            match projection {
+                Projection::Field(v, i) => {
+                    let (off, inner) = self.field(ty, v, i)?;
+                    ty = inner;
+                    ptr = format!("(i64.add {ptr} (i64.const {off}))");
+                }
+                Projection::Further(op) | Projection::Element(op) => {
+                    if matches!(projection, Projection::Element(_)) {
+                        let View::Array(elem, _) = self.module.types.view(ty) else {
+                            return Err("expected an array".into());
+                        };
+                        ty = elem;
+                    }
+                    let size = self.module.types.layout(ty).map_err(|_| "unknown stride")?.size();
+                    ptr = format!("(i64.add {ptr} (i64.mul {} (i64.const {size})))", self.scalar(op)?);
+                }
+                Projection::Unaligned => {}
+            }
+        }
+        Ok((format!("(call $addr {ptr})"), ty))
+    }
+
+    // An untagged variant carries its discriminant in the valid range of a field.
+    fn variant(&mut self, ty: Concrete, addr: &str) -> Result<String, String> {
+        self.module.types.layout(ty).map_err(|_| "unknown enum")?;
+        let shape = self.module.types.try_shape(ty).ok_or("missing enum layout")?;
+        let tag = shape.tag();
+        if tag.size() == 0 { return Ok("(i64.const 0)".into()); }
+        let value = load(tag.size(), &add(addr, tag.offset()))?;
+        let mut expr = format!("(i64.const {})", shape.untagged().unwrap_or(0));
+        for v in 0..shape.variant_count() {
+            if let Some(bits) = shape.tag_of_variant(v) {
+                expr = format!("(select (i64.const {v}) {expr} (i64.eq {value} (i64.const {bits})))");
+            }
+        }
+        Ok(expr)
+    }
+
     fn assign(&mut self, slot: Slot, value: Rvalue) -> Result<(), String> {
         let dst = slot.addr();
         let expr = match value {
+            Rvalue::StaticPointer(id) => format!("(i64.const {})", self.module.data(id)?),
+            Rvalue::Load(place) => {
+                let src = self.place(place)?.0;
+                self.copy(slot.size, &dst, &src);
+                return Ok(());
+            }
+            Rvalue::AddressOf(place) => format!("(i64.extend_i32_u {})", self.place(place)?.0),
+            Rvalue::SizeOf(ty) => {
+                let ty = self.env.resolve(ty).map_err(|_| "unknown type")?;
+                let size = self.module.types.layout(ty).map_err(|_| "unknown size")?.size();
+                format!("(i64.const {size})")
+            }
+            Rvalue::ConstValue(i) => {
+                let ty = self.env.lookup(i).map_err(|_| "unknown constant")?;
+                let View::Const(n) = self.module.types.view(ty) else { return Err("expected constant".into()); };
+                format!("(i64.const {n})")
+            }
+            Rvalue::Intrinsic(Intrinsic::Addr | Intrinsic::WithAddr, args) => {
+                self.scalar(args.last().ok_or("missing address")?)?
+            }
+            Rvalue::VariantOf(Operand::Copy(i)) => {
+                let src = self.slots[i as usize];
+                self.variant(src.ty, &src.addr())?
+            }
+            Rvalue::VariantAt(place) => {
+                let (ptr, ty) = self.place(place)?;
+                self.variant(ty, &ptr)?
+            }
+            Rvalue::Extract(Operand::Copy(n), v, i) => {
+                let src = self.slots[n as usize];
+                let (off, _) = self.field(src.ty, v, i)?;
+                self.copy(slot.size, &dst, &add(&src.addr(), off));
+                return Ok(());
+            }
+            Rvalue::Construct(ty, v, fields) => {
+                // Assemble in scratch space in case a field reads the destination.
+                let saved = self.size;
+                let tmp = self.alloc(ty)?.addr();
+                let shape = self.module.types.try_shape(slot.ty).ok_or("missing constructor layout")?;
+                let tag = shape.tag();
+                if let Some(bits) = shape.tag_of_variant(v) {
+                    self.store(tag.size(), &add(&tmp, tag.offset()), &format!("(i64.const {bits})"))?;
+                }
+                let mut i = 0;
+                for field in fields {
+                    let (offset, _) = self.field(slot.ty, v, i)?;
+                    self.write(&add(&tmp, offset), field)?;
+                    i += 1;
+                }
+                self.copy(slot.size, &dst, &tmp);
+                self.size = saved;
+                return Ok(());
+            }
             Rvalue::Operand(op) => return self.write(&dst, op),
             Rvalue::Unary(UnaryOp::Not, Ty::Bool, op) => {
                 format!("(i64.extend_i32_u (i64.eqz {}))", self.scalar(op)?)
             }
             Rvalue::Binary(op, ty, a, b) => {
                 width(ty)?;
+                if matches!(ty, Ty::Int(IntTy::I8)) && !matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+                    return Err("only equality is supported for i8".into());
+                }
                 let code = crate::binary(op)?;
                 let expr = format!("(i64.{code} {} {})", self.scalar(a)?, self.scalar(b)?);
                 match op {
@@ -186,6 +331,31 @@ impl<'a, 'b> Frame<'a, 'b> {
                         call.push_str(&format!(" {}", slot.addr()));
                     }
                     self.wat.push_str(&format!("{call})\n"));
+                }
+                Statement::WithStorage(n, ty, inner) => {
+                    let tmp = self.alloc(ty)?;
+                    let dst = self.slots[n as usize].addr();
+                    self.store(8, &dst, &format!("(i64.extend_i32_u {})", tmp.addr()))?;
+                    self.body(inner, depth)?;
+                }
+                Statement::Store(place, op) => {
+                    let dst = self.place(place)?.0;
+                    self.write(&dst, op)?;
+                }
+                Statement::Switch(test, arms, otherwise) => {
+                    let test = self.scalar(test)?;
+                    self.wat.push_str("block $done\n");
+                    for arm in arms {
+                        let mut cond = String::from("(i32.const 0)");
+                        for key in arm.keys {
+                            cond = format!("(i32.or {cond} (i64.eq {test} (i64.const {key})))");
+                        }
+                        self.wat.push_str(&format!("{cond}\nif\n"));
+                        self.body(arm.body, depth)?;
+                        self.wat.push_str("br $done\nend\n");
+                    }
+                    self.body(otherwise, depth)?;
+                    self.wat.push_str("end\n");
                 }
                 Statement::Cond(test, yes, no) => {
                     let test = self.scalar(test)?;
@@ -268,8 +438,11 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String]) -> R
         }
     }
     let mut module = Module {
-        types: Types::new(&items), queue: Vec::new(),
-        wat: String::from("(module\n(memory (export \"memory\") 2 256)\n"),
+        types: Types::new(&items), units, statics: Vec::new(), next_data: 1024, queue: Vec::new(),
+        wat: String::from("(module\n(memory (export \"memory\") 2 256)\n\
+            (func $addr (param i64) (result i32)\n\
+            (if (i64.gt_u (local.get 0) (i64.const 4294967295)) (then unreachable))\n\
+            (i32.wrap_i64 (local.get 0)))\n"),
     };
     for name in names {
         let id = crate::item(name)?;
