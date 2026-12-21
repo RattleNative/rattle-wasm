@@ -3,12 +3,12 @@
 [![Latest tag](https://img.shields.io/github/v/tag/relationalproof/rattle-wasm?include_prereleases&sort=semver)](https://github.com/relationalproof/rattle-wasm/tags)
 [![Stage](https://img.shields.io/badge/stage-proof%20of%20concept-8b5cf6)](#scope)
 [![WebAssembly](https://img.shields.io/badge/target-WebAssembly-654ff0?logo=webassembly&logoColor=white)](#quick-start)
-[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-f38020?logo=cloudflare&logoColor=white)](#direct-router-worker)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-f38020?logo=cloudflare&logoColor=white)](#standalone-workers)
 [![Tests](https://img.shields.io/badge/tests-native%20vs%20Wasm-0f766e)](#testing)
 [![Benchmarks](https://img.shields.io/badge/benchmarks-Hono%20%7C%20Wasm-b45309)](bench/README.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb)](LICENSE)
 
-Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), and WABT. Two [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker) runs directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
+Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), and WABT. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Two [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker) runs directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
 
 ## Quick start
 
@@ -40,9 +40,21 @@ The arguments are the crate root, crate name, output path, and one or more item 
 
 This repository maintains the Wasm backend, SDK packaging, Worker adapter, and tests independently of the Rattle frontend. The frontend and backend must agree on Rattle's internal MIR format. Only use trusted input from the same compiler build. We tested Rattle checkout `5584ef6` with compiler ID `178810e5606b0129`, Node.js 26.13.1, rustc 1.99.1, and Wrangler 4.176.0.
 
-The scalar backend supports `bool`, `u8`, `u16`, and `u32` as Wasm i32 values. Use 0 or 1 for booleans. Narrow parameters keep the low bits. The backend lowers comparisons, selected arithmetic and bit operations, casts, branches, blocks, loops, and direct calls within a crate. It follows reachable functions and rejects unsupported operations. Strict arithmetic assumes the source's overflow obligations hold. Wasm integer arithmetic wraps.
+The scalar backend supports `bool`, `u8`, `u16`, and `u32` as Wasm i32 values. Use 0 or 1 for booleans. Narrow parameters keep the low bits. The backend lowers comparisons, unsigned arithmetic including division and remainder, selected bit operations, casts, branches, blocks, loops, and direct calls within a crate. It follows reachable functions and rejects unsupported operations. Strict arithmetic assumes the source's overflow obligations hold. Wasm addition, subtraction, and multiplication wrap. Division or remainder by zero traps.
 
 **Proof boundary.** The MIR emitted by `rattle mir` has no attached proof. Rattle's [backend theorem](https://github.com/relationalproof/rattle/blob/5584ef617bb750a2ec46247d2822e75f1314264c/rattle/compiler/backend/refinement/README.md) covers its x86-64 Linux model. It does not cover this backend, the Rust compatibility build, or the JavaScript ABI. The status example has separate source contracts and an [AnTT proof script](examples/status/proofs/Lib.antt).
+
+## Standalone Workers
+
+Run the [three independent examples](examples/README.md) with the SDK and project npm dependencies. Each Worker has its own Wrangler configuration. They require no Akashi checkout or Rust compiler.
+
+```sh
+npm run test:examples:wasm
+npm run bundle:examples
+npm run dev:example -- words
+```
+
+In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http://localhost:8787/`. The Worker returns `{"lines":1,"words":2,"bytes":12}`. Substitute `pagination` or `grayscale` in the dev command for the [scalar GET](examples/README.md#pagination) or [binary POST](examples/README.md#grayscale) Worker.
 
 ## Direct router Worker
 
@@ -107,10 +119,13 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | Command | Coverage |
 | --- | --- |
 | `npm run test:core` | All 65,536 u16 inputs in both ABIs, slice traversal and comparison, pointer checks, SDK relocation, compiler mismatch, and output preservation on errors. |
+| `npm run test:examples:wasm` | Standalone Workers in workerd, plus agreement across the two memory profiles. |
+| `npm run test:examples` | Adds native Rattle comparisons for all three examples. Requires the Rattle build tree. |
+| `npm run bench:examples` | [Warmed JS and Wasm kernel timings](bench/README.md#standalone-worker-kernels) for all three examples. |
 | `npm run test:router` | Direct lookup vs. native Rattle on 201 paths, adapter limits, and workerd requests. Requires the Rattle build tree and Akashi. |
 | `npm run test:worker` | [Native Rattle comparison](test/native.rt) of 131,584 input combinations and eight HTTP responses, plus [Worker tests](test/worker.test.js) for headers, UTF-8, JSON, concurrency, and request limits. Requires the Rattle build tree and Akashi. |
-| `npm test` | All three suites. |
-| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, Fetch adapter, and body reader. Excludes Rattle, Wasm, and code running inside workerd. |
+| `npm test` | All four suites. |
+| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, router Fetch adapter, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
 | `npm run bench:lookup` | [Lookup costs and retained heap](bench/lookup/README.md) with Hono, direct MIR, and a rustc Wasm control. Requires the compatibility build prerequisites. |
 | `npm run bench:large` | Rotating HTTP requests across 256 routes with both Hono routers and indexed Wasm. Requires Go and Linux procfs. |
 | `npm run bench:router` | Direct Akashi and Hono routing with the same Fetch adapter. Requires Go and Linux procfs. |

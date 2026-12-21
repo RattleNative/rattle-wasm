@@ -2,6 +2,20 @@
 
 In the compatibility Worker benchmark, Hono JS had higher throughput on all four routes. The hybrid Worker used about 3% less peak process memory. These results cover a specific Akashi compatibility build. They cannot predict the performance of a complete Rattle backend.
 
+## Standalone Worker kernels
+
+The [three independent examples](../examples/README.md) provide regression cases for compiler changes outside Akashi. Use `npm run bench:examples` after SDK setup. The [driver](examples.js) checks results against JS, warms both implementations, and alternates their order across eight timed batches. These [recorded results](results/examples.json) are median batch averages on Node.js 26.13.1. Timings include crossing into Wasm, copying input, reading output, and taking an owned copy for grayscale. They exclude compilation, HTTP, and JSON serialization.
+
+| Workload | JS µs/call | Wasm µs/call | Wasm file bytes | Initial memory |
+| --- | ---: | ---: | ---: | ---: |
+| Pagination, three scalar calls | 0.006 | 0.010 | 336 | None |
+| Word count, 64 B | 0.192 | 0.768 | 1,894 | 64 KiB |
+| Word count, 16 KiB | 43.622 | 160.900 | 1,894 | 64 KiB |
+| Grayscale, 64 B | 0.047 | 0.409 | 2,032 | 128 KiB |
+| Grayscale, 16 KiB | 6.901 | 81.303 | 2,032 | 128 KiB |
+
+JS was faster in all five cases. The byte loops offer a way to test optimizations to local variables, indexing, and memory transfers without route matching. Initial memory describes linear capacity only. Rebuild and compare on the same machine before attributing a change to the backend.
+
 ## Lookup and large tables
 
 The [lookup study](lookup/README.md) separates the JS adapter, generated code, and route selection. It includes a compact memory profile, 256-route HTTP results, two Hono routers, and a rustc control for Akashi's radix tree.
