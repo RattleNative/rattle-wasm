@@ -73,9 +73,34 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
     Some(prev_digit != 0)
 }
 
+// Delegate escapes, quotes, control bytes, and non-ASCII input to Akashi.
+// Rechecking overlapping lanes in the last block is safe for this predicate.
+fn plain_string(bytes: &[u8]) -> bool {
+    let mut offset = 0;
+    let mut high = 0;
+    while offset < bytes.len() {
+        let start = offset.min(bytes.len() - 32);
+        let v = u8x32::from_slice(&bytes[start..]);
+        if v.simd_ge(u8x32::splat(32)).to_bitmask() != 0xffffffff
+            || v.simd_eq(u8x32::splat(b'"')).to_bitmask() != 0
+            || v.simd_eq(u8x32::splat(b'\\')).to_bitmask() != 0 {
+            return false;
+        }
+        high |= v.simd_ge(u8x32::splat(128)).to_bitmask();
+        offset = start + 32;
+    }
+    high == 0
+}
+
 pub fn valid_json(bytes: &[u8]) -> bool {
-    if bytes.len() >= 34 && bytes[0] == b'[' && bytes[bytes.len() - 1] == b']' {
-        if let Some(valid) = numbers(&bytes[1..bytes.len() - 1]) { return valid; }
+    if bytes.len() >= 34 {
+        let end = bytes.len() - 1;
+        if bytes[0] == b'[' && bytes[end] == b']' {
+            if let Some(valid) = numbers(&bytes[1..end]) { return valid; }
+        }
+        if bytes[0] == b'"' && bytes[end] == b'"' && plain_string(&bytes[1..end]) {
+            return true;
+        }
     }
     crate::valid_json(bytes)
 }

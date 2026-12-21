@@ -17,4 +17,4 @@ case ${1:-} in
     *) echo 'usage: tools/json.sh [--reference]' >&2; exit 2 ;;
 esac
 tools/rt2wasm.sh --optimize --compact "$src/lib.rt" akashi "$out" \
-    body::valid_json batch::summarize scan::valid_json
+    batch::summarize scan::valid_json

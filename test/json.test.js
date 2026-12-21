@@ -43,7 +43,7 @@ test("both JSON entry points share a single page and require no host calls", () 
   assert.equal(code.includes(Buffer.from("build/json.")), false);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   assert.deepEqual(WebAssembly.Module.exports(module).map(e => e.name), [
-    "memory", "__input_base", "akashi::body::valid_json", "akashi::batch::summarize", "akashi::scan::valid_json",
+    "memory", "__input_base", "akashi::batch::summarize", "akashi::scan::valid_json",
   ]);
   assert.equal(json.capacity, 32728);
   assert.equal(new WebAssembly.Instance(module).exports.memory.buffer.byteLength, 65536);
@@ -118,9 +118,9 @@ test("both memory profiles and compact line summaries agree with native Akashi",
 });
 
 test("numeric masks match the original grammar for every byte and tail alignment", () => {
-  const original = bindBytes(module, "akashi::body::valid_json");
+  const original = bindJson(new WebAssembly.Module(readFileSync("build/json-reference.wasm")));
   const compare = bytes => {
-    const expected = original.run(bytes).result.getUint8(0) !== 0;
+    const expected = original.valid(bytes);
     assert.equal(json.valid(bytes), expected, bytes.toString("hex"));
   };
   for (let i = 0; i < 32; i++) {
@@ -139,6 +139,23 @@ test("numeric masks match the original grammar for every byte and tail alignment
       compare(bytes);
       bytes[1 + i % size] = 44;
       compare(bytes);
+    }
+  }
+});
+
+test("string scans check the full interior and defer escapes and non-ASCII bytes to Akashi", () => {
+  const original = bindJson(new WebAssembly.Module(readFileSync("build/json-reference.wasm")));
+  for (let i = 0; i < 64; i++) {
+    const prefix = '"' + "a".repeat(i);
+    const suffix = "x".repeat(32) + '"';
+    for (const sample of ['\\"', '"', "\\n", "\\x", "\\uD800", "\\uD800\\uDC00", "😀", "\0", "\n"]) {
+      const bytes = Buffer.from(prefix + sample + suffix);
+      assert.equal(json.valid(bytes), original.valid(bytes));
+    }
+    const bytes = Buffer.from(prefix + "x" + suffix);
+    for (let byte = 0; byte < 256; byte++) {
+      bytes[bytes.length - 2] = byte;
+      assert.equal(json.valid(bytes), original.valid(bytes), bytes.toString("hex"));
     }
   }
 });
