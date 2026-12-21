@@ -1,5 +1,7 @@
 # Root field selection and filtered event totals
 
+These results cover the original bounded reader at `a250036`. The current `npm run bench:events` uses the same inputs with the new streaming reader for `/events`. See the [streaming study](stream.md) for large uploads and a comparison with the former reader.
+
 The [event Worker](../../examples/events/README.md) beat Hono and plain JS in every round on 11 of the 13 inputs. The first-key case beat Hono in five of six rounds. Hono won all six rounds on the 24-byte object. These are synthetic workloads on local workerd.
 
 - **Selecting a field.** Finding the first or last key in a 9,045-byte object took about 3.4 µs in Wasm and 8.4 µs in JS without HTTP. Both implementations validate the entire document. When returning an array of 2,048 readings, Wasm copied the selected bytes and JS serialized the parsed array. Wasm served 40.3% more requests per second than Hono, but p95 rose from 847 to 1,056 µs.
