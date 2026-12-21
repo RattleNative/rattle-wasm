@@ -150,3 +150,16 @@ test("both memory profiles accept a path ending at the last byte of memory", t =
     assert.equal(lookup("/a/ok").capture, "ok");
   }
 });
+
+test("short ASCII and UTF-8 paths share the same capture and capacity rules", () => {
+  const match = createRouter(mod, [["/a", "wildcard", Number.MAX_SAFE_INTEGER]]);
+  for (const n of [0, 1, 60, 61, 62, 63, 64, 65, 128]) {
+    for (const tail of ["", "雪", "😀", "\u007f", "\u0080", "\ud800"]) {
+      const text = "a".repeat(n) + tail;
+      const expected = new TextDecoder().decode(new TextEncoder().encode(text));
+      assert.deepEqual(match("/a/" + text), { id: Number.MAX_SAFE_INTEGER, capture: expected });
+    }
+  }
+  assert.throws(() => match("/a/" + "雪".repeat(12000)), RangeError);
+  assert.equal(match("/a/recovered").capture, "recovered");
+});

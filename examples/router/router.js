@@ -18,7 +18,8 @@ export function bindRouter(api, entries, { indexed = false } = {}) {
   const buffer = api.memory.buffer;
   const view = new DataView(buffer);
   const write = (at, n) => view.setBigUint64(at, BigInt(n), true);
-  const read = at => Number(view.getBigUint64(at, true));
+  // Avoid transient BigInts. IDs are safe integers, and captures must fit in memory.
+  const read = at => view.getUint32(at, true) + 0x100000000 * view.getUint32(at + 4, true);
   let cursor = table + stride * entries.length;
   if (cursor > buffer.byteLength) throw new RangeError("Route table exceeds the input page");
 
@@ -69,8 +70,8 @@ export function bindRouter(api, entries, { indexed = false } = {}) {
   write(path + 8, 0);
   return function match(text) {
     if (typeof text !== "string") throw new TypeError("Expected a string");
-    const { read: consumed, written: size } = encoder.encodeInto(text, input);
-    if (consumed !== text.length) throw new RangeError("Input exceeds the input page");
+    if (text.length > input.length) throw new RangeError("Input exceeds the input page");
+    const size = encodePath(text, input);
     view.setUint32(path + 8, size, true);
     if (ranges.size) {
       const range = ranges.get(firstSegment(text));
@@ -96,4 +97,21 @@ export function bindRouter(api, entries, { indexed = false } = {}) {
 function firstSegment(text) {
   const end = text.indexOf("/", 1);
   return end < 0 ? text : text.slice(0, end);
+}
+
+// Copy short ASCII paths directly. Preserve TextEncoder behavior for Unicode.
+function encodePath(text, input) {
+  if (text.length <= 64) {
+    let i = 0;
+    while (i < text.length) {
+      const byte = text.charCodeAt(i);
+      if (byte > 127) break;
+      input[i] = byte;
+      i++;
+    }
+    if (i === text.length) return i;
+  }
+  const { read, written } = encoder.encodeInto(text, input);
+  if (read !== text.length) throw new RangeError("Input exceeds the input page");
+  return written;
 }
