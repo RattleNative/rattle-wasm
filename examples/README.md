@@ -36,6 +36,8 @@ A page beyond the last one has an offset equal to the total and a count of zero.
 
 Start `npm run dev:example -- words`. The [Worker](words/worker.js) accepts a POST body up to 32,728 bytes. It counts LF bytes, runs of bytes separated by ASCII whitespace, and total bytes. A final line without LF contributes no line break. The input is never decoded as Unicode.
 
+The optimized build uses Wasm SIMD for 64-byte blocks and 16-byte remainders. It counts the set bits in the LF mask and in a second mask marking each non-whitespace byte immediately after whitespace. One bit carries the previous byte's classification across blocks and into the scalar tail. See the [performance comparison](../bench/blocks.md) for the effect of SIMD and Binaryen on CPU time and module size.
+
 ```sh
 printf 'hello world\n' | curl --data-binary @- http://localhost:8787/
 # {"lines":1,"words":2,"bytes":12}

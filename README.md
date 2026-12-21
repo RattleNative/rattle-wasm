@@ -52,7 +52,7 @@ The scalar backend supports `bool`, `u8`, `u16`, and `u32` as Wasm i32 values. U
 
 Use [the memory ABI](examples/router/README.md#memory-abi) for functions that work with slices or return multiple fields. The public ABI passes addresses. Internally, the compiler keeps scalars in Wasm locals and passes eligible aggregates of up to six aligned 64-bit words as multiple Wasm values. It can also keep byte arrays of length 1, 2, 4, or 8 in a single word, read little-endian unsigned integers, and lower overlapping and nonoverlapping byte copies to `memory.copy`. A call to `core::panicking::abort` traps without printing a native diagnostic. Other layouts and addressable storage still use linear memory. Within a straight-line sequence, the backend reuses proven unsigned bounds to skip redundant masks and wasm32 pointer checks. Wasm still checks the memory access itself.
 
-The memory backend also supports repeated byte arrays, strict unsigned shifts, alignment queries, and counting trailing zeros in a u64. Its byte SIMD subset covers 16, 32, and 64 lanes with array conversion, splat, bitwise OR, unsigned greater-than-or-equal, equality, and bitmask extraction. The compiler keeps these vectors, their masks, and matching byte arrays in one to four Wasm `v128` locals. Calls can pass and return those values directly. The external ABI still uses addresses. Modules that use this lowering require a runtime with Wasm SIMD support.
+The memory backend also supports repeated byte arrays, strict unsigned shifts, alignment queries, and counting set bits or trailing zeros in a u64. Its byte SIMD subset covers 16, 32, and 64 lanes with array conversion, splat, bitwise OR, unsigned greater-than-or-equal, equality, and bitmask extraction. The compiler keeps these vectors, their masks, and matching byte arrays in one to four Wasm `v128` locals. Calls can pass and return those values directly. The external ABI still uses addresses. Modules that use this lowering require a runtime with Wasm SIMD support.
 
 **Proof boundary.** The MIR emitted by `rattle mir` has no attached proof. Rattle's [backend theorem](https://github.com/relationalproof/rattle/blob/5584ef617bb750a2ec46247d2822e75f1314264c/rattle/compiler/backend/refinement/README.md) covers its x86-64 Linux model. It does not cover this backend, the Rust compatibility build, or the JavaScript ABI. The status example has separate source contracts and an [AnTT proof script](examples/status/proofs/Lib.antt).
 
@@ -67,6 +67,8 @@ npm run dev:example -- words
 ```
 
 In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http://localhost:8787/`. The Worker returns `{"lines":1,"words":2,"bytes":12}`. Substitute `pagination` or `grayscale` in the dev command for the [scalar GET](examples/README.md#pagination) or [binary POST](examples/README.md#grayscale) Worker.
+
+The [SIMD word counter](bench/blocks.md) processed 16 KiB 13.15× faster than the previous scalar Wasm build in Node.js. In local workerd, the same input used 15.7% less main-thread CPU time per request than the previous Worker.
 
 ## Direct router Worker
 
@@ -177,6 +179,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:lowering` | [Compare address checks and multi-value returns](bench/lowering.md) across reports, routing, and three standalone examples. Requires Akashi and Git history containing `f569cd3`. |
 | `npm run bench:lowering:http` | [Compare both Wasm backends and Hono JS in local workerd](bench/lowering.md#local-http). Also requires Python 3 and Linux procfs. |
 | `npm run bench:backend` | [Paired comparison with the earlier backend](bench/backend.md) using identical MIR and JS. Requires Akashi and Git history containing `ba63840`. |
+| `npm run bench:blocks` | [Compare SIMD and scalar loops with and without Binaryen](bench/blocks.md). Requires Akashi and Git history containing `9d1508f`. |
+| `npm run bench:blocks:http` | [Measure word count, grayscale, and reports against Hono JS](bench/blocks.md#local-http). Also requires Python 3 and Linux procfs. |
 | `npm run bench:examples` | [Warmed JS and Wasm kernel timings](bench/backend.md#paired-nodejs-measurements) for all three examples. |
 | `npm run test:router` | Direct lookup vs. native Rattle on 201 paths, adapter limits, and workerd requests. Requires the Rattle build tree and Akashi. |
 | `npm run test:response` | [Rattle JSON replies](test/response.test.js), native agreement, output limits, and workerd concurrency. Also runs as part of `test:router`. |
