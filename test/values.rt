@@ -15,3 +15,10 @@ fn select(a: u64, b: u64, first: bool) -> u64 {
 pub fn choose(a: u64, b: u64, first: bool) -> u64 {
     select(a, b, first)
 }
+
+// A bound learned before an if must not survive the join.
+pub fn after_branch(value: u32, small: bool) -> u32 {
+    let mut n = 1u32;
+    if !small { n = value; }
+    (n as u8) as u32
+}

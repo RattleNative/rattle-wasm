@@ -13,3 +13,8 @@ pub fn remainder(n: u32, d: u32) -> u32 {
 pub fn widen(n: u8) -> u32 {
     n as u32
 }
+
+pub fn blend(a: u8, b: u8) -> u8 {
+    let x = (a as u16) * 3 + (b as u16);
+    ((x + 2) / 4) as u8
+}

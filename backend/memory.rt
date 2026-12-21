@@ -77,6 +77,10 @@ struct Slot {
 }
 
 impl Slot {
+    fn mask(self) -> u64 {
+        if self.size >= 8 { u64::MAX } else { (1u64 << (self.size * 8)) - 1 }
+    }
+
     fn get(self, lane: u64) -> String {
         format!("(local.get $v{}_{lane})", self.local.unwrap())
     }
@@ -210,11 +214,49 @@ impl<'a, 'b> Frame<'a, 'b> {
         Ok(())
     }
 
-    fn set(&mut self, slot: Slot, value: &str) -> Result<(), String> {
+    fn upper(&self, op: Operand, bounds: &[u64]) -> u64 {
+        match op {
+            Operand::Copy(n) => self.slots[n as usize].mask().min(bounds[n as usize]),
+            Operand::Constant(_, bits) => bits,
+            _ => u64::MAX,
+        }
+    }
+
+    // Conservative upper bounds for the unsigned i64 expressions emitted below.
+    // Saturation prevents host arithmetic overflow from weakening the bound.
+    fn bound(&self, value: &Rvalue, bounds: &[u64]) -> u64 {
+        match value {
+            Rvalue::Operand(op) | Rvalue::Cast(_, _, op) | Rvalue::TruncatingCast(_, _, op) =>
+                self.upper(*op, bounds),
+            Rvalue::Unary(UnaryOp::Not, Ty::Bool, _) => 1,
+            Rvalue::VariantOf(_) | Rvalue::VariantAt(_) => u32::MAX as u64,
+            Rvalue::Binary(op, _, a, b) => {
+                let x = self.upper(*a, bounds);
+                let y = self.upper(*b, bounds);
+                match op {
+                    BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le |
+                    BinaryOp::Gt | BinaryOp::Ge => 1,
+                    BinaryOp::Add(_) => x.saturating_add(y),
+                    BinaryOp::Mul(_) => x.saturating_mul(y),
+                    BinaryOp::BitAnd | BinaryOp::Min(_) => x.min(y),
+                    BinaryOp::Div(_) => match *b {
+                        Operand::Constant(_, d) if d > 0 => x / d,
+                        _ => x,
+                    },
+                    BinaryOp::Rem(_) => x.min(y.saturating_sub(1)),
+                    // A subtraction may wrap even for two small inputs.
+                    _ => u64::MAX,
+                }
+            }
+            _ => u64::MAX,
+        }
+    }
+
+    fn set(&mut self, slot: Slot, value: &str, upper: u64) -> Result<(), String> {
         if let Some(n) = slot.local {
             // Match the truncation of a narrow store followed by an unsigned load.
-            if slot.size < 8 {
-                let mask = (1u64 << (slot.size * 8)) - 1;
+            let mask = slot.mask();
+            if upper > mask {
                 self.wat.push_str(&format!("(local.set $v{n}_0 (i64.and {value} (i64.const {mask})))\n"));
             } else {
                 self.wat.push_str(&format!("(local.set $v{n}_0 {value})\n"));
@@ -350,7 +392,7 @@ impl<'a, 'b> Frame<'a, 'b> {
         Ok(expr)
     }
 
-    fn assign(&mut self, slot: Slot, value: Rvalue) -> Result<(), String> {
+    fn assign(&mut self, slot: Slot, value: Rvalue, upper: u64) -> Result<(), String> {
         let expr = match value {
             Rvalue::StaticPointer(id) => format!("(i64.const {})", self.module.data(id)?),
             Rvalue::Load(place) => {
@@ -461,7 +503,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let x = self.scalar(a)?;
                     let y = self.scalar(b)?;
                     let expr = format!("(select {x} {y} (i64.lt_u {x} {y}))");
-                    return self.set(slot, &expr);
+                    return self.set(slot, &expr, upper);
                 }
                 let code = crate::binary(op)?;
                 let expr = format!("(i64.{code} {} {})", self.scalar(a)?, self.scalar(b)?);
@@ -473,7 +515,7 @@ impl<'a, 'b> Frame<'a, 'b> {
             }
             _ => return Err(format!("unsupported value {value:?}")),
         };
-        self.set(slot, &expr)
+        self.set(slot, &expr, upper)
     }
 
     fn generic(&self, arg: GenericArg) -> Result<Concrete, String> {
@@ -498,9 +540,18 @@ impl<'a, 'b> Frame<'a, 'b> {
     }
 
     fn body(&mut self, mut body: Body, depth: u32) -> Result<(), String> {
+        // Facts apply only to a straight-line run of assignments. Do not carry
+        // them into a loop, across a call, or through a control-flow join.
+        let mut bounds = vec![u64::MAX; self.slots.len()];
         while let Some(stmt) = body.next() {
+            if let Statement::Assign(n, value) = stmt {
+                let upper = self.bound(&value, &bounds);
+                self.assign(self.slots[n as usize], value, upper)?;
+                bounds[n as usize] = upper;
+                continue;
+            }
+            bounds.fill(u64::MAX);
             match stmt {
-                Statement::Assign(n, value) => self.assign(self.slots[n as usize], value)?,
                 Statement::Call(n, f, args) => {
                     let index = self.target(f)?;
                     let dst = self.slots[n as usize];
@@ -532,12 +583,12 @@ impl<'a, 'b> Frame<'a, 'b> {
                         call.push_str(&format!(" (call $addr {arg})"));
                     }
                     call.push(')');
-                    self.set(self.slots[n as usize], &call)?;
+                    self.set(self.slots[n as usize], &call, u64::MAX)?;
                 }
                 Statement::WithStorage(n, ty, inner) => {
                     let tmp = self.alloc(ty)?;
                     let dst = self.slots[n as usize];
-                    self.set(dst, &format!("(i64.extend_i32_u {})", tmp.addr()))?;
+                    self.set(dst, &format!("(i64.extend_i32_u {})", tmp.addr()), u64::MAX)?;
                     self.body(inner, depth)?;
                 }
                 Statement::Store(place, op) => {

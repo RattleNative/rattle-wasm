@@ -160,7 +160,7 @@ test("direct scalar calls keep narrow casts and full u64 bits behind the address
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "values.wasm");
   execFileSync("tools/rt2wasm.sh", [
-    "--compact", "test/values.rt", "values", file, "low_equals", "choose",
+    "--compact", "test/values.rt", "values", file, "low_equals", "choose", "after_branch",
   ]);
   const wat = readFileSync(join(dir, "values.wat"), "utf8");
   assert.doesNotMatch(wat, /memory\.copy/);
@@ -170,6 +170,11 @@ test("direct scalar calls keep narrow casts and full u64 bits behind the address
   const base = api.__input_base.value;
   for (const n of [0, 255, 256, 0x80000042, 0xffffffff]) {
     view.setUint32(base, n, true);
+    for (const small of [0, 1]) {
+      view.setUint8(base + 4, small);
+      api["values::after_branch"](base + 8, base, base + 4);
+      assert.equal(view.getUint32(base + 8, true), small ? 1 : n & 255);
+    }
     view.setUint8(base + 4, n);
     api["values::low_equals"](base + 5, base, base + 4);
     assert.equal(view.getUint8(base + 5), 1);
@@ -215,4 +220,22 @@ test("multi-value calls preserve field order, packed tuples, and large memory re
   view.setBigUint64(base, 0x12345678ab987654n, true);
   api["groups::swap"](base, base);
   assert.deepEqual(read(2), [0xab98765412345678n, values[1]]);
+});
+
+test("bounded arithmetic omits redundant masks without changing any pair of input bytes", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-bounds-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "blend.wasm");
+  execFileSync("tools/rt2wasm.sh", ["--memory", "test/arithmetic.rt", "math", file, "blend"]);
+  assert.doesNotMatch(readFileSync(join(dir, "blend.wat"), "utf8"), /i64\.and/);
+  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file))).exports;
+  const bytes = new Uint8Array(api.memory.buffer, 65536, 3);
+  for (let a = 0; a < 256; a++) {
+    for (let b = 0; b < 256; b++) {
+      bytes[0] = a;
+      bytes[1] = b;
+      api["math::blend"](65538, 65536, 65537);
+      assert.equal(bytes[2], Math.floor((3 * a + b + 2) / 4));
+    }
+  }
 });
