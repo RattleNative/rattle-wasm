@@ -164,6 +164,7 @@ test("direct scalar calls keep narrow casts and full u64 bits behind the address
   ]);
   const wat = readFileSync(join(dir, "values.wat"), "utf8");
   assert.doesNotMatch(wat, /memory\.copy/);
+  assert.doesNotMatch(wat, /\$compare|\$addr|i32\.sub/);
   const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file))).exports;
   const view = new DataView(api.memory.buffer);
   const base = api.__input_base.value;

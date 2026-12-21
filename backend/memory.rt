@@ -19,6 +19,8 @@ struct Module<'a> {
     statics: Vec<(ItemId, u64)>,
     next_data: u64,
     stack_top: u64,
+    needs_address_check: bool,
+    needs_compare: bool,
     queue: Vec<Instance>,
     wat: String,
 }
@@ -325,6 +327,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                 Projection::Unaligned => {}
             }
         }
+        self.module.needs_address_check = true;
         Ok((format!("(call $addr {ptr})"), ty))
     }
 
@@ -522,6 +525,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                     if dst.local.is_some() { dst.receive(&mut self.wat); }
                 }
                 Statement::Bulk(n, BulkOp::CompareBytes, mut args) => {
+                    self.module.needs_compare = true;
                     let mut call = String::from("(call $compare");
                     for _ in 0..3 {
                         let arg = self.scalar(args.next().ok_or("missing byte comparison argument")?)?;
@@ -609,7 +613,7 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     let result_size = direct_width(&mut module.types, result);
     let direct_result = result_size.is_some();
     let mut frame = Frame { module, env, slots: Vec::new(), size: 0, peak: 0, direct_result, wat: String::new() };
-    let mut head = format!("(func $f{index} (param $sp i32)");
+    let mut head = String::new();
     if !direct_result { head.push_str(" (param $out i32)"); }
     for ty in f.parameters {
         let i = frame.slots.len();
@@ -633,9 +637,13 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     frame.body(f.body, 0)?;
     // Pass the stack pointer by value so a trap cannot leak stack space.
     let size = (frame.peak + 15) & !15;
-    frame.module.wat.push_str(&format!("{head} (local $base i32)\n\
-        (if (i32.lt_u (local.get $sp) (i32.const {})) (then unreachable))\n\
-        (local.set $base (i32.sub (local.get $sp) (i32.const {size})))\n", 16384 + size));
+    if size == 0 {
+        frame.module.wat.push_str(&format!("(func $f{index} (param $base i32){head}\n"));
+    } else {
+        frame.module.wat.push_str(&format!("(func $f{index} (param $sp i32){head} (local $base i32)\n\
+            (if (i32.lt_u (local.get $sp) (i32.const {})) (then unreachable))\n\
+            (local.set $base (i32.sub (local.get $sp) (i32.const {size})))\n", 16384 + size));
+    }
     frame.module.wat.push_str(&frame.wat);
     frame.module.wat.push_str("unreachable)\n");
     Ok(())
@@ -655,31 +663,13 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
     let mut module = Module {
         stack_top,
         types: Types::new(&items), units, statics: Vec::new(), next_data: 1024, queue: Vec::new(),
-        wat: format!("(module\n(memory (export \"memory\") {pages} 256)\n\
-            (func $addr (param i64) (result i32)\n\
-            (if (i64.gt_u (local.get 0) (i64.const 4294967295)) (then unreachable))\n\
-            (i32.wrap_i64 (local.get 0)))\n"),
+        needs_address_check: false,
+        needs_compare: false,
+        wat: format!("(module\n(memory (export \"memory\") {pages} 256)\n"),
     };
     if compact {
         module.wat.push_str(&format!("(global (export \"__input_base\") i32 (i32.const {stack_top}))\n"));
     }
-    // Compare unsigned bytes in order and return the sign as an i8.
-    module.wat.push_str(r#"
-(func $compare (param $a i32) (param $b i32) (param $n i32) (result i64)
-  (local $x i32) (local $y i32)
-  (loop $next
-    (if (i32.eqz (local.get $n)) (then (return (i64.const 0))))
-    (local.set $x (i32.load8_u (local.get $a)))
-    (local.set $y (i32.load8_u (local.get $b)))
-    (if (i32.ne (local.get $x) (local.get $y))
-      (then (return (select (i64.const -1) (i64.const 1)
-        (i32.lt_u (local.get $x) (local.get $y))))))
-    (local.set $a (i32.add (local.get $a) (i32.const 1)))
-    (local.set $b (i32.add (local.get $b) (i32.const 1)))
-    (local.set $n (i32.sub (local.get $n) (i32.const 1)))
-    (br $next))
-  unreachable)
-"#);
     for name in names {
         let id = crate::item(name)?;
         let f = find(units, id)?;
@@ -731,6 +721,30 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
         let id = module.queue[i].id;
         emit(&mut module, i, find(units, id)?).map_err(|why| format!("function {}: {why}", id.to_bits()))?;
         i += 1;
+    }
+    if module.needs_address_check || module.needs_compare {
+        module.wat.push_str("(func $addr (param i64) (result i32)\n\
+            (if (i64.gt_u (local.get 0) (i64.const 4294967295)) (then unreachable))\n\
+            (i32.wrap_i64 (local.get 0)))\n");
+    }
+    if module.needs_compare {
+        // Compare unsigned bytes in order and return the sign as an i8.
+        module.wat.push_str(r#"
+(func $compare (param $a i32) (param $b i32) (param $n i32) (result i64)
+  (local $x i32) (local $y i32)
+  (loop $next
+    (if (i32.eqz (local.get $n)) (then (return (i64.const 0))))
+    (local.set $x (i32.load8_u (local.get $a)))
+    (local.set $y (i32.load8_u (local.get $b)))
+    (if (i32.ne (local.get $x) (local.get $y))
+      (then (return (select (i64.const -1) (i64.const 1)
+        (i32.lt_u (local.get $x) (local.get $y))))))
+    (local.set $a (i32.add (local.get $a) (i32.const 1)))
+    (local.set $b (i32.add (local.get $b) (i32.const 1)))
+    (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+    (br $next))
+  unreachable)
+"#);
     }
     module.wat.push(')');
     Ok(module.wat)
