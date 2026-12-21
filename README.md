@@ -8,7 +8,7 @@
 [![Benchmarks](https://img.shields.io/badge/benchmarks-Hono%20%7C%20Wasm-b45309)](bench/README.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb)](LICENSE)
 
-Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Five [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), [JSON validator](examples/json/README.md), and [event processor](examples/events/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
+Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Six [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), [JSON validator](examples/json/README.md), [event processor](examples/events/README.md), and [reports Worker](examples/reports/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
 
 See [Cloudflare Workers runtime considerations](WORKERS.md) for module loading, request isolation, memory limits, and production measurements.
 
@@ -108,7 +108,19 @@ curl -i 'http://localhost:8787/field?key=id' --data-binary '{"id":18446744073709
 printf '%s\n' '{"ok":true,"value":42}' '{"ok":false,"value":5}' | curl -i --data-binary @- http://localhost:8787/events
 ```
 
-The first response preserves the integer exactly. The second returns `{"records":2,"matched":1,"sum":42}`. See the [API contract](examples/events/README.md#api-contract), [specialization results on Cloudflare and local workerd](bench/events/schema.md), and [staging instructions](bench/staging/README.md#run-another-comparison).
+The first response preserves the integer exactly. The second returns `{"records":2,"matched":1,"sum":42}`. See the [API contract](examples/events/README.md#api-contract), [hand-written matcher results on Cloudflare and local workerd](bench/events/schema.md), and [staging instructions](bench/staging/README.md#run-another-comparison).
+
+## Compile-time JSON Lines reports
+
+The [reports Worker](examples/reports/README.md) shares one Wasm page across three routes. Each Rattle module declares the first root field to check and the unsigned field to sum. For example, `POST /http/errors` totals the duration of responses with a 5xx status.
+
+```rust
+#![dialect(Rattle)]
+
+crate::event_schema!(b"status" in 500..=599, sum b"duration_ms");
+```
+
+Run `npm run dev:reports` with the same Akashi setup. See [how to add a route](examples/reports/README.md#add-a-report) and the [generated versus hand-written benchmarks](bench/events/reports.md).
 
 ## Akashi Worker
 
@@ -172,6 +184,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Raw field selection, filtered sums, native comparison, and workerd](test/events.test.js). Requires the Rattle build tree and Akashi. |
 | `npm run bundle:staging` | Build two [gated staging Workers](bench/staging/README.md) and perform dry runs. Requires the Cloudflare CLI and Akashi. |
+| `npm run bundle:reports` | Build the three-rule [reports Worker](examples/reports/README.md) and run a Wrangler dry run. Requires Akashi. |
+| `npm run bench:reports` | [Compare generated, generic, and hand-written matchers](bench/events/reports.md). Requires Akashi and the baseline Git commit. |
 | `npm run bench:schema` | [Compare the specialized matcher, generic scanner, JS, and input copies](bench/events/schema.md). Requires Akashi, Python 3, and Linux procfs. |
 | `npm run bench:stream` | [Streaming throughput, CPU, and peak RSS](bench/events/stream.md) from 16 KiB through 32 MiB. Requires Akashi, Python 3, and Linux procfs. |
 | `npm run bench:events` | [Field and aggregation performance](bench/events/README.md) against Hono and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
