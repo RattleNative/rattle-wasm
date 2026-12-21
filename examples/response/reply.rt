@@ -28,11 +28,31 @@ fn escape(byte: u8) -> u8 {
     }
 }
 
+// Return the byte count of complete eight-byte blocks that need no escaping.
+fn plain_blocks(mut bytes: &[u8]) -> usize {
+    // Like Akashi's JSON scanner, mask off the high bits so additions
+    // never carry into the next byte. A high bit in the original byte
+    // accepts UTF-8 directly. Otherwise all three tests must pass.
+    let len = bytes.len();
+    let high = 0x8080808080808080u64;
+    let low = 0x7f7f7f7f7f7f7f7fu64;
+    while let Some((chunk, rest)) = bytes.split_first_chunk::<8>() {
+        let word = u64::from_le_bytes(*chunk);
+        let ascii = word & low;
+        let printable = ascii + 0x6060606060606060;
+        let other = ((ascii ^ 0x2222222222222222) + low)
+            & ((ascii ^ 0x5c5c5c5c5c5c5c5c) + low);
+        if (word | (printable & other)) & high != high { break; }
+        bytes = rest;
+    }
+    len - bytes.len()
+}
+
 // The caller supplies UTF-8. Copy runs of ordinary bytes in bulk and use
 // the same short escapes and lowercase hex digits as JSON.stringify.
 fn capture_json(bytes: &[u8], out: &mut [u8], mut pos: usize) -> usize {
     let mut start = 0;
-    let mut i = 0;
+    let mut i = plain_blocks(bytes);
     while i < bytes.len() {
         let byte = bytes[i];
         if byte < 32 || byte == b'"' || byte == b'\\' {

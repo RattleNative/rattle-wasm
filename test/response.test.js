@@ -111,3 +111,13 @@ test("workerd returns the same bytes and headers as the JS Worker under concurre
   assert.equal(post.status, 405);
   assert.equal(post.headers.get("Allow"), "GET");
 });
+
+test("the eight-byte scan handles each escape position and unaligned UTF-8", async () => {
+  const send = bindResponse(instance(), routes);
+  for (let i = 0; i < 24; i++) {
+    for (const special of ['"', "\\", "\0", "\t", "\n", "\x1f", " ", "雪", "😀"]) {
+      const capture = "a".repeat(i) + special + "b".repeat(24 - i);
+      assert.equal(await send("/assets/" + capture).text(), JSON.stringify({ id: 8, capture }));
+    }
+  }
+});
