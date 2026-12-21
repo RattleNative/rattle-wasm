@@ -1,3 +1,4 @@
+import { variants } from "./variants.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
@@ -5,7 +6,7 @@ const run = JSON.parse(readFileSync("samples.json"));
 const endpoints = JSON.parse(readFileSync("endpoints.json"));
 const profile = process.argv[2];
 const events = new Map();
-for (const variant of ["hono", "wasm"]) {
+for (const variant of variants(endpoints)) {
   const name = new URL(endpoints[variant]).hostname.split(".")[0];
   const query = {
     queryId: name, view: "events", limit: 500,

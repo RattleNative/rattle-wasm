@@ -9,9 +9,28 @@ const root = resolve("build/staging", id);
 const { compatibility_date } = JSON.parse(readFileSync("examples/events/wrangler.jsonc"));
 const { wrangler } = JSON.parse(readFileSync("package.json")).devDependencies;
 
-const entries = process.argv.includes("--stats")
+let entries = process.argv.includes("--stats")
   ? [["hono", "bench/events/hono-stats.js"], ["wasm", "examples/reports/worker.js"]]
   : [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]];
+
+if (process.argv.includes("--buffers")) {
+  const revision = "a6b0ecb59c35766162106ddc747a03fdea412f54";
+  const previous = resolve(root, "previous");
+  // Both Workers import the same report module and binding. Only the Fetch
+  // adapter and stream reader come from the fixed-window revision.
+  mkdirSync(resolve(previous, "examples/events"), { recursive: true });
+  for (const name of ["fetch.js", "stream.js"]) {
+    const file = "examples/events/" + name;
+    writeFileSync(resolve(previous, file), execFileSync("git", ["show", revision + ":" + file]));
+  }
+  for (const path of ["build/reports.wasm", "worker/body.js", "examples/reports/worker.js", "examples/events/binding.js"]) {
+    const target = resolve(previous, path);
+    mkdirSync(resolve(target, ".."), { recursive: true });
+    writeFileSync(target, readFileSync(path));
+  }
+  entries = [["before", "build/staging/" + id + "/previous/examples/reports/worker.js"],
+    ["wasm", "examples/reports/worker.js"]];
+}
 
 for (const [variant, entry] of entries) {
   const dir = resolve(root, variant);

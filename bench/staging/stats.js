@@ -39,7 +39,17 @@ function nestedBatch(blocks) {
 
 export const nestedInputs = [nestedBatch(1), nestedBatch(64)];
 
+// Use distinct response lengths so Analytics can separate the three sizes.
+export const bufferInputs = [
+  { ...statsInputs[0], label: "64B", body: statsInputs[0].body.slice(0, 64),
+    expected: JSON.stringify({ records: 1, matched: 1, count: 1, sum: 7, min: 7, max: 7 }) },
+  { ...statsInputs[0], label: "1KiB", body: statsInputs[0].body.slice(0, 1024),
+    expected: JSON.stringify({ records: 16, matched: 8, count: 8, sum: 176, min: 7, max: 37 }) },
+  statsInputs[0],
+];
+
 export function selectInputs(args, fallback) {
+  if (args.includes("--buffers")) return bufferInputs;
   if (args.includes("--nested")) return nestedInputs;
   if (args.includes("--stats")) return statsInputs;
   return fallback;

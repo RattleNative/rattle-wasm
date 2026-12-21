@@ -1,3 +1,4 @@
+import { variants } from "./variants.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
@@ -15,7 +16,7 @@ function cf(...args) {
 // Deleted Workers can have identical placeholders for scriptName in Analytics.
 // Resolve each immutable version from the invocation logs before querying SQL.
 const versions = new Map();
-for (const variant of ["hono", "wasm"]) {
+for (const variant of variants(endpoints)) {
   const name = new URL(endpoints[variant]).hostname.split(".")[0];
   const query = {
     queryId: name, view: "events", limit: 500, timeframe: { from, to },

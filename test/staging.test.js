@@ -5,7 +5,7 @@ import { sampledCpu } from "../bench/staging/sampled.js";
 import { gate } from "../bench/staging/gate.js";
 import { inputs, measure } from "../bench/staging/client.js";
 import honoStats from "../bench/events/hono-stats.js";
-import { nestedInputs, selectInputs, statsInputs } from "../bench/staging/stats.js";
+import { bufferInputs, nestedInputs, selectInputs, statsInputs } from "../bench/staging/stats.js";
 import hono from "../bench/events/hono.js";
 import { bindEvents } from "../examples/events/binding.js";
 import { createWorker } from "../examples/events/fetch.js";
@@ -57,6 +57,26 @@ test("latency staging checks the same one-pass measurements in Hono and Wasm", a
     assert.equal(result.samples.length, 14);
     assert.ok(result.samples.every(s => s.ok && s.first === (flag === "--stats" && s.phase === "initial")));
   }
+});
+
+test("buffer staging pairs two Wasm readers and uses distinct response sizes", async t => {
+  const module = new WebAssembly.Module(readFileSync("build/reports.wasm"));
+  const make = () => gate(createWorker(bindEvents(module), { "/http/latency": "latency" }));
+  const apps = { before: make(), wasm: make() };
+  t.mock.method(globalThis, "fetch", (url, init) => {
+    const req = new Request(url, init);
+    req.headers.set("Content-Length", Buffer.byteLength(init.body));
+    return apps[url.hostname].fetch(req, { STAGE_KEY: "test" });
+  });
+  const endpoints = { before: "https://before", wasm: "https://wasm" };
+  const fixtures = selectInputs(["--buffers"]);
+  assert.equal(fixtures, bufferInputs);
+  assert.deepEqual(fixtures.map(input => input.body.length), [64, 1024, 16384]);
+  assert.equal(new Set(fixtures.map(input => input.expected.length)).size, 3);
+  const result = await measure(endpoints, "test", { fixtures, clients: 2, rounds: 2 });
+  assert.deepEqual([...new Set(result.samples.map(s => s.variant))], ["before", "wasm"]);
+  assert.equal(result.samples.length, 32);
+  assert.ok(result.samples.every(s => s.ok && s.first === (s.phase === "initial")));
 });
 
 test("analytics weights only successful samples with an unambiguous response", () => {

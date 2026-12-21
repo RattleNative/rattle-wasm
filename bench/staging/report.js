@@ -11,10 +11,11 @@ function percentiles(rows, key) {
 }
 
 const fixtures = selectInputs(process.argv, inputs);
-for (const path of process.argv.slice(2).filter(arg => arg !== "--stats" && arg !== "--nested")) {
+const pair = process.argv.includes("--buffers") ? ["before", "wasm"] : ["hono", "wasm"];
+for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers"].includes(arg))) {
   const data = JSON.parse(readFileSync(path));
   if (Array.isArray(data)) {
-    for (const variant of ["hono", "wasm"]) {
+    for (const variant of pair) {
       const rows = data.filter(r => r.variant === variant);
       for (const { label, count, meanUs } of sampledCpu(rows, fixtures)) {
         console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
@@ -37,7 +38,7 @@ for (const path of process.argv.slice(2).filter(arg => arg !== "--stats" && arg 
   const timed = samples.filter(r => r.phase === "timed");
   console.log(clients, "clients", rounds, "rounds", samples.length, "requests");
   for (const label of new Set(timed.map(r => r.label))) {
-    for (const variant of ["hono", "wasm"]) {
+    for (const variant of pair) {
       const rows = timed.filter(r => r.label === label && r.variant === variant);
       if (rows.length !== clients * rounds) throw new Error("Incomplete sample group");
       const avg = rows.reduce((n, r) => n + r.cpu, 0) / rows.length;

@@ -1,3 +1,4 @@
+import { variants } from "./variants.js";
 import { cases } from "../events/cases.js";
 
 function batch(blocks) {
@@ -37,7 +38,7 @@ export async function measure(endpoints, key, { rounds = 8, clients = 4, fixture
     if (!ok && phase !== "timed") throw new Error(`${variant} ${input.label} returned ${response.status}`);
   }
 
-  const order = ["hono", "wasm"];
+  const order = variants(endpoints);
   for (const variant of order) {
     await request(variant, fixtures.find(input => input.body.length === 16384) ?? fixtures[0], "initial", 0);
     for (const [i, input] of fixtures.entries()) await request(variant, input, "warmup", i + 1);
