@@ -1,11 +1,12 @@
-// Separate warmed lookup time from conversion and HTTP. Every case has a fixed
-// input so the raw Wasm measurements can reuse the identical bytes in memory.
+// Separate warmed lookup time from conversion and HTTP. Fixed cases reuse
+// identical input bytes in memory. The rotating case includes JS conversion.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { RegExpRouter } from "hono/router/reg-exp-router";
 import { bindRouter } from "../../examples/router/router.js";
 import { TrieRouter } from "hono/router/trie-router";
+import { largeRouter, routes } from "./large.js";
 import { smallRouter } from "./hono.js";
 
 const mir = new WebAssembly.Module(readFileSync("build/router.wasm"));
@@ -102,13 +103,7 @@ function time(size, path, tests) {
 }
 
 function makeHono(entries, Router) {
-  if (entries.length === 4) return smallRouter(Router);
-  const router = new Router();
-  for (const [prefix, , id] of entries) router.add("GET", prefix + "/:id", id);
-  return path => {
-    const [hits] = router.match("GET", path);
-    return hits.length ? { id: hits[0][0], capture: path.slice(7) } : null;
-  };
+  return entries.length === 4 ? smallRouter(Router) : largeRouter(entries, Router);
 }
 
 const small = [
@@ -125,8 +120,7 @@ compare(small, [
   ["/missing", null],
 ]);
 
-const entries = Array.from({ length: 256 }, (_, id) =>
-  ["/r" + String(id).padStart(4, "0"), "param", id]);
+const entries = routes();
 compare(entries, [
   ["/r0000/42", { id: 0, capture: "42" }],
   ["/r0255/42", { id: 255, capture: "42" }],

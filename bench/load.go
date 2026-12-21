@@ -57,9 +57,20 @@ func main() {
 			{"/org/a/items/42", "", `{"id":9,"capture":"a/items/42"}`},
 		}
 	}
-	for _, c := range cases {
+	var cycle []requestCase
+	if len(os.Args) > 5 && os.Args[5] == "large" {
+		cases = []requestCase{{"rotating hits", "", ""}}
+		for i := 0; i < 256; i++ {
+			id := (i*73 + 19) % 256
+			cycle = append(cycle, requestCase{
+				path:     fmt.Sprintf("/r%04d/%d", id, i),
+				expected: fmt.Sprintf(`{"id":%d,"capture":"%d"}`, id, i),
+			})
+		}
+	}
+	for _, scenario := range cases {
 		method := "GET"
-		if c.body != "" {
+		if scenario.body != "" {
 			method = "POST"
 		}
 		run := func(count int) []int64 {
@@ -70,6 +81,10 @@ func main() {
 				go func(j int) {
 					defer wg.Done()
 					for i := j; i < count; i += clients {
+						c := scenario
+						if len(cycle) != 0 {
+							c = cycle[i%len(cycle)]
+						}
 						req, err := http.NewRequest(method, endpoint+c.path, strings.NewReader(c.body))
 						if err != nil {
 							panic(err)
@@ -102,7 +117,7 @@ func main() {
 		used := cpu() - before
 		sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 		json.NewEncoder(os.Stdout).Encode(map[string]any{
-			"path": c.path, "bytes": len(c.body), "rps": float64(n) / duration.Seconds(),
+			"path": scenario.path, "bytes": len(scenario.body), "rps": float64(n) / duration.Seconds(),
 			"p50_us": float64(times[n/2]) / 1000, "p95_us": float64(times[95*n/100]) / 1000,
 			"main_cpu_us": float64(used) / float64(n) / 1000,
 		})

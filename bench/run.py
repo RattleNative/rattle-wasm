@@ -12,8 +12,13 @@ sys.path.insert(0, str(ROOT))
 from tools.build import OUT, build_app
 
 BIN = ROOT / "node_modules/.bin"
-ROUTER = sys.argv[1:] == ["--router"]
-VARIANTS = ["regexp", "direct"] if ROUTER else ["hono", "rust", "mixed"]
+SUITES = {
+    "app": ["hono", "rust", "mixed"],
+    "router": ["regexp", "direct"],
+    "large": ["regexp256", "trie256", "indexed"],
+}
+SUITE = sys.argv[1].removeprefix("--") if len(sys.argv) > 1 else "app"
+VARIANTS = SUITES[SUITE]
 ROUNDS = int(os.getenv("ROUNDS", "3"))
 COUNT = int(os.getenv("COUNT", "20000"))
 CLIENTS = int(os.getenv("CLIENTS", "12"))
@@ -22,7 +27,9 @@ CLIENTS = int(os.getenv("CLIENTS", "12"))
 def config(name):
     # Compile the actual adapter twice. The Rust control differs only in
     # where the four JSON leaf functions are compiled.
-    if name == "direct":
+    if SUITE == "large":
+        entry = ROOT / f"bench/lookup/{name}.js"
+    elif name == "direct":
         entry = ROOT / "examples/router/worker.js"
     elif name == "regexp":
         entry = ROOT / "bench/regexp.js"
@@ -38,8 +45,9 @@ def config(name):
         entry.write_text(source.replace('"./body.js"', '"../worker/body.js"'))
     sp.run([BIN / "esbuild", entry, "--format=esm", "--bundle", "--external:*.wasm",
             "--log-level=warning", f"--outfile={OUT}/{name}.js"], check=True)
-    wasm = {"regexp": [], "direct": ["router"], "hono": [], "mixed": ["grammar", "akashi"], "rust": ["rust"]}[name]
-    main = "examples/router/worker.js" if ROUTER else "worker/index.js"
+    wasm = {"direct": ["router"], "indexed": ["router"], "mixed": ["grammar", "akashi"],
+            "rust": ["rust"]}.get(name, [])
+    main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     modules += [f'(name = "build/{mod}.wasm", wasm = embed "{mod}.wasm")' for mod in wasm]
     path = OUT / f"{name}.capnp"
@@ -66,7 +74,7 @@ def measure(path):
         port = json.loads(proc.stdout.readline())["port"]
         start = memory(proc.pid)
         raw = sp.check_output([OUT / "load", f"http://127.0.0.1:{port}", str(proc.pid),
-                               str(CLIENTS), str(COUNT), "router" if ROUTER else "app"], timeout=120)
+                               str(CLIENTS), str(COUNT), SUITE], timeout=120)
         smaps = Path(f"/proc/{proc.pid}/smaps_rollup").read_text().splitlines()
         private = sum(int(line.split()[1]) for line in smaps
                       if line.startswith(("Private_Dirty:", "Private_Clean:")))
@@ -81,7 +89,7 @@ def measure(path):
 def main():
     if ROUNDS < 1 or COUNT < 1 or CLIENTS < 1:
         raise ValueError("ROUNDS, COUNT and CLIENTS must be positive")
-    if not ROUTER:
+    if SUITE == "app":
         build_app("rust", use_mir=False)
     mise_go = Path.home() / ".local/share/mise/installs/go/latest/bin/go"
     go = os.getenv("GO", str(mise_go) if mise_go.exists() else "go")
@@ -99,7 +107,8 @@ def main():
                   rounds=ROUNDS, runs=results,
                   workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                   go=sp.check_output([go, "version"], text=True).strip())
-    (OUT / ("router-http.json" if ROUTER else "http.json")).write_text(json.dumps(report, indent=2) + "\n")
+    filename = "http.json" if SUITE == "app" else f"{SUITE}-http.json"
+    (OUT / filename).write_text(json.dumps(report, indent=2) + "\n")
     for name, runs in results.items():
         print(name, "median peak RSS KiB", statistics.median(r["peak_kib"] for r in runs))
         print("route, requests/s, p50 us, p95 us, main thread CPU us/request")
