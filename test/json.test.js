@@ -104,6 +104,28 @@ test("both memory profiles agree with native Akashi for documents and line summa
       corpus.push(value, "true\n" + value + "\n[]\n");
     }
   }
+  // Shift structural bytes, escaped quotes, and UTF-8 sequences through all
+  // SIMD lanes. Include values that span several blocks and resume the
+  // enclosing object immediately after a numeric leaf.
+  const readings = Array.from({ length: 64 }, (_, k) => k - 32).join(", ");
+  for (let i = 0; i < 32; i++) {
+    const pad = " ".repeat(i);
+    const key = "x".repeat(32 + i);
+    for (const escape of [String.raw`\uD83D\uDE00`, String.raw`\uD800`, String.raw`\u0000`,
+      String.raw`\udbff\udfff`, String.raw`\x11`, String.raw`\"`, String.raw`\\`, "\0", "\t", "雪"]) {
+      corpus.push('{"' + key + escape + '": ["[,}:]",true,false,null,{"data":[' + readings + ']}]}');
+    }
+    for (const suffix of ["]", ",]", ",{}]", ", 1e-5 ]", ",null,[]]", ",\0]", "},[]]"]) {
+      corpus.push(pad + '[{"d":[' + readings + '],"s":"}]}[,]:"}' + suffix);
+    }
+    for (const depth of [63, 64, 65]) {
+      corpus.push(pad + "[".repeat(depth) + readings + "]".repeat(depth));
+    }
+    const binary = Buffer.from(pad + '{"items":[' + readings + '],"text":"' + key + '😀"}');
+    corpus.push(Buffer.from(binary));
+    binary[binary.length - 5] = 255;
+    corpus.push(Buffer.from(binary));
+  }
   const inputs = corpus.map(value => Buffer.from(value));
   t.diagnostic("Native comparison inputs: " + inputs.length);
   const input = Buffer.concat(inputs.flatMap(bytes => {
@@ -186,7 +208,7 @@ test("all five-character numeric fragments agree across SIMD boundaries", () => 
   }
 });
 
-test("string scans check the full interior and defer escapes and non-ASCII bytes to Akashi", () => {
+test("string scans check the full interior, escapes, and UTF-8", () => {
   for (let i = 0; i < 64; i++) {
     const prefix = '"' + "a".repeat(i);
     const suffix = "x".repeat(32) + '"';
@@ -198,6 +220,29 @@ test("string scans check the full interior and defer escapes and non-ASCII bytes
     for (let byte = 0; byte < 256; byte++) {
       bytes[bytes.length - 2] = byte;
       assert.equal(json.valid(bytes), original.valid(bytes), bytes.toString("hex"));
+    }
+  }
+});
+
+test("structural indexes agree with Akashi after edits to nested and escaped documents", () => {
+  const values = [
+    { items: [[3, -12, 0.02, 1e30], { nested: [true, false, null, [1]] }], end: 1 },
+    { text: 'x".,[]{}\\'.repeat(6) + "\t\n雪", ok: true },
+    [Array.from({ length: 32 }, (_, i) => i), "😀", [], {}, {}],
+  ];
+  for (const value of values) {
+    for (const indent of [0, 2]) {
+      const bytes = Buffer.from(JSON.stringify(value, null, indent));
+      for (let i = 0; i < bytes.length; i++) {
+        const saved = bytes[i];
+        for (const b of [0, 9, 10, 13, 31, 32, 34, 44, 48, 58, 91, 92, 93, 123, 125, 128, 255]) {
+          bytes[i] = b;
+          assert.equal(json.valid(bytes), original.valid(bytes), bytes.toString("hex"));
+        }
+        bytes[i] = saved;
+        const shortened = bytes.subarray(0, i);
+        assert.equal(json.valid(shortened), original.valid(shortened));
+      }
     }
   }
 });

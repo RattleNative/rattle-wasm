@@ -94,34 +94,136 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
     Some(prev_digit != 0 || (any_digit == 0 && prev_comma != 0))
 }
 
-// Delegate escapes, quotes, control bytes, and non-ASCII input to Akashi.
-// Rechecking overlapping lanes in the last block is safe for this predicate.
-fn plain_string(bytes: &[u8]) -> bool {
-    let mut offset = 0;
-    let mut high = 0;
-    while offset < bytes.len() {
-        let start = offset.min(bytes.len() - 32);
-        let v = u8x32::from_slice(&bytes[start..]);
-        if v.simd_ge(u8x32::splat(32)).to_bitmask() != 0xffffffff
-            || v.simd_eq(u8x32::splat(b'"')).to_bitmask() != 0
-            || v.simd_eq(u8x32::splat(b'\\')).to_bitmask() != 0 {
-            return false;
-        }
-        high |= v.simd_ge(u8x32::splat(128)).to_bitmask();
-        offset = start + 32;
+// Return the position after a complete escape, or zero on error. Use
+// Akashi's own state transitions, including the surrogate pair rules.
+fn escape(bytes: &[u8], mut pos: usize) -> usize {
+    let mut mode = 2;
+    while pos < bytes.len() {
+        mode = crate::grammar::string_step(mode, bytes[pos]);
+        pos += 1;
+        if mode == 1 { return pos; }
+        if mode == 99 { return 0; }
     }
-    high == 0
+    0
+}
+
+fn string_marks(v: u8x32) -> u64 {
+    (v.simd_ge(u8x32::splat(32)).to_bitmask() ^ 0xffffffff)
+        | v.simd_eq(u8x32::splat(b'"')).to_bitmask()
+        | v.simd_eq(u8x32::splat(b'\\')).to_bitmask()
+}
+
+// ASCII case folding also maps square brackets to braces.
+fn brackets(v: u8x32) -> u64 {
+    let folded = v | u8x32::splat(32);
+    folded.simd_eq(u8x32::splat(b'{')).to_bitmask()
+        | folded.simd_eq(u8x32::splat(b'}')).to_bitmask()
+}
+
+// Find a potential numeric leaf without walking into nested containers or
+// strings. The number scanner must still confirm the entire interior.
+fn leaf_end(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() {
+        let base = pos.min(bytes.len() - 32);
+        let v = u8x32::from_slice(&bytes[base..]);
+        let mask = brackets(v) | v.simd_eq(u8x32::splat(b'"')).to_bitmask();
+        let next = mask >> (pos - base);
+        if next != 0 {
+            let end = pos + next.trailing_zeros() as usize;
+            return if bytes[end] == b']' { end } else { 0 };
+        }
+        pos = base + 32;
+    }
+    0
+}
+
+// Keep the index for only the current block. A string selects a different
+// mask, so structural characters in its contents do not affect the stack.
+fn indexed(bytes: &[u8]) -> bool {
+    let mut stack = [0u8; 64];
+    let mut depth = 0;
+    let mut state = 0;
+    let mut pos = 0;
+    let mut start = 0;
+    let mut high = 0;
+    let mut quoted = false;
+    while pos < bytes.len() {
+        let base = pos.min(bytes.len() - 32);
+        let v = u8x32::from_slice(&bytes[base..]);
+        // Escapes and numeric leaves that jump over blocks can only skip
+        // ASCII. Defer the UTF-8 check until we actually see a high byte.
+        high |= v.simd_ge(u8x32::splat(128)).to_bitmask();
+        let inside = string_marks(v);
+        if quoted && inside == 0 {
+            pos = base + 32;
+            continue;
+        }
+        let outside = inside | brackets(v) | v.simd_eq(u8x32::splat(b' ')).to_bitmask()
+            | v.simd_eq(u8x32::splat(b',')).to_bitmask()
+            | v.simd_eq(u8x32::splat(b':')).to_bitmask();
+        while pos < base + 32 {
+            let marks = if quoted { inside } else { outside };
+            let remaining = marks >> (pos - base);
+            if remaining == 0 {
+                pos = base + 32;
+                break;
+            }
+            pos += remaining.trailing_zeros() as usize;
+            let byte = bytes[pos];
+            if quoted {
+                if byte == b'\\' {
+                    pos = escape(bytes, pos + 1);
+                    if pos == 0 { return false; }
+                    continue;
+                }
+                if byte != b'"' { return false; }
+                quoted = false;
+                pos += 1;
+                start = pos;
+                continue;
+            }
+            if start < pos {
+                if !crate::grammar::atom(&bytes[start..pos]) { return false; }
+                let Some((next, control)) = crate::grammar::step(&mut stack, depth, state, 0)
+                    else { return false; };
+                depth = next;
+                state = control;
+            }
+            pos += 1;
+            if !crate::grammar::space(byte) {
+                // Akashi reserves token zero for an atom. Never pass a raw NUL.
+                if byte < 32 { return false; }
+                let Some((next, control)) = crate::grammar::step(&mut stack, depth, state, byte)
+                    else { return false; };
+                depth = next;
+                state = control;
+                quoted = byte == b'"';
+                if byte == b'[' && bytes.len() - pos >= 33 {
+                    let end = leaf_end(bytes, pos);
+                    if end >= pos + 32 {
+                        if let Some(valid) = numbers(&bytes[pos..end]) {
+                            if !valid { return false; }
+                            pos = end + 1;
+                            depth -= 1;
+                            state = 5;
+                        }
+                    }
+                }
+            }
+            start = pos;
+        }
+    }
+    if quoted || depth != 0 { return false; }
+    if high != 0 && std::str::from_utf8(bytes).is_err() { return false; }
+    if start < pos { return state == 0 && crate::grammar::atom(&bytes[start..pos]); }
+    state == 5
 }
 
 pub fn valid_json(bytes: &[u8]) -> bool {
-    if bytes.len() >= 34 {
-        let end = bytes.len() - 1;
-        if bytes[0] == b'[' && bytes[end] == b']' {
-            if let Some(valid) = numbers(&bytes[1..end]) { return valid; }
-        }
-        if bytes[0] == b'"' && bytes[end] == b'"' && plain_string(&bytes[1..end]) {
-            return true;
-        }
+    if bytes.len() < 32 { return crate::valid_json(bytes); }
+    let end = bytes.len() - 1;
+    if end >= 33 && bytes[0] == b'[' && bytes[end] == b']' {
+        if let Some(valid) = numbers(&bytes[1..end]) { return valid; }
     }
-    crate::valid_json(bytes)
+    indexed(bytes)
 }

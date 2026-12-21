@@ -7,6 +7,8 @@ src=$(mktemp -d "$PWD/build/json.XXXXXXXX")
 trap 'rm -rf "$src"' EXIT
 cp "${AKASHI:-../hono}/src/"*.rt examples/json/batch.rt "$src/"
 printf '\npub mod batch;\npub mod scan;\n' >>"$src/lib.rt"
+# Expose the grammar primitives only in the temporary crate.
+sed -E -i 's/^fn (string_step|step|atom|space)\(/pub(crate) fn \1(/' "$src/grammar.rt"
 flags=(--optimize --compact)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
