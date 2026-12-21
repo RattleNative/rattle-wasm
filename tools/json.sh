@@ -13,6 +13,11 @@ flags=(--optimize --compact)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
+    --baseline)
+        revision=29364f55d9d560aa2f7f0ef93fb97e544f00e053
+        git show "$revision:examples/json/scan.rt" >"$src/scan.rt"
+        git show "$revision:examples/json/batch.rt" >"$src/batch.rt"
+        out=build/json-baseline.wasm ;;
     --reference)
         printf '%s\n' '#![dialect(Rattle)]' \
             'pub fn valid_json(bytes: &[u8]) -> bool { crate::valid_json(bytes) }' >"$src/scan.rt"
@@ -21,7 +26,10 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--reference | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
     batch::summarize scan::valid_json
+if [[ $out == build/json-baseline.wasm ]]; then
+    printf '%s\n' "$revision" >build/json-baseline.revision
+fi

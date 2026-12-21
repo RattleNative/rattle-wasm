@@ -13,6 +13,10 @@ const numbers = "[" + "1,".repeat(2047) + "1";
 const event = i => JSON.stringify({ id: i, ok: i % 3 !== 0, tag: "sensor-" + (i % 7) });
 const readings = Array.from({ length: 768 }, (_, i) => (i * 1789) % 20001 - 10000);
 const scientific = Array.from({ length: 384 }, (_, i) => ((i - 192) / 17).toExponential(4));
+const sensors = Array.from({ length: 32 }, (_, i) => ({
+  name: 'meter "' + i + '"', ok: i % 2 === 0, samples: readings.slice(i, i + 12),
+}));
+const message = JSON.stringify({ text: '雪 ["test"]\n'.repeat(192), id: 123 });
 export const cases = [
   document("small object", event(1)),
   document("numeric array", numbers + "]"),
@@ -23,6 +27,10 @@ export const cases = [
   document("spaced readings", "[" + readings.join(", ") + "]"),
   document("nested readings", JSON.stringify([readings])),
   document("late escape", JSON.stringify("x".repeat(16380) + "\n")),
+  document("sensor objects", JSON.stringify(sensors)),
+  document("pretty sensor objects", JSON.stringify(sensors, null, 2)),
+  document("escaped UTF-8", message),
+  document("mismatched close", message.slice(0, -1) + "]", false),
   batch("reading arrays", i => JSON.stringify(readings.slice(i, i + 16))),
   batch("string IDs", i => JSON.stringify("user-" + (1000 + i))),
   batch("events", event),

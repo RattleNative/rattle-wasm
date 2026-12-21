@@ -22,8 +22,8 @@ SUITES = {
 SUITE = sys.argv[1].removeprefix("--") if len(sys.argv) > 1 else "app"
 VARIANTS = SUITES[SUITE].copy()
 if "--baseline" in sys.argv[2:]:
-    if SUITE not in ("router", "large"):
-        raise ValueError("The baseline comparison requires --router or --large")
+    if SUITE not in ("router", "large", "json"):
+        raise ValueError("The baseline comparison requires --router, --large, or --json")
     VARIANTS.append("baseline")
 if "--response" in sys.argv[2:]:
     if SUITE not in ("router", "large"):
@@ -44,7 +44,7 @@ def config(name):
     # The paired comparison changes only the embedded Wasm module.
     variant = name
     if name == "baseline":
-        name = "direct" if SUITE == "router" else "indexed"
+        name = {"router": "direct", "large": "indexed", "json": "wasm"}[SUITE]
     if SUITE == "json":
         entry = ROOT / ("examples/json/worker.js" if name in ("reference", "wasm") else f"bench/json/{name}.js")
     elif SUITE == "large":
@@ -82,10 +82,10 @@ def config(name):
             wasm = ["json"]
 
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
-    folder = "baseline/" if variant == "baseline" else ""
+    folder = "baseline/" if variant == "baseline" and SUITE != "json" else ""
     for mod in wasm:
         # Both JSON builds use the same Fetch adapter and module specifier.
-        file = "json-reference" if name == "reference" else mod
+        file = f"json-{variant}" if SUITE == "json" and variant != "wasm" else mod
         modules.append(f'(name = "build/{mod}.wasm", wasm = embed "{folder}{file}.wasm")')
     path = OUT / f"{variant}.capnp"
     path.write_text(f'''using Workerd = import "/workerd/workerd.capnp";
@@ -158,7 +158,8 @@ def main():
         report["driver_cpus"] = sorted(os.sched_getaffinity(0))
     filename = "http.json" if SUITE == "app" else f"{SUITE}-http.json"
     if "baseline" in VARIANTS:
-        report["baseline"] = (OUT / "baseline/revision").read_text().strip()
+        revision = "json-baseline.revision" if SUITE == "json" else "baseline/revision"
+        report["baseline"] = (OUT / revision).read_text().strip()
         filename = "paired-" + filename
     if "response" in VARIANTS:
         filename = "response-" + filename
