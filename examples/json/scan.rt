@@ -137,9 +137,34 @@ fn leaf_end(bytes: &[u8], mut pos: usize) -> usize {
     0
 }
 
+// The receiver must discard all fields if the document later fails
+// validation. Key ranges exclude the quotes. Value ranges include them.
+pub(crate) trait Fields {
+    fn enabled() -> bool;
+    fn field(&mut self, bytes: &[u8], key: &[u8], begin: usize, end: usize);
+}
+
+#[derive(Copy, Clone)]
+struct Ignore;
+impl Fields for Ignore {
+    fn enabled() -> bool { false }
+    fn field(&mut self, _: &[u8], _: &[u8], _: usize, _: usize) {}
+}
+
+pub(crate) fn fields<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
+    if bytes.len() >= 32 { return indexed(bytes, out); }
+    // Padding with JSON whitespace preserves offsets and permits a full load.
+    let mut padded = [32u8; 32];
+    padded[..bytes.len()].copy_from_slice(bytes);
+    indexed(&padded, out)
+}
+
 // Keep the index for only the current block. A string selects a different
 // mask, so structural characters in its contents do not affect the stack.
-fn indexed(bytes: &[u8]) -> bool {
+fn indexed<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
+    let mut key_start = 0;
+    let mut key_end = 0;
+    let mut value_start = 0;
     let mut stack = [0u8; 64];
     let mut depth = 0;
     let mut state = 0;
@@ -177,6 +202,7 @@ fn indexed(bytes: &[u8]) -> bool {
                     continue;
                 }
                 if byte != b'"' { return false; }
+                if F::enabled() && depth == 1 && state == 4 { key_end = pos; }
                 quoted = false;
                 pos += 1;
                 start = pos;
@@ -195,6 +221,21 @@ fn indexed(bytes: &[u8]) -> bool {
                 if byte < 32 { return false; }
                 let Some((next, control)) = crate::grammar::step(&mut stack, depth, state, byte)
                     else { return false; };
+                if F::enabled() && depth == 1 {
+                    // State 4 follows an opening key quote. Only a comma or
+                    // closing brace at this depth can end the value.
+                    if byte == b'"' && control == 4 {
+                        key_start = pos;
+                    } else if byte == b':' {
+                        value_start = pos;
+                    } else if key_start != 0 && (byte == b',' || byte == b'}') {
+                        let mut end = pos - 1;
+                        while crate::grammar::space(bytes[value_start]) { value_start += 1; }
+                        while crate::grammar::space(bytes[end - 1]) { end -= 1; }
+                        out.field(bytes, &bytes[key_start..key_end], value_start, end);
+                        key_start = 0;
+                    }
+                }
                 depth = next;
                 state = control;
                 quoted = byte == b'"';
@@ -237,5 +278,5 @@ pub fn valid_json(bytes: &[u8]) -> bool {
     if end >= 33 && bytes[0] == b'[' && bytes[end] == b']' {
         if let Some(valid) = numbers(&bytes[1..end]) { return valid; }
     }
-    indexed(bytes)
+    indexed(bytes, &mut Ignore)
 }
