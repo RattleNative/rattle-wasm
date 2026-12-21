@@ -41,14 +41,14 @@ CLIENTS = int(os.getenv("CLIENTS", "12"))
 WORKERD_CPUS = os.getenv("WORKERD_CPUS")
 
 
-def config(name):
+def config(name, suite=SUITE):
     # The paired comparison changes only the embedded Wasm module.
     variant = name
     if name == "baseline":
-        name = {"router": "direct", "large": "indexed", "json": "wasm"}[SUITE]
-    if SUITE in ("json", "events"):
-        entry = ROOT / (f"examples/{SUITE}/worker.js" if name in ("reference", "wasm") else f"bench/{SUITE}/{name}.js")
-    elif SUITE == "large":
+        name = {"router": "direct", "large": "indexed", "json": "wasm"}[suite]
+    if suite in ("json", "events"):
+        entry = ROOT / (f"examples/{suite}/worker.js" if name in ("reference", "wasm") else f"bench/{suite}/{name}.js")
+    elif suite == "large":
         entry = ROOT / f"bench/lookup/{name}.js"
     elif name == "response":
         entry = ROOT / "examples/response/worker.js"
@@ -74,19 +74,19 @@ def config(name):
         "response": ["response"], "stages": ["router", "response"],
         "direct": ["router"], "indexed": ["router"],
         "mixed": ["grammar", "akashi"], "previous": ["grammar", "akashi"],
-        "rust": ["rust"], "linked": ["linked"],
+        "rust": ["rust"], "linked": ["linked"], "bounded": ["events"],
     }.get(name, [])
-    main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
-    if SUITE in ("json", "events"):
-        main = f"examples/{SUITE}/worker.js"
+    main = "examples/router/worker.js" if suite != "app" else "worker/index.js"
+    if suite in ("json", "events"):
+        main = f"examples/{suite}/worker.js"
         if name in ("reference", "wasm"):
-            wasm = [SUITE]
+            wasm = [suite]
 
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
-    folder = "baseline/" if variant == "baseline" and SUITE != "json" else ""
+    folder = "baseline/" if variant == "baseline" and suite != "json" else ""
     for mod in wasm:
         # Both JSON builds use the same Fetch adapter and module specifier.
-        file = f"json-{variant}" if SUITE == "json" and variant != "wasm" else mod
+        file = f"json-{variant}" if suite == "json" and variant != "wasm" else mod
         modules.append(f'(name = "build/{mod}.wasm", wasm = embed "{folder}{file}.wasm")')
     path = OUT / f"{variant}.capnp"
     path.write_text(f'''using Workerd = import "/workerd/workerd.capnp";
