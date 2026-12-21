@@ -1,6 +1,7 @@
 """Compare event upload sizes over loopback with a bounded client buffer."""
 from http.client import HTTPConnection
 from pathlib import Path
+import argparse
 import json
 import os
 import platform
@@ -61,12 +62,18 @@ def measure(path, blocks, requests):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--schema", action="store_true", help="Compare the event scanners with streaming JS")
+    schema = parser.parse_args().schema
     if ROUNDS < 1:
         raise ValueError("ROUNDS must be positive")
-    configs = {name: config(name, "events") for name in [*VARIANTS, "bounded"]}
+    variants = ["hono", "plain", "generic", "wasm"] if schema else VARIANTS
+    configs = {name: config(name, "events") for name in variants}
+    if not schema:
+        configs["bounded"] = config("bounded", "events")
     cases = []
     for blocks, requests in [(1, 256), (64, 8), (512, 2), (2048, 1)]:
-        names = list(configs) if blocks == 1 else VARIANTS
+        names = list(configs) if blocks == 1 else variants
         runs = {name: [] for name in names}
         for i in range(ROUNDS):
             for name in names[i % len(names):] + names[:i % len(names)]:
@@ -82,7 +89,10 @@ def main():
                   driver_cpus=sorted(os.sched_getaffinity(0)), rounds=ROUNDS, warmup=WARMUP,
                   workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                   module_bytes=(OUT / "events.wasm").stat().st_size, cases=cases)
-    (OUT / "stream.json").write_text(json.dumps(report, indent=2) + "\n")
+    if schema:
+        report["generic_bytes"] = (OUT / "events-generic.wasm").stat().st_size
+    filename = "schema-http.json" if schema else "stream.json"
+    (OUT / filename).write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

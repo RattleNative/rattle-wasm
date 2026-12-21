@@ -20,18 +20,19 @@ SUITES = {
     "large": ["regexp256", "trie256", "indexed"],
     "captures": ["regexp", "direct", "response"],
 }
-SUITE = sys.argv[1].removeprefix("--") if len(sys.argv) > 1 else "app"
+ARGS = sys.argv[1:] if __name__ == "__main__" else []
+SUITE = ARGS[0].removeprefix("--") if ARGS else "app"
 VARIANTS = SUITES[SUITE].copy()
-if "--baseline" in sys.argv[2:]:
+if "--baseline" in ARGS[1:]:
     if SUITE not in ("router", "large", "json"):
         raise ValueError("The baseline comparison requires --router, --large, or --json")
     VARIANTS.append("baseline")
-if "--response" in sys.argv[2:]:
+if "--response" in ARGS[1:]:
     if SUITE not in ("router", "large"):
         raise ValueError("The response comparison requires --router or --large")
     VARIANTS.append("response")
 PREVIOUS = "776267e413ef3a5a95d29c33325eb9f5155f4bda"
-if "--previous" in sys.argv[2:]:
+if "--previous" in ARGS[1:]:
     if SUITE != "app":
         raise ValueError("The previous Fetch adapter requires --app")
     VARIANTS.append("previous")
@@ -44,6 +45,8 @@ WORKERD_CPUS = os.getenv("WORKERD_CPUS")
 def config(name, suite=SUITE):
     # The paired comparison changes only the embedded Wasm module.
     variant = name
+    if suite == "events" and name == "generic":
+        name = "wasm"
     if name == "baseline":
         name = {"router": "direct", "large": "indexed", "json": "wasm"}[suite]
     if suite in ("json", "events"):
@@ -87,6 +90,8 @@ def config(name, suite=SUITE):
     for mod in wasm:
         # Both JSON builds use the same Fetch adapter and module specifier.
         file = f"json-{variant}" if suite == "json" and variant != "wasm" else mod
+        if suite == "events" and variant == "generic":
+            file = "events-generic"
         modules.append(f'(name = "build/{mod}.wasm", wasm = embed "{folder}{file}.wasm")')
     path = OUT / f"{variant}.capnp"
     path.write_text(f'''using Workerd = import "/workerd/workerd.capnp";

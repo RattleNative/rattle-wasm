@@ -15,6 +15,7 @@
     "bench": "npm run build && python3 bench/run.py && node bench/dispatch.js",
     "build:events": "bash tools/json.sh --events",
     "bundle:staging": "npm run build:events && node bench/staging/build.js",
+    "bench:schema": "npm run build:events && bash tools/json.sh --events-generic && node bench/events/schema.js && python3 bench/stream.py --schema",
     "bench:stream": "npm run build:events && python3 bench/stream.py",
     "bench:events": "npm run build:events && node bench/events/kernels.js && python3 bench/run.py --events",
     "dev:events": "npm run build:events && wrangler dev --config examples/events/wrangler.jsonc --local",
