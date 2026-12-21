@@ -80,3 +80,46 @@ test("line masks handle every block offset, adjacent delimiters, and scalar tail
     }
   }
 });
+
+test("JSON Fetch policy checks method, resource, size, and both reply shapes", async () => {
+  const { createWorker } = await import("../examples/json/fetch.js");
+  const worker = createWorker(json);
+  const post = (path, body) => worker.fetch(new Request("https://example.org" + path, { method: "POST", body }));
+  assert.equal((await post("/missing", "")).status, 404);
+  const denied = await worker.fetch(new Request("https://example.org/batch"));
+  assert.equal(denied.status, 405);
+  assert.equal(denied.headers.get("Allow"), "POST");
+  assert.equal((await post("/valid-json", " ".repeat(32729))).status, 413);
+  assert.equal(await (await post("/valid-json", "true")).text(), "valid");
+  assert.equal((await post("/valid-json", "1e")).status, 400);
+  assert.deepEqual(await (await post("/batch?x=1", "0\n")).json(), { records: 1, valid: 1, firstInvalid: 0 });
+});
+
+test("workerd handles fragmented JSON Lines, malformed bytes, and concurrent requests", async t => {
+  const { createTestHarness } = await import("wrangler");
+  const server = createTestHarness({ workers: [{ configPath: "./examples/json/wrangler.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  const post = (path, body) => fetch(new URL(path, url), { method: "POST", body, duplex: "half" });
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const b of Buffer.from('"雪"\r\n01\n[]')) controller.enqueue(Uint8Array.of(b));
+      controller.close();
+    },
+  });
+  assert.deepEqual(await (await post("/batch", stream)).json(), { records: 3, valid: 2, firstInvalid: 2 });
+  for (const [body, status] of [
+    [Buffer.from([34, 255, 34]), 400], ["", 400], ['"\\ud800"', 400], ['"\\ud83d\\ude00"', 200],
+    ["[".repeat(64) + "]".repeat(64), 200], ["[".repeat(65) + "]".repeat(65), 400],
+    ['"' + "x".repeat(32726) + '"', 200], ["0".repeat(32729), 413],
+  ]) {
+    const reply = await post("/valid-json", body);
+    assert.equal(reply.status, status);
+    assert.equal(await reply.text(), status === 200 ? "valid" : status === 400 ? "invalid" : "");
+  }
+  await Promise.all(Array.from({ length: 32 }, async (_, n) => {
+    const batch = await post("/batch", "true\n".repeat(n) + "?\n");
+    assert.deepEqual(await batch.json(), { records: n + 1, valid: n, firstInvalid: n + 1 });
+    assert.equal(await (await post("/valid-json", JSON.stringify({ n }))).text(), "valid");
+  }));
+});
