@@ -8,7 +8,7 @@
 [![Benchmarks](https://img.shields.io/badge/benchmarks-Hono%20%7C%20Wasm-b45309)](bench/README.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb)](LICENSE)
 
-Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Three [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker) and [JSON response example](examples/response/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
+Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Four [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), and [JSON validator](examples/json/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
 
 ## Quick start
 
@@ -50,6 +50,8 @@ The scalar backend supports `bool`, `u8`, `u16`, and `u32` as Wasm i32 values. U
 
 Use [the memory ABI](examples/router/README.md#memory-abi) for functions that work with slices or return multiple fields. The public ABI passes addresses. Internally, the compiler keeps scalars in Wasm locals and passes eligible aggregates of up to four aligned 64-bit words as multiple Wasm values. It can also keep byte arrays of length 1, 2, 4, or 8 in a single word, read little-endian unsigned integers, and lower overlapping and nonoverlapping byte copies to `memory.copy`. A call to `core::panicking::abort` traps without printing a native diagnostic. Other layouts and addressable storage still use linear memory. The backend omits redundant masks when it can bound an unsigned result within a straight-line sequence.
 
+The memory backend also supports repeated byte arrays, strict unsigned shifts, alignment queries, and counting trailing zeros in a u64. Its byte SIMD subset covers 16, 32, and 64 lanes with array conversion, splat, bitwise OR, unsigned greater-than-or-equal, equality, and bitmask extraction. Wider vectors use multiple 128-bit Wasm operations.
+
 **Proof boundary.** The MIR emitted by `rattle mir` has no attached proof. Rattle's [backend theorem](https://github.com/relationalproof/rattle/blob/5584ef617bb750a2ec46247d2822e75f1314264c/rattle/compiler/backend/refinement/README.md) covers its x86-64 Linux model. It does not cover this backend, the Rust compatibility build, or the JavaScript ABI. The status example has separate source contracts and an [AnTT proof script](examples/status/proofs/Lib.antt).
 
 ## Standalone Workers
@@ -83,6 +85,17 @@ In [paired benchmarks](bench/backend.md), prepared Akashi lookup ran 15–23× f
 ### Direct Rattle responses
 
 The [response example](examples/response/README.md) compiles the lookup and JSON writer into one import-free module. The Rattle function returns the status, media type, and length of a bounded response. JavaScript converts it to a Fetch response. Use `npm run dev:response` to try it locally. See the [HTTP comparison](bench/response.md) for the tradeoffs.
+
+## Direct JSON validation Worker
+
+The [validator](examples/json/README.md) compiles Akashi's UTF-8 and JSON checks directly from Rattle MIR. It handles one document or a batch of JSON Lines in one call using a single 64 KiB Wasm page. It requires the SDK and Akashi. Run `npm run dev:json` and send up to 32,728 bytes per request.
+
+```sh
+curl -i --data-binary '{"ok":true}' http://localhost:8787/valid-json
+printf '%s\n' 'true' '[01]' '{}' | curl -i --data-binary @- http://localhost:8787/batch
+```
+
+The batch returns `{"records":3,"valid":2,"firstInvalid":2}`. See the [performance study](bench/json/README.md) for the effect of malformed records on throughput and CPU time.
 
 ## Akashi Worker
 
@@ -142,8 +155,10 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:response` | [Rattle JSON replies](test/response.test.js), native agreement, output limits, and workerd concurrency. Also runs as part of `test:router`. |
 | `npm run bench:response` | [Synchronous stages and HTTP](bench/response.md) with Hono, JS serialization, and Rattle serialization. Requires Go and Linux procfs. |
 | `npm run test:worker` | [Native Rattle comparison](test/native.rt) of 131,584 input combinations and eight HTTP responses, plus [Worker tests](test/worker.test.js) for headers, UTF-8, JSON, concurrency, and request limits. Requires the Rattle build tree and Akashi. |
-| `npm test` | All four suites. |
-| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response binding, both Fetch adapters, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
+| `npm run test:json` | [Document and batch validation](test/json.test.js) against native Rattle, two Wasm profiles for single documents, and workerd. Requires the Rattle build tree and Akashi. |
+| `npm run bench:json` | [Validation performance](bench/json/README.md) against Hono and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
+| `npm test` | All five suites. |
+| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response and JSON bindings, Fetch adapters, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
 | `npm run bench:lookup` | [Lookup costs and retained heap](bench/lookup/README.md) with Hono, direct MIR, and a rustc Wasm control. Requires the compatibility build prerequisites. |
 | `npm run bench:large` | Rotating HTTP requests across 256 routes with both Hono routers and indexed Wasm. Requires Go and Linux procfs. |
 | `npm run bench:router` | Direct Akashi and Hono routing with the same Fetch adapter. Requires Go and Linux procfs. |
