@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { sampledCpu } from "../bench/staging/sampled.js";
 import { gate } from "../bench/staging/gate.js";
 import { inputs, measure } from "../bench/staging/client.js";
 import hono from "../bench/events/hono.js";
@@ -32,4 +33,15 @@ test("the staging driver pairs exact responses and separates initial calls from 
   assert.equal(result.samples.filter(s => s.phase === "timed").length, inputs.length * 8);
   assert.equal(inputs.at(-1).body.length, 1048576);
   await assert.rejects(measure(endpoints, "wrong"), /returned 404/);
+});
+
+test("analytics weights only successful samples with an unambiguous response", () => {
+  const input = { label: "one", expected: "雪", status: 200 };
+  const sample = { responseBodyBytes: "3", httpResponseStatus: 200, status: "success", cpuTimeUs: 10, sampleInterval: "1" };
+  const rows = [sample, { ...sample, sampleInterval: "3", cpuTimeUs: 30 },
+    { ...sample, status: "canceled" }, { ...sample, httpResponseStatus: 400 }];
+  assert.deepEqual(sampledCpu(rows, [input]), [{ label: "one", count: 2, meanUs: 25 }]);
+  assert.deepEqual(sampledCpu(rows, [input, { ...input, expected: "abc" }]), []);
+  assert.deepEqual(sampledCpu(rows, [{ ...input, expected: "x" }]), []);
+  assert.throws(() => sampledCpu([{ ...sample, sampleInterval: "0" }], [input]), /Invalid/);
 });

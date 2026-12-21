@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { inputs } from "./client.js";
+import { sampledCpu } from "./sampled.js";
 
 function percentiles(rows, key) {
   if (!rows.length) return ["n/a", "n/a"];
@@ -12,6 +14,9 @@ for (const path of process.argv.slice(2)) {
   if (Array.isArray(data)) {
     for (const variant of ["hono", "wasm"]) {
       const rows = data.filter(r => r.variant === variant);
+      for (const { label, count, meanUs } of sampledCpu(rows, inputs)) {
+        console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
+      }
       const starts = rows.filter(r => r.startupCpuTimeUs > 0);
       const sorted = rows.sort((a, b) => a.memoryUsageBytes - b.memoryUsageBytes);
       const total = rows.reduce((n, r) => n + Number(r.sampleInterval), 0);
