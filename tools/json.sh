@@ -17,7 +17,7 @@ case ${1:-} in
     --events|--events-raw)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\n' >>"$src/lib.rt"
-        items=(events::field events::aggregate)
+        items=(events::field events::aggregate events::prefix)
         out=build/events.wasm
         if [[ $1 == --events-raw ]]; then
             flags=(--memory)

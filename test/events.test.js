@@ -57,6 +57,20 @@ test("optimized and raw modules agree with native Akashi field selection", t => 
   const out = join(dir, "events.wasm");
   execFileSync("bash", ["tools/json.sh", "--events-raw", out]);
   const raw = bindEvents(new WebAssembly.Module(readFileSync(out)));
+  const lines = Buffer.from('\n{"ok":true,"value":9,"tag":"雪😀"}\r\n{bad}\n{"ok":true,"value":3}\nend');
+  for (const kernel of [events, raw]) {
+    for (let i = 0; i <= lines.length; i++) {
+      const part = lines.subarray(0, i);
+      const consumed = part.lastIndexOf(10) + 1;
+      assert.equal(kernel.field(Buffer.from("{}"), "k".repeat(keyLimit)).status, 404);
+      assert.deepEqual(kernel.prefix(part), { ...kernel.aggregate(part.subarray(0, consumed)), consumed });
+    }
+    const full = Buffer.alloc(kernel.capacity + 1, 10);
+    assert.deepEqual(kernel.prefix(full), {
+      records: full.length, matched: 0, sum: 0, consumed: full.length,
+    });
+    assert.throws(() => kernel.prefix(Buffer.alloc(full.length + 1)), RangeError);
+  }
   const rows = [Buffer.from([123, 34, 255, 34, 58, 49, 125]), Buffer.from("null"), Buffer.from("[]")];
   for (let i = 0; i < 64; i++) {
     const prefix = '{"meta":"' + "x".repeat(i) + '","inner":{"ok":true,"value":7},';

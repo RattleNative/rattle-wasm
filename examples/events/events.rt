@@ -141,7 +141,7 @@ impl crate::scan::Fields for Event {
     }
 }
 
-pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64) {
+fn process(bytes: &[u8], final_block: bool) -> (usize, usize, u64, usize) {
     let mut records = 0;
     let mut matched = 0;
     let mut sum = 0u64;
@@ -150,6 +150,8 @@ pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64) {
     let mut mask = 0u64;
     while start < bytes.len() {
         let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
+        // Leave an unfinished record with the caller until LF or EOF.
+        if !final_block && end == bytes.len() { break; }
         offset = next;
         mask = remaining;
         let mut event = Event { decision: 0, value: MISSING };
@@ -161,5 +163,15 @@ pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64) {
         records += 1;
         start = end + 1;
     }
+    (records, matched, sum, start)
+}
+
+// The fourth word is the byte offset immediately after the last LF.
+pub fn prefix(bytes: &[u8]) -> (usize, usize, u64, usize) {
+    process(bytes, false)
+}
+
+pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64) {
+    let (records, matched, sum, _) = process(bytes, true);
     (records, matched, sum)
 }
