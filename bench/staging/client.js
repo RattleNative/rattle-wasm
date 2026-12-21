@@ -1,0 +1,55 @@
+import { cases } from "../events/cases.js";
+
+function batch(blocks) {
+  const pair = [true, false].map(ok => JSON.stringify({
+    ok, value: 17, source: "sensor-0123456789", zone: 4,
+  }).padEnd(63) + "\n").join("");
+  return {
+    label: blocks === 1 ? "16KiB" : "1MiB", path: "/events", status: 200,
+    body: pair.repeat(blocks * 128),
+    expected: JSON.stringify({ records: blocks * 256, matched: blocks * 128, sum: blocks * 128 * 17 }),
+  };
+}
+
+export const inputs = [
+  ...cases.filter(c => ["invalid suffix", "return array", "invalid rows"].includes(c.label)),
+  batch(1), batch(64),
+];
+
+export async function measure(endpoints, key, { rounds = 8, clients = 4 } = {}) {
+  const started = Date.now();
+  const samples = [];
+  async function request(variant, input, phase, index) {
+    const url = new URL(input.path, endpoints[variant]);
+    url.searchParams.set("sample", index);
+    const start = performance.now();
+    const response = await fetch(url, {
+      method: "POST", body: input.body, redirect: "error",
+      headers: { "X-Stage-Key": key }, signal: AbortSignal.timeout(30000),
+    });
+    const body = await response.text();
+    const ms = performance.now() - start;
+    const [ray, colo] = (response.headers.get("cf-ray") ?? "").split("-");
+    const first = response.headers.get("X-Stage-First");
+    const ok = response.status === input.status && body === input.expected && ["0", "1"].includes(first);
+    samples.push({ variant, label: input.label, phase, index, ms: +ms.toFixed(3),
+      status: response.status, ok, first: first === "1", ray, colo });
+    if (!ok && phase !== "timed") throw new Error(`${variant} ${input.label} returned ${response.status}`);
+  }
+
+  const order = ["hono", "wasm"];
+  for (const variant of order) {
+    await request(variant, inputs[3], "initial", 0);
+    for (const [i, input] of inputs.entries()) await request(variant, input, "warmup", i + 1);
+  }
+  for (const [i, input] of inputs.entries()) {
+    for (let round = 0; round < rounds; round++) {
+      for (const variant of order) {
+        await Promise.all(Array.from({ length: clients }, (_, lane) =>
+          request(variant, input, "timed", 6 + (i * rounds + round) * clients + lane)));
+      }
+      order.reverse();
+    }
+  }
+  return { started, ended: Date.now(), clients, rounds, samples };
+}
