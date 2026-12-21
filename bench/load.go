@@ -1,0 +1,100 @@
+// A closed-loop HTTP/1.1 client. Read and verify every response before
+// reusing a connection. Keep the driver outside the workerd process.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+func number(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		panic(s)
+	}
+	return n
+}
+
+func main() {
+	endpoint, pid := os.Args[1], os.Args[2]
+	clients, n := number(os.Args[3]), number(os.Args[4])
+	transport := &http.Transport{MaxIdleConnsPerHost: clients, DisableCompression: true}
+	defer transport.CloseIdleConnections()
+	client := http.Client{Transport: transport, Timeout: 5 * time.Second}
+	cpu := func() int64 {
+		// CPU time scheduled on the single workerd event-loop thread.
+		raw, err := os.ReadFile("/proc/" + pid + "/schedstat")
+		if err != nil {
+			panic(err)
+		}
+		ns, err := strconv.ParseInt(strings.Fields(string(raw))[0], 10, 64)
+		if err != nil || ns == 0 {
+			panic("Linux schedstat required")
+		}
+		return ns
+	}
+	for _, c := range []struct{ path, body, expected string }{
+		{"/health", "", "ok"},
+		{"/api/42?tab=info", "", `{"id":"42"}`},
+		{"/size", strings.Repeat("a", 1024), "1024"},
+		{"/valid-json", "[" + strings.Repeat("1,", 2047) + "1]", "valid"},
+	} {
+		method := "GET"
+		if c.body != "" {
+			method = "POST"
+		}
+		run := func(count int) []int64 {
+			latency := make([]int64, count)
+			var wg sync.WaitGroup
+			for j := 0; j < clients; j++ {
+				wg.Add(1)
+				go func(j int) {
+					defer wg.Done()
+					for i := j; i < count; i += clients {
+						req, err := http.NewRequest(method, endpoint+c.path, strings.NewReader(c.body))
+						if err != nil {
+							panic(err)
+						}
+						if method == "POST" {
+							req.Header.Set("Content-Type", "application/json")
+						}
+						start := time.Now()
+						r, err := client.Do(req)
+						if err != nil {
+							panic(err)
+						}
+						data, err := io.ReadAll(r.Body)
+						r.Body.Close()
+						latency[i] = time.Since(start).Nanoseconds()
+						if err != nil || r.StatusCode != 200 || !bytes.Equal(data, []byte(c.expected)) {
+							panic(fmt.Sprintf("%s returned %d %q %v", c.path, r.StatusCode, data, err))
+						}
+					}
+				}(j)
+			}
+			wg.Wait()
+			return latency
+		}
+		run(2000)
+		before := cpu()
+		start := time.Now()
+		times := run(n)
+		duration := time.Since(start)
+		used := cpu() - before
+		sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
+		json.NewEncoder(os.Stdout).Encode(map[string]any{
+			"path": c.path, "bytes": len(c.body), "rps": float64(n) / duration.Seconds(),
+			"p50_us": float64(times[n/2]) / 1000, "p95_us": float64(times[95*n/100]) / 1000,
+			"main_cpu_us": float64(used) / float64(n) / 1000,
+		})
+	}
+}

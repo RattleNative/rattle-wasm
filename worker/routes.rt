@@ -1,0 +1,15 @@
+// Additional routes exercise the MIR exports and Fetch adapter.
+use crate::{App, Response, valid_json};
+
+pub fn register(app: &mut App) {
+    app.post("/valid-json", |c| {
+        if valid_json(c.body) { c.text("valid") }
+        else { Response::new(400, "invalid".to_string()) }
+    });
+    app.get("/info/:id", |c| {
+        let q = c.query("q").unwrap_or_default();
+        let mut reply = c.json(&[("id", c.param("id").unwrap()), ("q", &q)]);
+        reply.set_header("X-Trace", c.header("X-Trace").unwrap_or("none")).unwrap_or(());
+        reply
+    });
+}

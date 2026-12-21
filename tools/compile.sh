@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Installed alongside the frontend, matching interfaces, MIR backend and WABT.
+set -euo pipefail
+if (( $# < 4 )); then
+    echo "usage: $0 ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
+    exit 2
+fi
+sdk=$(cd "$(dirname "$(realpath "$0")")" && pwd)
+src=$(realpath "$1")
+crate=$2
+output=$(realpath -m "$3")
+shift 3
+[[ $output == *.wasm && $crate =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]] || { echo 'expected crate name and .wasm output' >&2; exit 2; }
+prefix=${output%.wasm}
+mkdir -p "$(dirname "$output")"
+tmp=$(mktemp -d "$(dirname "$output")/.rattle-wasm.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+"$sdk/rattle" mir --library-crates core,os,access,heap,global,alloc,std \
+    --crate-name "$crate" --output "$tmp/mod.mir" \
+    --interface "$sdk/core.interface" --codegen-interface "$sdk/core.codegen-interface" \
+    --interface "$sdk/std.interface" --codegen-interface "$sdk/std.codegen-interface" "$src"
+"$sdk/mir2wat" "$tmp/mod.mir" "${@/#/$crate::}" > "$tmp/mod.wat"
+node "$sdk/wat2wasm.cjs" "$tmp/mod.wat" -o "$tmp/mod.wasm"
+for ext in mir wat wasm; do
+    mv "$tmp/mod.$ext" "$prefix.$ext"
+done

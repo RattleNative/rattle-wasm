@@ -1,0 +1,105 @@
+"""Run identical HTTP inputs against three local, isolated workerd processes."""
+from pathlib import Path
+import json
+import os
+import platform
+import statistics
+import subprocess as sp
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.build import OUT, build_app
+
+BIN = ROOT / "node_modules/.bin"
+VARIANTS = ["hono", "rust", "mixed"]
+ROUNDS = int(os.getenv("ROUNDS", "3"))
+COUNT = int(os.getenv("COUNT", "20000"))
+CLIENTS = int(os.getenv("CLIENTS", "12"))
+
+
+def config(name):
+    # Compile the actual adapter twice. The Rust control differs only in
+    # where the four JSON leaf functions are compiled.
+    if name == "hono":
+        entry = ROOT / "bench/hono.js"
+    else:
+        source = (ROOT / "worker/index.js").read_text()
+        if name == "rust":
+            source = source.replace('import grammar from "../build/grammar.wasm";', '')
+            source = source.replace('new WebAssembly.Instance(grammar).exports', '{}')
+            source = source.replace("../build/akashi.wasm", "../build/rust.wasm")
+        entry = OUT / f"{name}-entry.js"
+        entry.write_text(source.replace('"./body.js"', '"../worker/body.js"'))
+    sp.run([BIN / "esbuild", entry, "--format=esm", "--bundle", "--external:*.wasm",
+            "--log-level=warning", f"--outfile={OUT}/{name}.js"], check=True)
+    wasm = {"hono": [], "mixed": ["grammar", "akashi"], "rust": ["rust"]}[name]
+    modules = [f'(name = "worker/index.js", esModule = embed "{name}.js")']
+    modules += [f'(name = "build/{mod}.wasm", wasm = embed "{mod}.wasm")' for mod in wasm]
+    path = OUT / f"{name}.capnp"
+    path.write_text(f'''using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [(name = "app", worker = (
+    compatibilityDate = "2026-12-01", modules = [{", ".join(modules)}]
+  ))],
+  sockets = [(name = "http", address = "127.0.0.1:0", http = (), service = "app")]
+);
+''')
+    return path
+
+
+def memory(pid):
+    lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+    return {line.split(":")[0]: int(line.split()[1]) for line in lines
+            if line.startswith(("VmHWM:", "VmRSS:"))}
+
+
+def measure(path):
+    proc = sp.Popen([BIN / "workerd", "serve", "--control-fd=1", path], stdout=sp.PIPE)
+    try:
+        port = json.loads(proc.stdout.readline())["port"]
+        start = memory(proc.pid)
+        raw = sp.check_output([OUT / "load", f"http://127.0.0.1:{port}", str(proc.pid),
+                               str(CLIENTS), str(COUNT)], timeout=120)
+        smaps = Path(f"/proc/{proc.pid}/smaps_rollup").read_text().splitlines()
+        private = sum(int(line.split()[1]) for line in smaps
+                      if line.startswith(("Private_Dirty:", "Private_Clean:")))
+        return {"initial_kib": start["VmRSS"], "peak_kib": memory(proc.pid)["VmHWM"],
+                "end_private_kib": private,
+                "cases": [json.loads(line) for line in raw.splitlines()]}
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def main():
+    if ROUNDS < 1 or COUNT < 1 or CLIENTS < 1:
+        raise ValueError("ROUNDS, COUNT and CLIENTS must be positive")
+    build_app("rust", use_mir=False)
+    mise_go = Path.home() / ".local/share/mise/installs/go/latest/bin/go"
+    go = os.getenv("GO", str(mise_go) if mise_go.exists() else "go")
+    sp.run([go, "build", "-o", OUT / "load", ROOT / "bench/load.go"], check=True)
+    configs = {name: config(name) for name in VARIANTS}
+    results = {name: [] for name in VARIANTS}
+    for i in range(ROUNDS):
+        for j in range(len(VARIANTS)):
+            name = VARIANTS[(i+j) % len(VARIANTS)]
+            results[name].append(measure(configs[name]))
+            print(f"round {i+1}/{ROUNDS} {name}", flush=True)
+    cpu = next(line for line in Path("/proc/cpuinfo").read_text().splitlines()
+               if line.startswith("model name")).split(":")[1].strip()
+    report = dict(cpu=cpu, kernel=platform.release(), clients=CLIENTS, requests=COUNT,
+                  rounds=ROUNDS, runs=results,
+                  workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
+                  go=sp.check_output([go, "version"], text=True).strip())
+    (OUT / "http.json").write_text(json.dumps(report, indent=2) + "\n")
+    for name, runs in results.items():
+        print(name, "median peak RSS KiB", statistics.median(r["peak_kib"] for r in runs))
+        print("route, requests/s, p50 us, p95 us, main thread CPU us/request")
+        for group in zip(*(r["cases"] for r in runs), strict=True):
+            print(group[0]["path"], *(round(statistics.median(c[k] for c in group), 2)
+                  for k in ["rps", "p50_us", "p95_us", "main_cpu_us"]))
+
+
+if __name__ == "__main__":
+    main()

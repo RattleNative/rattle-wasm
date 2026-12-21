@@ -1,0 +1,38 @@
+// Compiled with Rattle on x86-64. The first four sections are the complete
+// truth tables for each MIR entry point in the order used by worker.test.js.
+use std::io::Write;
+
+fn main() {
+    let mut bytes = Vec::new();
+    for state in 0..256usize {
+        for byte in 0..256usize {
+            bytes.push(grammar::advance(state as u8, byte as u8));
+        }
+    }
+    for state in 0..256usize {
+        for byte in 0..256usize {
+            bytes.push(grammar::string_step(state as u8, byte as u8));
+        }
+    }
+    for byte in 0..256usize {
+        bytes.push(if grammar::marker(byte as u8) { 1 } else { 0 });
+    }
+    for byte in 0..256usize {
+        bytes.push(if grammar::space(byte as u8) { 1 } else { 0 });
+    }
+    std::io::stdout().write_all(&bytes).unwrap();
+    let app = service();
+    for (method, path, body) in [
+        (Method::Get, "/health", ""),
+        (Method::Get, "/api/42?q=test", ""),
+        (Method::Get, "/api/a%2Fb", ""),
+        (Method::Get, "/api/", ""),
+        (Method::Post, "/size", "雪😀"),
+        (Method::Get, "/info/a?q=A+B%26C", ""),
+        (Method::Post, "/valid-json", r#"{"a":1.2e-1,"b":"\uD83D\uDE00"}"#),
+        (Method::Post, "/valid-json", "[01]"),
+    ] {
+        let reply = app.request(method, path, body.as_bytes());
+        println!("{} {}", reply.status, reply.body);
+    }
+}

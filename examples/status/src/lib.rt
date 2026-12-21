@@ -1,0 +1,15 @@
+#[total]
+fn is_success(status: u16) -> bool
+    ensures { result ≡ (leb 200 status && ltb status 300) }
+{
+    status >= 200 && status < 300
+}
+
+#[total]
+pub fn classify(status: u16) -> u8
+    ensures { result ≡ cond (leb 200 status && ltb status 300) 1 (cond (leb 500 status) 2 0) }
+{
+    if is_success(status) { return 1; }
+    if status >= 500 { return 2; }
+    0
+}

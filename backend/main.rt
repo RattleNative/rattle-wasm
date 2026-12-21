@@ -1,0 +1,229 @@
+// Standalone host tool. Accept only trusted .mir files from the same Rattle build.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use base::ItemId;
+use codegen::Unit;
+use file_header::Header;
+use mir::{BinaryOp, Body, Entry, Function, FunctionRef, IntTy, Mode, Operand, Rvalue, Statement, Ty, UnaryOp};
+use mir_library::Foreign;
+
+fn read(path: &str) -> Result<Unit, String> {
+    let bytes = std::fs::read(path).map_err(|_| format!("cannot read {path}"))?;
+    let (header, rest) = Header::split(&bytes).ok_or("invalid Rattle header")?;
+    if header.kind != b"mir" { return Err("expected rattle mir output".into()); }
+    if header.compiler != compiler_source::HASH { return Err("MIR compiler version mismatch".into()); }
+    let (_, rest) = file_header::split_versions(rest).ok_or("missing versions")?;
+    let (_, rest) = codegen::split_limits(rest).ok_or("missing limits")?;
+    let (unit, _): (Unit, Foreign) = encoding::from_bytes(rest).map_err(|_| "invalid MIR unit")?;
+    Ok(unit)
+}
+
+fn mask(ty: Ty) -> Result<u32, String> {
+    match ty {
+        Ty::Bool => Ok(1),
+        Ty::Int(IntTy::U8) => Ok(255),
+        Ty::Int(IntTy::U16) => Ok(65535),
+        Ty::Int(IntTy::U32) => Ok(u32::MAX),
+        _ => Err(format!("unsupported scalar {ty:?}")),
+    }
+}
+
+fn binary(op: BinaryOp) -> Result<&'static str, String> {
+    match op {
+        BinaryOp::Eq => Ok("eq"),
+        BinaryOp::Ne => Ok("ne"),
+        BinaryOp::Lt => Ok("lt_u"),
+        BinaryOp::Le => Ok("le_u"),
+        BinaryOp::Gt => Ok("gt_u"),
+        BinaryOp::Ge => Ok("ge_u"),
+        BinaryOp::BitAnd => Ok("and"),
+        BinaryOp::BitOr => Ok("or"),
+        BinaryOp::BitXor => Ok("xor"),
+        BinaryOp::Add(Mode::Strict | Mode::Wrapping) => Ok("add"),
+        BinaryOp::Sub(Mode::Strict | Mode::Wrapping) => Ok("sub"),
+        BinaryOp::Mul(Mode::Strict | Mode::Wrapping) => Ok("mul"),
+        _ => Err(format!("unsupported binary operation {op:?}")),
+    }
+}
+
+struct Emitter {
+    locals: Vec<Ty>,
+    calls: Vec<ItemId>,
+    wat: String,
+}
+
+impl Emitter {
+    fn operand(&mut self, op: Operand) -> Result<(), String> {
+        match op {
+            Operand::Copy(n) => {
+                mask(self.locals[n as usize])?;
+                self.wat.push_str(&format!("local.get {n}\n"));
+            }
+            Operand::Constant(ty, bits) => {
+                mask(ty)?;
+                self.wat.push_str(&format!("i32.const {bits}\n"));
+            }
+            _ => return Err(format!("unsupported operand {op:?}")),
+        }
+        Ok(())
+    }
+
+    fn set(&mut self, n: u32) -> Result<(), String> {
+        let bits = mask(self.locals[n as usize])?;
+        if bits != u32::MAX {
+            self.wat.push_str(&format!("i32.const {bits}\ni32.and\n"));
+        }
+        self.wat.push_str(&format!("local.set {n}\n"));
+        Ok(())
+    }
+
+    fn assign(&mut self, n: u32, value: Rvalue) -> Result<(), String> {
+        match value {
+            Rvalue::Operand(op) => self.operand(op)?,
+            Rvalue::Unary(UnaryOp::Not, ty, op) => {
+                self.operand(op)?;
+                let bits = mask(ty)?;
+                self.wat.push_str(&format!("i32.const {bits}\ni32.xor\n"));
+            }
+            Rvalue::Binary(op, ty, a, b) => {
+                mask(ty)?;
+                self.operand(a)?;
+                self.operand(b)?;
+                let instr = binary(op)?;
+                self.wat.push_str(&format!("i32.{instr}\n"));
+            }
+            Rvalue::Cast(from, to, op) | Rvalue::TruncatingCast(from, to, op) => {
+                mask(from)?;
+                mask(to)?;
+                self.operand(op)?;
+            }
+            // Rattle emits unused location pointers even in some leaf functions.
+            // They have no side effects. Any use of the pointer fails in operand().
+            Rvalue::StaticPointer(_) if matches!(self.locals[n as usize], Ty::NonNull | Ty::RawPointer) => return Ok(()),
+            _ => return Err(format!("unsupported value {value:?}")),
+        }
+        self.set(n)
+    }
+
+    // MIR Exit counts blocks and loops only. Label them so Wasm ifs do not change the count.
+    fn body(&mut self, mut body: Body, depth: u32) -> Result<(), String> {
+        while let Some(stmt) = body.next() {
+            match stmt {
+                Statement::Assign(n, value) => self.assign(n, value)?,
+                Statement::Call(n, FunctionRef::Function(id, params), args) if params.len() == 0 => {
+                    for arg in args { self.operand(arg)?; }
+                    self.calls.push(id);
+                    self.wat.push_str(&format!("call $f{}\n", id.to_bits()));
+                    self.set(n)?;
+                }
+                Statement::Cond(test, yes, no) => {
+                    self.operand(test)?;
+                    self.wat.push_str("if\n");
+                    self.body(yes, depth)?;
+                    self.wat.push_str("else\n");
+                    self.body(no, depth)?;
+                    self.wat.push_str("end\n");
+                }
+                Statement::Block(inner) => {
+                    self.wat.push_str(&format!("block $s{depth}\n"));
+                    self.body(inner, depth + 1)?;
+                    self.wat.push_str("end\n");
+                }
+                Statement::Loop(inner) => {
+                    self.wat.push_str(&format!("loop $s{depth}\n"));
+                    self.body(inner, depth + 1)?;
+                    self.wat.push_str(&format!("br $s{depth}\nend\n"));
+                }
+                Statement::Exit(d) if d < depth => {
+                    let target = depth - d - 1;
+                    self.wat.push_str(&format!("br $s{target}\n"));
+                }
+                Statement::Return(op) => {
+                    self.operand(op)?;
+                    self.wat.push_str("return\n");
+                }
+                Statement::Abort(_) | Statement::Unreachable => self.wat.push_str("unreachable\n"),
+                _ => return Err(format!("unsupported statement {stmt:?}")),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn emit(id: ItemId, f: Function) -> Result<Emitter, String> {
+    if f.generics.parameter_count != 0 || !matches!(f.entry, Entry::Start) {
+        return Err("generic or coroutine entry".into());
+    }
+    mask(f.result)?;
+    let mut e = Emitter {
+        locals: Vec::new(),
+        calls: Vec::new(),
+        wat: format!("(func $f{}", id.to_bits()),
+    };
+    for ty in f.parameters {
+        mask(ty)?;
+        e.locals.push(ty);
+        e.wat.push_str(" (param i32)");
+    }
+    let count = e.locals.len();
+    e.wat.push_str(" (result i32)\n");
+    for ty in f.variables {
+        e.locals.push(ty);
+        e.wat.push_str("(local i32)\n");
+    }
+    for n in 0..count {
+        e.operand(Operand::Copy(n as u32))?;
+        e.set(n as u32)?;
+    }
+    e.body(f.body, 0)?;
+    e.wat.push_str("unreachable)\n");
+    Ok(e)
+}
+
+fn item(name: &str) -> Result<ItemId, String> {
+    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b':') {
+        return Err("expected an ASCII item path".into());
+    }
+    let mut parts = name.split("::");
+    let mut id = ItemId::root(parts.next().unwrap());
+    for part in parts { id = id.child(part); }
+    Ok(id)
+}
+
+fn compile(unit: &Unit, id: ItemId) -> Result<Emitter, String> {
+    for named in unit.functions() {
+        if named.id() == id { return emit(id, named.item().get()); }
+    }
+    Err(format!("missing function {} in this crate", id.to_bits()))
+}
+
+fn run() -> Result<(), String> {
+    let args: Vec<String> = std::env::try_args().unwrap().collect();
+    if args.len() < 3 { return Err("usage: rattle-wasm file.mir crate::function ...".into()); }
+    let unit = read(&args[1])?;
+    let mut wat = String::from("(module\n");
+    let mut done = Vec::new();
+    for name in &args[2..] {
+        let root = item(name)?;
+        let mut todo = vec![root];
+        while let Some(id) = todo.pop() {
+            if done.contains(&id) { continue; }
+            done.push(id);
+            let mut function = compile(&unit, id).map_err(|why| format!("{name}: {why}"))?;
+            todo.append(&mut function.calls);
+            wat.push_str(&function.wat);
+        }
+        wat.push_str(&format!("(export \"{name}\" (func $f{}))\n", root.to_bits()));
+    }
+    wat.push(')');
+    println!("{wat}");
+    Ok(())
+}
+
+fn main() -> u8 {
+    match run() {
+        Ok(()) => 0,
+        Err(msg) => { eprintln!("{msg}"); 1 }
+    }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "rattle-wasm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "python3 tools/build.py",
+    "test": "npm run test:core && npm run test:worker",
+    "dev": "npm run build && wrangler dev --local",
+    "bundle": "npm run build && wrangler deploy --dry-run --outdir dist",
+    "deploy": "npm run build && wrangler deploy",
+    "sdk": "tools/setup.sh",
+    "build:core": "tools/rt2wasm.sh examples/status/src/lib.rt status build/status.wasm classify",
+    "test:core": "npm run build:core && node --test test/core.test.js",
+    "test:worker": "npm run build && bash tools/native.sh && node --test test/body.test.js test/worker.test.js",
+    "bench": "npm run build && python3 bench/run.py && node bench/dispatch.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "hono": "5.0.3",
+    "wabt": "1.0.39",
+    "workerd": "1.20261216.1",
+    "wrangler": "4.176.0"
+  }
+}
