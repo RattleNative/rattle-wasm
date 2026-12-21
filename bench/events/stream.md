@@ -1,5 +1,7 @@
 # Streaming JSON Lines on local workerd
 
+These measurements predate event specialization. See the [specialized matcher results](schema.md) for the current Worker.
+
 The [event Worker](../../examples/events/README.md) processed 32 MiB at **397.5 MiB/s** versus **356.8 MiB/s** for Hono with the same streaming reader. Wasm used 10.0% less main-thread CPU time. Both streaming implementations kept peak process RSS near 78 MiB. Buffering the entire request in Hono raised that peak to 171.9 MiB. Streaming accounts for most of the memory savings here.
 
 ## Throughput
