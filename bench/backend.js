@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { bindBytes } from "../examples/bytes.js";
 import { bindPagination } from "../examples/pagination/pagination.js";
-import { createRouter } from "../examples/router/router.js";
+import { bindRouter, createRouter } from "../examples/router/router.js";
 import { routes } from "./lookup/large.js";
 
 const report = {
@@ -96,12 +96,29 @@ for (const size of [64, 16384]) {
 }
 
 const routers = pair("router");
-const small = routers.map(module => createRouter(module, [
+const table = [
   ["/health", "exact", 0], ["/users", "param", 7], ["/assets", "wildcard", 8],
   ["/org", "segments", 9, ":user/items/:item"],
-]));
+];
+const small = routers.map(module => createRouter(module, table));
+
+// Prepare the descriptors once to isolate the export call and a result read.
+// The adapter checks the full result separately for every path below.
+function prepared(module, path) {
+  const api = new WebAssembly.Instance(module).exports;
+  const result = api.__input_base?.value ?? 65536;
+  const view = new DataView(api.memory.buffer);
+  const lookup = api["akashi::router::lookup"];
+  bindRouter(api, table)(path);
+  return () => {
+    lookup(result, result + 24, result + 40);
+    return view.getUint32(result + 8, true);
+  };
+}
+
 const hit = x => x ? x.id + x.capture.length : -1;
 for (const path of ["/health", "/users/42", "/assets/css/app.css", "/org/a/items/42", "/missing"]) {
+  compare(`prepared ${path}`, 50000, routers.map(module => prepared(module, path)), x => x);
   compare(path, 20000, small.map(match => () => match(path)), hit);
 }
 const entries = routes();
