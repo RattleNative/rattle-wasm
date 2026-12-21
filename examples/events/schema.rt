@@ -331,8 +331,9 @@ pub(crate) fn initial<R: Rule>() -> u64 {
     if R::operation() == COUNT { 1 } else { MISSING }
 }
 
-// Validate flat ASCII events without a stack. Only a complete object may
-// contribute a value. A rejected or malformed row still counts once.
+// Validate the common ASCII fields without a stack. The indexed scanner
+// handles complex containers or takes over the remaining root members.
+// Only a complete object may contribute a value.
 fn reading<R: Rule>(bytes: &[u8]) -> u64 {
     if bytes.len() < R::minimum() { return MISSING; }
     let mut pos = spaces(bytes, 0);

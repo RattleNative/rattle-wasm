@@ -155,8 +155,8 @@ pub(crate) fn fields<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
     fields_from(bytes, out, 0)
 }
 
-// Zero starts a document. A nonzero offset must follow a validated ASCII
-// root-object prefix ending just after the opening brace or a comma.
+// Zero starts a document. A nonzero offset must follow a validated
+// root-object prefix ending after the opening brace or a comma and spaces.
 pub(crate) fn fields_from<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
     if bytes.len() >= 32 { return indexed(bytes, out, member, false) != 0; }
     // Padding with JSON whitespace preserves offsets and permits a full load.
@@ -194,6 +194,7 @@ pub(crate) fn container_end(bytes: &[u8], pos: usize) -> usize {
 
 // Keep the index for only the current block. A string selects a different
 // mask, so structural characters in its contents do not affect the stack.
+// Return the end of a valid document or requested container, or zero on error.
 fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize, container: bool) -> usize {
     let mut key_start = 0;
     let mut key_end = 0;

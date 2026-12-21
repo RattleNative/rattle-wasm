@@ -54,7 +54,11 @@ An invalid UTF-8 sequence, malformed JSON, or schema mismatch excludes that row 
 
 For `/events`, the matcher checks flat ASCII objects without building a parser stack. It recognizes the first `ok` and `value` in either order, checks unsigned digits while accumulating the reading, and accepts short unescaped string and unsigned integer siblings. An ineligible first field can rule out a match immediately. Both malformed and ineligible records contribute exactly one to `records`. The matcher validates every contributing record through the final byte.
 
-Escapes, non-ASCII strings, strings longer than 31 bytes, whitespace before a colon, and nested fields can cause the matcher to restart that row with the general scanner. Restarting preserves the original depth, Unicode, and duplicate-key rules. The cutoff only changes which scanner runs. Build the control with `bash tools/json.sh --events-generic` to bypass specialization.
+For an unrelated array or object, the matcher validates the container and resumes the root fields at the following delimiter. A compact container of plain ASCII strings or unsigned integers can finish within a 32-byte window. When a full SIMD load is available, the matcher checks for a possible closing delimiter before attempting this shortcut. A quote or a nested delimiter still needs validation. Larger containers and more complex values use the indexed scanner with one stack slot reserved for the root. Short documents under 32 bytes use the padded scanner for nested members.
+
+Escaped keys, long strings, non-ASCII text, and whitespace before a colon can transfer the rest of the document to the general scanner. It resumes at the current key with the previously accepted predicates and measurement. This preserves the first decoded occurrence of each key and prevents an incomplete number from contributing a value. The root still requires a closing brace and allows only whitespace afterward.
+
+Build the control with `bash tools/json.sh --events-generic` to bypass specialization. The [nested report comparison](../../bench/events/nested.md) measures both paths and the previous full restart.
 
 For `/field`, the general scanner reports the key and raw value boundaries when it reaches the comma or closing brace of the root object. It still validates the remaining document. The [Rattle consumers](events.rt) discard partial results on failure. The general scanner pads short rows to 32 bytes with JSON whitespace.
 
