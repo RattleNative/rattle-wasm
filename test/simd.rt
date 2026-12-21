@@ -11,3 +11,13 @@ pub fn high_bits(bytes: &[u8]) -> (u64, u64, u64) {
         b.simd_ge(u8x32::splat(128)).to_bitmask(),
         c.simd_ge(u8x64::splat(128)).to_bitmask())
 }
+
+// Pass whole vectors through calls and through an addressable aggregate.
+pub fn merge(left: u8x64, right: u8x64) -> u8x64 {
+    left | right
+}
+
+pub fn update(value: &mut (u8x32, u8), mask: u8) {
+    value.0 = value.0 | u8x32::splat(mask);
+    value.1 = mask;
+}

@@ -75,9 +75,34 @@ struct Slot {
     offset: u64,
     size: u64,
     local: Option<usize>,
+    vector: bool,
 }
 
 impl Slot {
+    fn stride(self) -> u64 {
+        if self.vector { 16 } else { 8 }
+    }
+
+    fn kind(self) -> &'static str {
+        if self.vector { "v128" } else { "i64" }
+    }
+
+    fn lanes(self) -> u64 {
+        (self.size + self.stride() - 1) / self.stride()
+    }
+
+    fn load_lane(self, ptr: &str, i: u64) -> Result<String, String> {
+        let addr = add(ptr, self.stride() * i);
+        if self.vector { return Ok(format!("(v128.load {addr})")); }
+        load(self.size.min(8), &addr)
+    }
+
+    fn store_lane(self, ptr: &str, i: u64, value: &str) -> Result<String, String> {
+        let addr = add(ptr, self.stride() * i);
+        if self.vector { return Ok(format!("(v128.store {addr} {value})\n")); }
+        store(self.size.min(8), &addr, value)
+    }
+
     fn mask(self) -> u64 {
         if self.size >= 8 { u64::MAX } else { (1u64 << (self.size * 8)) - 1 }
     }
@@ -89,7 +114,7 @@ impl Slot {
     // Pop in reverse order. Reading all fields first also handles self-assignment.
     fn receive(self, wat: &mut String) {
         let n = self.local.unwrap();
-        let mut i = lanes(self.size);
+        let mut i = self.lanes();
         while i > 0 {
             i -= 1;
             wat.push_str(&format!("local.set $v{n}_{i}\n"));
@@ -128,8 +153,36 @@ fn width(ty: Ty) -> Result<u64, String> {
     }
 }
 
-fn lanes(size: u64) -> u64 {
-    (size + 7) / 8
+// Keep byte vectors and transparent wrappers such as Mask in v128 locals.
+// Other records use the word ABI or linear memory, including records that
+// mix vector and scalar fields.
+fn vector_size(types: &mut Types, ty: Concrete) -> Option<u64> {
+    let inner = match types.view(ty) {
+        View::Simd(_, _) => ty,
+        View::Instance(_) => {
+            types.layout(ty).ok()?;
+            let shape = types.try_shape(ty)?;
+            if shape.variant_count() != 1 || shape.tag().size() != 0 || shape.field_count(0)? != 1 {
+                return None;
+            }
+            let (0, field) = shape.field(0, 0)? else { return None; };
+            field
+        }
+        _ => return None,
+    };
+    let View::Simd(element, count) = types.view(inner) else { return None; };
+    if matches!(count, 16 | 32 | 64)
+        && matches!(types.view(element), View::Scalar(Ty::Int(IntTy::I8 | IntTy::U8)))
+        && types.layout(ty).ok()?.size() == count {
+        return Some(count);
+    }
+    None
+}
+
+fn direct_slot(types: &mut Types, ty: Concrete, index: usize) -> Option<Slot> {
+    let vector = vector_size(types, ty);
+    let size = if let Some(size) = vector { size } else { direct_width(types, ty)? };
+    Some(Slot { ty, size, offset: 0, local: Some(index), vector: vector.is_some() })
 }
 
 // WithStorage allocates addressable regions separately from MIR values.
@@ -155,7 +208,7 @@ fn direct_width(types: &mut Types, ty: Concrete) -> Option<u64> {
                 let fields = types.try_shape(ty)?.field_count(v)?;
                 for i in 0..fields {
                     let (off, field) = types.try_shape(ty)?.field(v, i)?;
-                    if off % 8 != 0 { return None; }
+                    if off % 8 != 0 || vector_size(types, field).is_some() { return None; }
                     if types.layout(field).ok()?.size() % 8 != 0 {
                         let View::Scalar(scalar) = types.view(field) else { return None; };
                         if !unsigned(scalar) { return None; }
@@ -197,8 +250,8 @@ fn add(addr: &str, offset: u64) -> String {
 impl<'a, 'b> Frame<'a, 'b> {
     fn variable(&mut self, ty: Ty) -> Result<Slot, String> {
         let concrete = self.env.resolve(ty).map_err(|_| "unresolved local")?;
-        if let Some(size) = direct_width(&mut self.module.types, concrete) {
-            Ok(Slot { ty: concrete, size, offset: 0, local: Some(self.slots.len()) })
+        if let Some(slot) = direct_slot(&mut self.module.types, concrete, self.slots.len()) {
+            Ok(slot)
         } else {
             self.alloc(ty)
         }
@@ -214,7 +267,7 @@ impl<'a, 'b> Frame<'a, 'b> {
         if size > capacity || offset > capacity - size { return Err("frame exceeds stack".into()); }
         self.size = offset + size;
         self.peak = self.peak.max(self.size);
-        Ok(Slot { ty, offset, size, local: None })
+        Ok(Slot { ty, offset, size, local: None, vector: false })
     }
 
     fn store(&mut self, size: u64, dst: &str, value: &str) -> Result<(), String> {
@@ -277,8 +330,8 @@ impl<'a, 'b> Frame<'a, 'b> {
 
     fn read_at(&mut self, slot: Slot, src: &str) -> Result<(), String> {
         if slot.local.is_some() {
-            for i in 0..lanes(slot.size) {
-                let value = load(slot.size.min(8), &add(src, i * 8))?;
+            for i in 0..slot.lanes() {
+                let value = slot.load_lane(src, i)?;
                 self.wat.push_str(&format!("{value}\n"));
             }
             slot.receive(&mut self.wat);
@@ -299,8 +352,8 @@ impl<'a, 'b> Frame<'a, 'b> {
             Operand::Copy(n) => {
                 let slot = self.slots[n as usize];
                 if slot.local.is_some() {
-                    for i in 0..lanes(slot.size) {
-                        self.store(slot.size.min(8), &add(dst, i * 8), &slot.get(i))?;
+                    for i in 0..slot.lanes() {
+                        self.wat.push_str(&slot.store_lane(dst, i, &slot.get(i))?);
                     }
                     return Ok(());
                 }
@@ -331,7 +384,7 @@ impl<'a, 'b> Frame<'a, 'b> {
         if let Operand::Copy(n) = op {
             let slot = self.slots[n as usize];
             let mut values = Vec::new();
-            for i in 0..lanes(slot.size) {
+            for i in 0..slot.lanes() {
                 let word = if slot.local.is_some() {
                     slot.get(i)
                 } else {
@@ -475,8 +528,8 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let value = format!("(i64.shr_u {} (i64.const {shift}))", src.get(off / 8));
                     return self.set(slot, &value, u64::MAX);
                 }
-                for i in 0..lanes(slot.size) {
-                    let word = src.get(off / 8 + i);
+                for i in 0..slot.lanes() {
+                    let word = src.get(off / src.stride() + i);
                     if slot.local.is_some() {
                         self.wat.push_str(&format!("{word}\n"));
                     } else {
@@ -497,7 +550,8 @@ impl<'a, 'b> Frame<'a, 'b> {
                     }
                     return self.set(slot, &word, u64::MAX);
                 }
-                let mut words = vec![String::from("(i64.const 0)"); lanes(slot.size) as usize];
+                let zero = if slot.vector { "(v128.const i64x2 0 0)" } else { "(i64.const 0)" };
+                let mut words = vec![String::from(zero); slot.lanes() as usize];
                 let shape = self.module.types.try_shape(slot.ty).ok_or("missing constructor layout")?;
                 let tag = shape.tag();
                 if tag.size() != 0 {
@@ -508,7 +562,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                 let mut i = 0;
                 for field in fields {
                     let (offset, _) = self.field(slot.ty, v, i)?;
-                    let mut j = (offset / 8) as usize;
+                    let mut j = (offset / slot.stride()) as usize;
                     for word in self.values(field)? {
                         words[j] = word;
                         j += 1;
@@ -614,39 +668,29 @@ impl<'a, 'b> Frame<'a, 'b> {
         self.module.intern(Instance { id, args })
     }
 
-    fn vector_bytes(&self, slot: Slot) -> Result<u64, String> {
-        if let View::Simd(element, count) = self.module.types.view(slot.ty) {
-            if matches!(count, 16 | 32 | 64)
-                && matches!(self.module.types.view(element), View::Scalar(Ty::Int(IntTy::I8 | IntTy::U8))) {
-                return Ok(count);
-            }
-        }
-        Err("expected a 16-, 32-, or 64-byte vector".into())
-    }
-
     // Split wider byte vectors into consecutive Wasm SIMD blocks. Each
     // operation reads the entire block before overwriting its destination.
     fn vector(&mut self, dst: Slot, op: VectorOp) -> Result<(), String> {
         if let VectorOp::ToBitmask(Operand::Copy(n)) = op {
             let src = self.slots[n as usize];
-            let count = self.vector_bytes(src)?;
+            let count = src.size;
+            if !src.vector { return Err("expected a byte vector".into()); }
             let mut bits = String::from("(i64.const 0)");
             for i in 0..count / 16 {
-                let addr = add(&src.addr(), i * 16);
-                let mask = format!("(i64.extend_i32_u (i8x16.bitmask (v128.load {addr})))");
+                let value = src.get(i);
+                let mask = format!("(i64.extend_i32_u (i8x16.bitmask {value}))");
                 bits = format!("(i64.or {bits} (i64.shl {mask} (i64.const {})))", i * 16);
             }
             return self.set(dst, &bits, u64::MAX);
         }
-        let count = self.vector_bytes(dst)?;
+        if !dst.vector { return Err("expected a byte vector".into()); }
+        let count = dst.size;
         if let VectorOp::FromArray(Operand::Copy(n)) = op {
             let src = self.slots[n as usize];
             if src.size != count { return Err("array size differs from vector".into()); }
-            self.copy(count, &dst.addr(), &src.addr());
-            return Ok(());
+            return self.read_at(dst, &src.addr());
         }
         for i in 0..count / 16 {
-            let offset = i * 16;
             let value = match &op {
                 VectorOp::EachLane(Rvalue::Operand(byte)) => {
                     format!("(i8x16.splat (i32.wrap_i64 {}))", self.scalar(*byte)?)
@@ -655,7 +699,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                 VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Ge | BinaryOp::Eq, Ty::Int(IntTy::U8), Operand::Copy(a), Operand::Copy(b))) => {
                     let left = self.slots[*a as usize];
                     let right = self.slots[*b as usize];
-                    if self.vector_bytes(left)? != count || self.vector_bytes(right)? != count {
+                    if !left.vector || !right.vector || left.size != count || right.size != count {
                         return Err("vector sizes differ".into());
                     }
                     let code = match &op {
@@ -663,13 +707,13 @@ impl<'a, 'b> Frame<'a, 'b> {
                         VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Eq, ..)) => "i8x16.eq",
                         _ => "i8x16.ge_u",
                     };
-                    format!("({code} (v128.load {}) (v128.load {}))",
-                        add(&left.addr(), offset), add(&right.addr(), offset))
+                    format!("({code} {} {})", left.get(i), right.get(i))
                 }
                 _ => return Err(format!("unsupported byte vector operation {op:?}")),
             };
-            self.wat.push_str(&format!("(v128.store {} {value})\n", add(&dst.addr(), offset)));
+            self.wat.push_str(&format!("{value}\n"));
         }
+        dst.receive(&mut self.wat);
         Ok(())
     }
 
@@ -813,8 +857,8 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     let env = module.types.instantiate(&f.generics, &module.queue[index].args)
         .map_err(|_| "cannot instantiate generics")?;
     let result = env.resolve(f.result).map_err(|_| "unresolved result")?;
-    let result_size = direct_width(&mut module.types, result);
-    let direct_result = result_size.is_some();
+    let result_slot = direct_slot(&mut module.types, result, 0);
+    let direct_result = result_slot.is_some();
     let mut frame = Frame { module, env, slots: Vec::new(), size: 0, peak: 0, direct_result, wat: String::new() };
     let mut head = String::new();
     if !direct_result { head.push_str(" (param $out i32)"); }
@@ -822,18 +866,20 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
         let i = frame.slots.len();
         let slot = frame.variable(ty)?;
         if slot.local.is_some() {
-            for j in 0..lanes(slot.size) { head.push_str(&format!(" (param $v{i}_{j} i64)")); }
+            for j in 0..slot.lanes() { head.push_str(&format!(" (param $v{i}_{j} {})", slot.kind())); }
         } else {
             head.push_str(&format!(" (param $a{i} i32)"));
             frame.copy(slot.size, &slot.addr(), &format!("(local.get $a{i})"));
         }
         frame.slots.push(slot);
     }
-    for _ in 0..lanes(result_size.unwrap_or(0)) { head.push_str(" (result i64)"); }
+    if let Some(slot) = result_slot {
+        for _ in 0..slot.lanes() { head.push_str(&format!(" (result {})", slot.kind())); }
+    }
     for ty in f.variables {
         let slot = frame.variable(ty)?;
         if let Some(i) = slot.local {
-            for j in 0..lanes(slot.size) { head.push_str(&format!(" (local $v{i}_{j} i64)")); }
+            for j in 0..slot.lanes() { head.push_str(&format!(" (local $v{i}_{j} {})", slot.kind())); }
         }
         frame.slots.push(slot);
     }
@@ -880,18 +926,18 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
         // Exported functions always take addresses, regardless of the internal ABI.
         let env = module.types.instantiate(&f.generics, &[]).map_err(|_| "generic export")?;
         let result = env.resolve(f.result).map_err(|_| "unresolved export result")?;
-        let size = direct_width(&mut module.types, result);
+        let result_slot = direct_slot(&mut module.types, result, 0);
         let mut wrapper = format!("(func (export \"{name}\") (param i32)");
         let mut call = format!("(call $f{i} (i32.const {stack_top})");
-        if size.is_none() { call.push_str(" (local.get 0)"); }
+        if result_slot.is_none() { call.push_str(" (local.get 0)"); }
         let mut n = 1;
         for ty in f.parameters {
             wrapper.push_str(" (param i32)");
             let ptr = format!("(local.get {n})");
             let ty = env.resolve(ty).map_err(|_| "unresolved export parameter")?;
-            if let Some(bytes) = direct_width(&mut module.types, ty) {
-                for lane in 0..lanes(bytes) {
-                    let word = load(bytes.min(8), &add(&ptr, lane * 8))?;
+            if let Some(slot) = direct_slot(&mut module.types, ty, 0) {
+                for lane in 0..slot.lanes() {
+                    let word = slot.load_lane(&ptr, lane)?;
                     call.push_str(&format!(" {word}"));
                 }
             } else {
@@ -900,20 +946,20 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
             n += 1;
         }
         call.push(')');
-        if let Some(bytes) = size {
-            if bytes <= 8 {
-                call = store(bytes, "(local.get 0)", &call)?;
+        if let Some(slot) = result_slot {
+            if slot.size <= 8 {
+                call = store(slot.size, "(local.get 0)", &call)?;
             } else {
                 // Capture all return values before writing to the output address.
-                let mut lane = lanes(bytes);
+                let mut lane = slot.lanes();
                 while lane > 0 {
                     lane -= 1;
-                    wrapper.push_str(&format!(" (local $r{lane} i64)"));
+                    wrapper.push_str(&format!(" (local $r{lane} {})", slot.kind()));
                     call.push_str(&format!("\nlocal.set $r{lane}"));
                 }
                 call.push('\n');
-                for i in 0..lanes(bytes) {
-                    call.push_str(&store(8, &add("(local.get 0)", i * 8), &format!("(local.get $r{i})"))?);
+                for i in 0..slot.lanes() {
+                    call.push_str(&slot.store_lane("(local.get 0)", i, &format!("(local.get $r{i})"))?);
                 }
             }
         }

@@ -383,3 +383,31 @@ test("SIMD byte masks preserve lane order across 128-bit blocks", t => {
     }
   }
 });
+
+test("SIMD calls use v128 internally and preserve address-based inputs and results", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-v128-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "simd.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "merge", "update"]);
+    const wat = readFileSync(join(dir, "simd.wat"), "utf8");
+    assert.match(wat, /\(param \$v0_0 v128\)/);
+    assert.match(wat, /\(result v128\)/);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const base = api.__input_base.value;
+    const data = new Uint8Array(api.memory.buffer, base);
+    for (let i = 0; i < 128; i++) data[i] = (i * 17 + 33) & 255;
+    const expected = data.slice(0, 64).map((v, i) => v | data[64 + i]);
+    // Deliberately overlap the output with both input ranges.
+    api["vectors::merge"](base + 31, base, base + 64);
+    assert.deepEqual(data.slice(31, 95), expected);
+    assert.throws(() => api["vectors::merge"](base, data.buffer.byteLength - 63, base), WebAssembly.RuntimeError);
+    data.set(expected, 0);
+    new DataView(data.buffer).setBigUint64(base + 96, BigInt(base), true);
+    data[104] = 0x55;
+    api["vectors::update"](base + 128, base + 96, base + 104);
+    assert.deepEqual(data.slice(0, 32), expected.slice(0, 32).map(v => v | 0x55));
+    assert.equal(data[32], 0x55);
+    assert.deepEqual(data.slice(33, 64), expected.slice(33, 64));
+  }
+});
