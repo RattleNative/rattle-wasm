@@ -201,14 +201,14 @@ test("a byte reader uses bounded views and keeps request state outside Wasm", as
         assert.equal(mode, "byob");
         return {
           async readAtLeast(minimum, view) {
-            assert.equal(view.length, bodyLimit + 1);
+            assert.equal(view.buffer.byteLength, bodyLimit + 1);
             assert.ok(minimum > 0 && minimum <= view.length);
             await Promise.resolve();
             assert.equal(events.field(Buffer.from("{}"), "x".repeat(keyLimit)).status, 404);
-            if (offset === bytes.length) return { done: true };
+            const start = view.byteOffset;
             const n = bytes.copy(view, 0, offset, offset + minimum);
             offset += n;
-            return { done: false, value: new Uint8Array(view.buffer.transfer(), 0, n) };
+            return { done: !n, value: new Uint8Array(view.buffer.transfer(), start, n) };
           },
           releaseLock() { released = true; },
         };
@@ -256,6 +256,12 @@ test("workerd isolates concurrent selections and sums fragmented event batches",
   assert.equal((await post("/field?key=k", " ".repeat(bodyLimit + 1))).status, 413);
   assert.equal((await post("/field?key=k", '{"k":1,"bad":}')).status, 400);
   assert.equal((await post("/field?key=k", '{"nested":{"k":2}}')).status, 404);
+  // EOF can coincide exactly with a full BYOB read, including an unfinished row.
+  const fullWindow = "\n" + '{"ok":true,"value":9}'.padEnd(bodyLimit);
+  assert.deepEqual(await (await post("/events", fullWindow)).json(), { records: 2, matched: 1, sum: 9 });
+  assert.deepEqual(await (await post("/events", "\n".repeat(bodyLimit + 1))).json(), {
+    records: bodyLimit + 1, matched: 0, sum: 0,
+  });
   const large = '{"ok":true,"value":11,"tag":"雪"}\n'.repeat(65536);
   assert.deepEqual(await (await post("/events", large)).json(), {
     records: 65536, matched: 65536, sum: 720896,

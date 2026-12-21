@@ -5,7 +5,7 @@ export async function aggregateStream(body, kernel) {
   let records = 0;
   let matched = 0;
   let sum = 0n;
-  let carry;
+  let block;
   let used = 0;
 
   function add(part) {
@@ -15,62 +15,66 @@ export async function aggregateStream(body, kernel) {
     sum += BigInt(part.sum);
   }
 
-  function append(chunk) {
-    let offset = 0;
-    while (offset < chunk.length) {
-      if (!used && chunk.length - offset >= size) {
-        const part = kernel.prefix(chunk.subarray(offset, offset + size));
-        if (!part.consumed) return false;
-        add(part);
-        offset += part.consumed;
-        continue;
-      }
-      carry ??= new Uint8Array(size);
-      const count = Math.min(size - used, chunk.length - offset);
-      carry.set(chunk.subarray(offset, offset + count), used);
-      offset += count;
-      used += count;
-      if (used === size) {
-        const part = kernel.prefix(carry);
-        if (!part.consumed) return false;
-        add(part);
-        carry.copyWithin(0, part.consumed);
-        used -= part.consumed;
-      }
-    }
+  function consume() {
+    const part = kernel.prefix(block);
+    if (!part.consumed) return false;
+    add(part);
+    block.copyWithin(0, part.consumed);
+    used -= part.consumed;
     return true;
   }
 
   if (body) {
+    block = new Uint8Array(size);
     let reader;
-    let buffer;
+    let byob = true;
     try {
       reader = body.getReader({ mode: "byob" });
-      buffer = new Uint8Array(size);
     } catch {
       // Application-created streams can be non-byte streams.
       reader = body.getReader();
+      byob = false;
     }
     try {
-      for (;;) {
-        // Workers can coalesce tiny network fragments into a single read.
-        const { value, done } = buffer && reader.readAtLeast
-          ? await reader.readAtLeast(size - used, buffer)
-          : await reader.read(buffer);
-        if (done) break;
-        if (!append(value)) {
-          await reader.cancel();
-          return new Response(null, { status: 413 });
+      if (byob) {
+        for (;;) {
+          // Fill only the space after the unfinished line. BYOB transfers
+          // the entire buffer, including that line, to the returned view.
+          const target = block.subarray(used);
+          const { value, done } = reader.readAtLeast
+            ? await reader.readAtLeast(target.length, target)
+            : await reader.read(target);
+          block = new Uint8Array(value.buffer);
+          used += value.length;
+          // A short readAtLeast means EOF, even when done is still false.
+          if (done || (reader.readAtLeast && used < size)) break;
+          if (used === size && !consume()) {
+            await reader.cancel();
+            return new Response(null, { status: 413 });
+          }
         }
-        // BYOB transfers the original buffer to the returned view.
-        if (buffer) buffer = new Uint8Array(value.buffer);
+      } else {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          for (let offset = 0; offset < value.length;) {
+            const count = Math.min(size - used, value.length - offset);
+            block.set(value.subarray(offset, offset + count), used);
+            offset += count;
+            used += count;
+            if (used === size && !consume()) {
+              await reader.cancel();
+              return new Response(null, { status: 413 });
+            }
+          }
+        }
       }
     } finally {
       reader.releaseLock();
     }
   }
 
-  if (used) add(kernel.aggregate(carry.subarray(0, used)));
+  if (used) add(kernel.aggregate(block.subarray(0, used)));
   // Preserve the exact decimal JSON number even beyond Number.MAX_SAFE_INTEGER.
   return new Response(`{"records":${records},"matched":${matched},"sum":${sum}}`, {
     headers: { "Content-Type": "application/json" },
