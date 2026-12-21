@@ -1,5 +1,7 @@
 #![dialect(Rattle)]
 
+use std::simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x16, u8x64};
+
 // Match the six ASCII whitespace bytes. UTF-8 multibyte sequences stay intact.
 fn space(byte: u8) -> bool {
     byte == 32 || (byte >= 9 && byte <= 13)
@@ -9,8 +11,30 @@ fn space(byte: u8) -> bool {
 pub fn count(input: &[u8]) -> (usize, usize, usize) {
     let mut lines = 0;
     let mut words = 0;
-    let mut inside = false;
-    for &byte in input {
+    // Treat the start of the input as a separator. The final lane of
+    // each block supplies the preceding byte for the next block.
+    let mut previous = 1u64;
+    let mut offset = 0;
+    macro_rules! scan {
+        ($vector:ident, $width:literal, $mask:literal) => {
+            while input.len() - offset >= $width {
+                let block = $vector::from_slice(&input[offset..]);
+                // XOR the two threshold masks to isolate bytes 9 through 13.
+                let controls = block.simd_ge($vector::splat(9)).to_bitmask()
+                    ^ block.simd_ge($vector::splat(14)).to_bitmask();
+                let white = controls | block.simd_eq($vector::splat(32)).to_bitmask();
+                let starts = ((white << 1) | previous) & (white ^ $mask);
+                words += starts.count_ones() as usize;
+                lines += block.simd_eq($vector::splat(10)).to_bitmask().count_ones() as usize;
+                previous = white >> ($width - 1u64);
+                offset += $width;
+            }
+        };
+    }
+    scan!(u8x64, 64, 0xffffffffffffffff);
+    scan!(u8x16, 16, 0xffff);
+    let mut inside = previous == 0;
+    for &byte in &input[offset..] {
         if byte == 10 { lines += 1; }
         let next = !space(byte);
         if next && !inside { words += 1; }

@@ -49,3 +49,33 @@ test("byte kernels reuse equal-length views without carrying over input or lengt
     assert.equal(result.getBigUint64(16, true), BigInt(size));
   }
 });
+
+test("word starts and LF counts agree with scalar bytes at SIMD and tail boundaries", () => {
+  const words = kernel("build/words.wasm", "words::count");
+  function check(input) {
+    let lines = 0;
+    let count = 0;
+    let inside = false;
+    for (const b of input) {
+      if (b === 10) lines++;
+      const next = b !== 32 && (b < 9 || b > 13);
+      if (next && !inside) count++;
+      inside = next;
+    }
+    const { result } = words.run(input);
+    assert.deepEqual([0, 8, 16].map(i => Number(result.getBigUint64(i, true))),
+      [lines, count, input.length]);
+  }
+  for (const fill of [10, 65]) {
+    for (let i = 0; i < 144; i++) {
+      const input = new Uint8Array(145).fill(fill);
+      for (const b of [0, 8, 9, 10, 11, 12, 13, 14, 31, 32, 33, 128, 255]) {
+        input[i] = b;
+        check(input);
+      }
+    }
+  }
+  for (let size = 0; size < 320; size++) {
+    check(Uint8Array.from({ length: size }, (_, i) => (i * 113 + size) & 255));
+  }
+});

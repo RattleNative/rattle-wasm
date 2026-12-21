@@ -12,7 +12,7 @@ if (( $# == 0 )); then set -- pagination words grayscale; fi
 for example in "$@"; do
     case "$example" in
         pagination) flags=(); items=(pages offset count) ;;
-        words) flags=(--compact); items=(count) ;;
+        words) flags=(--optimize --compact); items=(count) ;;
         grayscale) flags=(--memory); items=(convert) ;;
         *) echo "Unknown example $example" >&2; exit 2 ;;
     esac
