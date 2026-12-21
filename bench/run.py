@@ -14,6 +14,7 @@ from tools.build import OUT, build_app
 BIN = ROOT / "node_modules/.bin"
 SUITES = {
     "app": ["hono", "rust", "mixed", "linked"],
+    "json": ["hono", "plain", "wasm"],
     "router": ["regexp", "direct"],
     "large": ["regexp256", "trie256", "indexed"],
     "captures": ["regexp", "direct", "response"],
@@ -44,7 +45,9 @@ def config(name):
     variant = name
     if name == "baseline":
         name = "direct" if SUITE == "router" else "indexed"
-    if SUITE == "large":
+    if SUITE == "json":
+        entry = ROOT / ("examples/json/worker.js" if name == "wasm" else f"bench/json/{name}.js")
+    elif SUITE == "large":
         entry = ROOT / f"bench/lookup/{name}.js"
     elif name == "response":
         entry = ROOT / "examples/response/worker.js"
@@ -73,6 +76,11 @@ def config(name):
         "rust": ["rust"], "linked": ["linked"],
     }.get(name, [])
     main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
+    if SUITE == "json":
+        main = "examples/json/worker.js"
+        if name == "wasm":
+            wasm = ["json"]
+
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     folder = "baseline/" if variant == "baseline" else ""
     modules += [f'(name = "build/{mod}.wasm", wasm = embed "{folder}{mod}.wasm")' for mod in wasm]
@@ -102,8 +110,10 @@ def measure(path):
     try:
         port = json.loads(proc.stdout.readline())["port"]
         start = memory(proc.pid)
-        raw = sp.check_output([OUT / "load", f"http://127.0.0.1:{port}", str(proc.pid),
-                               str(CLIENTS), str(COUNT), SUITE], timeout=120)
+        args = [OUT / "load", f"http://127.0.0.1:{port}", str(proc.pid), str(CLIENTS), str(COUNT), SUITE]
+        if SUITE == "json":
+            args.append(OUT / "json-cases.json")
+        raw = sp.check_output(args, timeout=120)
         smaps = Path(f"/proc/{proc.pid}/smaps_rollup").read_text().splitlines()
         private = sum(int(line.split()[1]) for line in smaps
                       if line.startswith(("Private_Dirty:", "Private_Clean:")))
@@ -120,6 +130,10 @@ def main():
         raise ValueError("ROUNDS, COUNT and CLIENTS must be positive")
     if SUITE == "app":
         build_app("rust", use_mir=False)
+    if SUITE == "json":
+        source = "import { cases } from './bench/json/cases.js'; console.log(JSON.stringify(cases))"
+        data = sp.check_output(["node", "--input-type=module", "-e", source], cwd=ROOT)
+        (OUT / "json-cases.json").write_bytes(data)
     mise_go = Path.home() / ".local/share/mise/installs/go/latest/bin/go"
     go = os.getenv("GO", str(mise_go) if mise_go.exists() else "go")
     sp.run([go, "build", "-o", OUT / "load", ROOT / "bench/load.go"], check=True)

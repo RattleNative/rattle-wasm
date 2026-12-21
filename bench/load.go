@@ -76,9 +76,38 @@ func main() {
 			})
 		}
 	}
-	for _, scenario := range cases {
+	var fixtures []struct {
+		Path, Body, Expected, Label string
+		Status                      int
+	}
+	if len(os.Args) > 5 && os.Args[5] == "json" {
+		if len(os.Args) != 7 {
+			panic("json requires a fixture file")
+		}
+		data, err := os.ReadFile(os.Args[6])
+		if err != nil {
+			panic(err)
+		}
+		if err := json.Unmarshal(data, &fixtures); err != nil {
+			panic(err)
+		}
+		if len(fixtures) == 0 {
+			panic("expected at least one JSON fixture")
+		}
+		cases = nil
+		for _, f := range fixtures {
+			cases = append(cases, requestCase{f.Path, f.Body, f.Expected})
+		}
+	}
+	for index, scenario := range cases {
+		status := 200
+		label := scenario.path
+		if len(fixtures) > 0 {
+			status = fixtures[index].Status
+			label = fixtures[index].Label
+		}
 		method := "GET"
-		if scenario.body != "" {
+		if scenario.body != "" || len(fixtures) > 0 {
 			method = "POST"
 		}
 		run := func(count int) []int64 {
@@ -97,7 +126,9 @@ func main() {
 						if err != nil {
 							panic(err)
 						}
-						if method == "POST" {
+						if c.path == "/batch" {
+							req.Header.Set("Content-Type", "application/x-ndjson")
+						} else if method == "POST" {
 							req.Header.Set("Content-Type", "application/json")
 						}
 						start := time.Now()
@@ -108,7 +139,7 @@ func main() {
 						data, err := io.ReadAll(r.Body)
 						r.Body.Close()
 						latency[i] = time.Since(start).Nanoseconds()
-						if err != nil || r.StatusCode != 200 || !bytes.Equal(data, []byte(c.expected)) {
+						if err != nil || r.StatusCode != status || !bytes.Equal(data, []byte(c.expected)) {
 							panic(fmt.Sprintf("%s returned %d %q %v", c.path, r.StatusCode, data, err))
 						}
 					}
@@ -124,7 +155,6 @@ func main() {
 		duration := time.Since(start)
 		used := cpu() - before
 		sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
-		label := scenario.path
 		if captures {
 			label = fmt.Sprintf("/assets/ (%d-byte capture)", len(label)-len("/assets/"))
 		}

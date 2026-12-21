@@ -2,10 +2,37 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { cases } from "../bench/json/cases.js";
+import { js } from "../bench/json/validate.js";
 import { bindJson } from "../examples/json/binding.js";
 
 const module = new WebAssembly.Module(readFileSync("build/json.wasm"));
 const json = bindJson(module);
+
+test("benchmark controls agree on every fixture and document their policy differences", () => {
+  assert.equal(js.capacity, json.capacity);
+  for (const { label, path, body, expected, status } of cases) {
+    const bytes = Buffer.from(body);
+    for (const kernel of [js, json]) {
+      if (path === "/batch") {
+        assert.deepEqual(kernel.summarize(bytes), JSON.parse(expected), label);
+        assert.equal(status, 200);
+      } else {
+        assert.equal(kernel.valid(bytes), expected === "valid", label);
+        assert.equal(status, expected === "valid" ? 200 : 400);
+      }
+    }
+  }
+  for (const kernel of [js, json]) {
+    const badUtf8 = Buffer.from([48, 10, 34, 255, 34, 10, 49]);
+    assert.deepEqual(kernel.summarize(badUtf8), { records: 3, valid: 2, firstInvalid: 2 });
+    assert.equal(kernel.valid(Buffer.from("\uFEFF{}")), false);
+  }
+  for (const value of ['"\\uD800"', "[".repeat(65) + "]".repeat(65)]) {
+    assert.equal(js.valid(Buffer.from(value)), true);
+    assert.equal(json.valid(Buffer.from(value)), false);
+  }
+});
 
 test("both JSON entry points share a single page and require no host calls", () => {
   assert.deepEqual(WebAssembly.Module.imports(module), []);
