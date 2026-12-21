@@ -12,19 +12,43 @@ export function createRouter(module, entries, options) {
 }
 
 // The caller owns the instance and must dedicate it to one route table.
-export function bindRouter(api, entries, { indexed = false } = {}) {
+export function bindRouter(api, entries, options) {
+  const { result, routes, path, cursor, prepare } = bindTable(api, entries, options);
+  const lookup = api["akashi::router::lookup"];
+  const buffer = api.memory.buffer;
+  const view = new DataView(buffer);
+  // Avoid transient BigInts. IDs are safe integers, and captures must fit in memory.
+  const read = at => view.getUint32(at, true) + 0x100000000 * view.getUint32(at + 4, true);
+  return function match(text) {
+    const size = prepare(text);
+    if (size < 0) return null;
+    lookup(result, routes, path);
+    // The null pointer niche encodes None. Other fields are undefined on a miss.
+    const ptr = read(result + 8);
+    if (ptr === 0) return null;
+    const length = read(result + 16);
+    if (ptr < cursor || ptr + length > cursor + size) throw new Error("Capture outside request");
+    // UTF-8 byte offsets equal JS string offsets for ASCII paths.
+    const offset = ptr - cursor;
+    const capture = size === text.length
+      ? text.slice(offset, offset + length)
+      : decoder.decode(new Uint8Array(buffer, ptr, length));
+    return { id: read(result), capture };
+  };
+}
+
+// Reserve a disjoint tail for handlers that also write a response body.
+export function bindTable(api, entries, { indexed = false } = {}, reserved = 0) {
   const result = api.__input_base?.value ?? 65536;
   const routes = result + 24;
   const path = routes + 16;
   const table = path + 16;
-  const lookup = api["akashi::router::lookup"];
   const buffer = api.memory.buffer;
   const view = new DataView(buffer);
   const write = (at, n) => view.setBigUint64(at, BigInt(n), true);
-  // Avoid transient BigInts. IDs are safe integers, and captures must fit in memory.
-  const read = at => view.getUint32(at, true) + 0x100000000 * view.getUint32(at + 4, true);
+  const limit = buffer.byteLength - reserved;
   let cursor = table + stride * entries.length;
-  if (cursor > buffer.byteLength) throw new RangeError("Route table exceeds the input page");
+  if (cursor > limit) throw new RangeError("Route table exceeds the input page");
 
   // A match must consume the entire first segment of an absolute prefix.
   // Keep overlapping prefixes in registration order. An empty prefix could
@@ -51,7 +75,7 @@ export function bindRouter(api, entries, { indexed = false } = {}) {
 
   function putSlice(at, text) {
     if (typeof text !== "string") throw new TypeError("Expected a string");
-    const dest = new Uint8Array(buffer, cursor);
+    const dest = new Uint8Array(buffer, cursor, limit - cursor);
     const { read, written } = encoder.encodeInto(text, dest);
     if (read !== text.length) throw new RangeError("Input exceeds the input page");
     write(at, cursor);
@@ -71,33 +95,23 @@ export function bindRouter(api, entries, { indexed = false } = {}) {
     write(at + 40, id);
   }
 
-  const input = new Uint8Array(buffer, cursor);
+  const input = new Uint8Array(buffer, cursor, limit - cursor);
   write(path, cursor);
   write(path + 8, 0);
-  return function match(text) {
+  function prepare(text) {
     if (typeof text !== "string") throw new TypeError("Expected a string");
     if (text.length > input.length) throw new RangeError("Input exceeds the input page");
     const size = encodePath(text, input);
     view.setUint32(path + 8, size, true);
     if (ranges) {
       const range = ranges.get(firstSegment(text));
-      if (!range) return null;
+      if (!range) return -1;
       view.setUint32(routes, table + (range >>> countBits) * stride, true);
       view.setUint32(routes + 8, range & (groupLimit - 1), true);
     }
-    lookup(result, routes, path);
-    // The null pointer niche encodes None. Other fields are undefined on a miss.
-    const ptr = read(result + 8);
-    if (ptr === 0) return null;
-    const length = read(result + 16);
-    if (ptr < cursor || ptr + length > cursor + size) throw new Error("Capture outside request");
-    // UTF-8 byte offsets equal JS string offsets for ASCII paths.
-    const offset = ptr - cursor;
-    const capture = size === text.length
-      ? text.slice(offset, offset + length)
-      : decoder.decode(new Uint8Array(buffer, ptr, length));
-    return { id: read(result), capture };
-  };
+    return size;
+  }
+  return { result, routes, path, cursor, prepare };
 }
 
 function firstSegment(text) {
