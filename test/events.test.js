@@ -132,6 +132,7 @@ test("event Fetch policy enforces method, path, body, and key limits", async () 
   assert.equal((await post("/field?key=x", '{"x":1}junk')).status, 400);
   assert.equal((await post("/field?key=" + "a".repeat(keyLimit + 1), "{}")).status, 400);
   assert.equal((await post("/events", " ".repeat(bodyLimit + 1))).status, 413);
+  assert.equal((await post("/field?key=x", " ".repeat(bodyLimit + 1))).status, 413);
   const selected = await post("/field?key=", '{"": null}');
   assert.equal(selected.headers.get("Content-Type"), "application/json");
   assert.equal(await selected.text(), "null");
