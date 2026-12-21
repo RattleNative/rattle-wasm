@@ -186,6 +186,9 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:staging` | Build two [gated staging Workers](bench/staging/README.md) and perform dry runs. Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:reports` | Build the seven-rule [reports Worker](examples/reports/README.md) and run a Wrangler dry run. Requires Akashi. |
 | `npm run bundle:stats` | Build and dry-run both [staging Workers for one-pass statistics](bench/events/stats.md). Requires the Cloudflare CLI and Akashi. |
+| `npm run bench:boundary` | [Measure input copies, Wasm calls, and resident parsing](bench/events/boundary.md) in Node.js. Requires Akashi. |
+| `npm run bench:transport` | [Compare stream framing, fixed windows, and adaptive windows](bench/events/boundary.md#local-workerd). Requires Akashi, the baseline Git commit, Python 3, and Linux procfs. |
+| `npm run bundle:buffers` | Build and dry-run [two Wasm Workers with different readers](bench/events/boundary.md#cloudflare-workers). Requires Akashi, the baseline Git commit, and the Cloudflare CLI. |
 | `npm run bench:nested` | [Compare nested reports with the previous matcher, general scanner, and JavaScript](bench/events/nested.md). Requires Akashi and the baseline Git commit. |
 | `npm run bench:stats` | [Compare one scan, three scans, four scans, and JavaScript](bench/events/stats.md). Requires Akashi. |
 | `npm run bench:reports` | [Compare specialized and generic Wasm, JavaScript, and the original matcher](bench/events/reductions.md). Requires Akashi and the baseline Git commit. |
