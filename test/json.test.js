@@ -9,7 +9,8 @@ import { js } from "../bench/json/validate.js";
 import { bindBytes } from "../examples/bytes.js";
 import { bindJson } from "../examples/json/binding.js";
 
-const module = new WebAssembly.Module(readFileSync("build/json.wasm"));
+const code = readFileSync("build/json.wasm");
+const module = new WebAssembly.Module(code);
 const json = bindJson(module);
 
 test("benchmark controls agree on every fixture and document their policy differences", () => {
@@ -38,6 +39,8 @@ test("benchmark controls agree on every fixture and document their policy differ
 });
 
 test("both JSON entry points share a single page and require no host calls", () => {
+  assert.equal(code.includes(Buffer.from(process.cwd())), false);
+  assert.equal(code.includes(Buffer.from("build/json.")), false);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   assert.deepEqual(WebAssembly.Module.exports(module).map(e => e.name), [
     "memory", "__input_base", "akashi::body::valid_json", "akashi::batch::summarize",

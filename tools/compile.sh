@@ -25,10 +25,14 @@ prefix=${output%.wasm}
 mkdir -p "$(dirname "$output")"
 tmp=$(mktemp -d "$(dirname "$output")/.rattle-wasm.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-"$sdk/rattle" mir --library-crates core,os,access,heap,global,alloc,std \
-    --crate-name "$crate" --output "$tmp/mod.mir" \
-    --interface "$sdk/core.interface" --codegen-interface "$sdk/core.codegen-interface" \
-    --interface "$sdk/std.interface" --codegen-interface "$sdk/std.codegen-interface" "$src"
+# Keep absolute checkout paths and temporary staging names out of source locations.
+(
+    cd "$(dirname "$src")"
+    "$sdk/rattle" mir --library-crates core,os,access,heap,global,alloc,std \
+        --crate-name "$crate" --output "$tmp/mod.mir" \
+        --interface "$sdk/core.interface" --codegen-interface "$sdk/core.codegen-interface" \
+        --interface "$sdk/std.interface" --codegen-interface "$sdk/std.codegen-interface" "./${src##*/}"
+)
 "$sdk/mir2wat" "${mode[@]}" "$tmp/mod.mir" "${@/#/$crate::}" > "$tmp/mod.wat"
 node "$sdk/wat2wasm.cjs" "$tmp/mod.wat" -o "$tmp/mod.wasm"
 if [[ $optimize == true ]]; then
