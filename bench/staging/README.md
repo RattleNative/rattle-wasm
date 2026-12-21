@@ -1,0 +1,76 @@
+# Cloudflare staging measurements
+
+On December 20, 2026 (US Central time), two temporary Workers served **984 verified requests** through DFW. Both used the [same streaming reader](../../examples/events/stream.js). For 1 MiB JSON Lines uploads, the mean CPU time reported by Workers Logs was 14.7% lower in Wasm at four concurrent requests and 19.5% lower at eight. The smaller workloads often took less than the reporting resolution. Memory usage varied with the percentile.
+
+## 1 MiB uploads
+
+Times are in milliseconds. Paired values are p50 / p95. Each request carried 16,384 records, half matching. Each implementation received 32 timed requests at concurrency four and 64 at concurrency eight.
+
+| Concurrency | Worker | Client latency | Worker wall time | Worker CPU | Mean CPU |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 4 | Hono | 586.7 / 944.7 | 16 / 24 | 7 / 14 | 7.84 |
+| 4 | Wasm | 294.4 / 816.6 | 13 / 24 | 6 / 11 | 6.69 |
+| 8 | Hono | 725.1 / 1138.1 | 15 / 27 | 7 / 13 | 8.27 |
+| 8 | Wasm | 695.3 / 1127.6 | 13 / 23 | 6 / 11 | 6.66 |
+
+At four concurrent requests the large client latency difference far exceeded the difference in Worker wall time. At eight the client p95 values were close. Network and client timing limit what we can infer about runtime performance. Both implementations had CPU p95 above 10 ms. Check the [Workers CPU limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) before choosing a request size for a Free account.
+
+## Smaller requests
+
+Client p50 / p95 in milliseconds. Both implementations recorded a CPU p50 of zero on every input below. [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) round durations down to whole milliseconds. The means above use those integer observations and exclude startup. They cannot establish exact billed CPU costs.
+
+| Input | Hono, 4 | Wasm, 4 | Hono, 8 | Wasm, 8 |
+| --- | ---: | ---: | ---: | ---: |
+| Invalid document suffix | 43.1 / 113.0 | 37.9 / 114.5 | 54.6 / 138.0 | 54.3 / 401.1 |
+| Return an array | 38.1 / 71.1 | 36.6 / 364.1 | 51.9 / 130.3 | 44.7 / 173.6 |
+| Malformed rows | 38.5 / 290.4 | 33.5 / 113.5 | 60.1 / 340.4 | 70.7 / 208.7 |
+| 16 KiB JSON Lines | 38.6 / 269.4 | 36.3 / 264.4 | 64.4 / 220.6 | 86.1 / 190.9 |
+
+The array response had worse p95 in Wasm at both concurrency levels. Small samples and a single location make these observations sensitive to outliers. A longer multi-location trial would help distinguish transport effects from a repeatable regression.
+
+## Isolate memory and startup
+
+[Workers Analytics](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) provided [548 adaptive samples](../results/staging-metrics.json) across all cases, including initial and warm-up calls. We computed nearest-rank memory percentiles with [sampleInterval weights](https://developers.cloudflare.com/analytics/sql-api/sql-reference/functions/). Startup figures use observed nonzero `startupCpuTimeUs` samples. Each measures CPU spent starting a new isolate. These few observations provide limited evidence about cold starts.
+
+| Worker | Samples | Isolate memory p50 / p95 | Linear memory | Observed starts | Startup CPU p50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hono | 298 | 2.686 / 4.186 MiB | 0 | 9 | 7.099 ms |
+| Wasm | 250 | 2.518 / 4.389 MiB | 64 KiB | 8 | 6.334 ms |
+
+Isolate memory is shared across concurrent work and measured at invocation end. Peak memory within a request remains unknown. Wasm had a lower median and a higher p95. Neither the fixed linear memory size nor the [local workerd RSS measurements](../events/stream.md) establish a consistent isolate memory advantage.
+
+## Method
+
+The [client](client.js) ran on one macOS machine with Node.js 24.18.0. Each variant received one initial request and one warm-up per input before eight rounds of concurrent bursts for each input. The order of the two variants reversed each round. The two runs used the same deployed versions. The [gate](gate.js) rejected unrelated traffic, limited declared upload sizes to 1 MiB, and marked the first authorized request seen by each module instance. The marker can differ from the first invocation to finish. Timed requests include any new instances that appeared after warm-up.
+
+The client checked HTTP status and exact response bodies, including expected 400 responses. It measured latency through reading the last response byte. The [collector](collect.js) joined every request with an invocation log by Worker and Ray ID. All outcomes were successful. The sanitized [four-client](../results/staging-four.json) and [eight-client](../results/staging-eight.json) files contain 960 timed and 24 initial or warm-up calls. To reproduce the nearest-rank tables locally, run the following from the repository root.
+
+```sh
+node bench/staging/report.js bench/results/staging-{four,eight,metrics}.json
+```
+
+## Run another comparison
+
+1. Follow the [event Worker setup](../../examples/events/README.md). Install the [Cloudflare CLI](https://developers.cloudflare.com/cf/projects/) and use a dedicated testing account or profile. Run `npm run bundle:staging` with cf 1.2.0. This builds both variants and performs two dry runs. It prints a directory under `build/staging/` with random Worker names. The recorded gzip sizes were 13.44 KiB for Hono and 9.02 KiB for Wasm.
+2. In a private temporary directory on the machine with Cloudflare access, place only `run.mjs`, `collect.mjs`, `metrics.mjs`, and the two `{hono,wasm}/.cloudflare/output` directories with their relative paths intact. Set `CLOUDFLARE_ACCOUNT_ID` and `PROFILE` to the intended account and named profile. Check `cf auth whoami --profile "$PROFILE"` and `cf workers list --profile "$PROFILE"` before deploying. The commands below create publicly reachable, key-protected Workers and generate real traffic and logs. Normal platform charges may apply.
+3. Generate a fresh private key and deploy each build. Keep the two exact Worker names for cleanup. Record the resulting HTTPS origins in a private `endpoints.json` object with keys `hono` and `wasm`. The client only accepts the staging name pattern on workers.dev.
+
+```sh
+umask 077
+node -e 'require("node:fs").writeFileSync("stage.json", JSON.stringify({STAGE_KEY: crypto.randomUUID()}), {flag:"wx"})'
+for variant in hono wasm; do
+  (cd "$variant" && cf deploy --profile "$PROFILE" --prebuilt --secrets-file ../stage.json)
+done
+```
+
+4. Run each client count separately. Wait for ingestion and retry the collector if it reports missing logs. Save each result before starting the next run. Analytics can lag behind Workers Logs. The [metrics script](metrics.js) selects the exact deployed versions using the log records, so it can still distinguish deleted Workers whose names are unavailable in Analytics.
+
+```sh
+node run.mjs 4
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+5. Even if the experiment fails, delete only the two newly created Workers with `cf workers delete "$NAME" --profile "$PROFILE"` and verify the account list. Keep only sanitized results. Remove the temporary directory including `stage.json`, `samples.json`, and `endpoints.json`. The recorded run used a beta deployment CLI with a v0 manifest adapted from the v1 build. The current procedure uses cf 1.2.0 and v1 throughout. Both recorded deployments were removed.

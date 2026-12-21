@@ -22,6 +22,8 @@ The [event stream reader](examples/events/stream.js) uses [BYOB reads](https://d
 
 ## Deployment and measurement
 
+The [Cloudflare staging comparison](bench/staging/README.md) covers 984 requests and 548 adaptive memory samples. On 1 MiB uploads, Wasm reduced mean reported CPU time at both tested concurrency levels. Its isolate memory median was lower and p95 was higher. Keep those measurements separate from local process RSS.
+
 The [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) checked on December 20, 2026 specify a 10 ms HTTP CPU budget on Free and a 30-second default on Paid, configurable up to 5 minutes. Network waits do not consume CPU time. The Worker bundle limit is 64 MiB uncompressed and global startup must finish within one second. Recheck the limits for the target account before a rollout.
 
 - Run `npm run test:events` and `npm run bundle:events`. The latter performs a dry run. Inspect the total upload size, including JS and Wasm. Keep the [compatibility date](https://developers.cloudflare.com/workers/configuration/compatibility-dates/) aligned with the local benchmark and rerun tests when changing it.
