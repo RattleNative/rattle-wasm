@@ -39,6 +39,7 @@ test("custom short keys and colliding eight-byte prefixes preserve first-field s
   const module = compile("",
     declare("tiny", 'b"y" == true, sum b"x"'),
     declare("shared", 'b"request_id" in 0..=4294967295, sum b"request_ms"'),
+    declare("negative", 'b"hit" == false, sum b"size"'),
     declare("seven", 'b"enabled" == false, sum b"b"'));
   const api = bindEvents(module);
   assert.equal(api.capacity, bodyLimit);
@@ -52,6 +53,9 @@ test("custom short keys and colliding eight-byte prefixes preserve first-field s
     ["shared", '{"request_id":-0,"request_id":2,"request_ms":7}', null],
     ["shared", '{"request_id":9,"request_ms":12,"request_ms":23}', 12],
     ["shared", '{"request_id":1,"nested":[],"request_ms":7}', 7],
+    ["negative", '{"hit":true,"hit":false,"size":42}', null],
+    ["negative", '{"hit":false,"hit":true,"size":42}', 42],
+    ["negative", '{"hit":false,"size":7}', 7],
     ["seven", '{"enabled":false,"b":2}', 2],
     ["seven", '{"enabled":true,"b":9}', null],
   ]) {

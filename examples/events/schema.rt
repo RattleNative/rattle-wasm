@@ -37,6 +37,7 @@ macro_rules! event_schema {
         const MIN: usize = crate::schema::minimum(FILTER, AMOUNT, $boolean, $expected, $lo, $hi);
         const FILTER_WORD: u64 = crate::schema::tag(FILTER);
         const AMOUNT_WORD: u64 = crate::schema::tag(AMOUNT);
+        const REJECT: u64 = crate::schema::opposite(FILTER, $expected);
         const FILTER_MASK: u64 = crate::schema::mask(FILTER);
         const AMOUNT_MASK: u64 = crate::schema::mask(AMOUNT);
 
@@ -68,6 +69,10 @@ macro_rules! event_schema {
 
         impl crate::schema::Rule for Row {
             fn minimum() -> usize { MIN }
+
+            fn rejects(word: u64) -> bool {
+                $boolean && FILTER.len() < 5 && word == REJECT
+            }
 
             fn filter(bytes: &[u8], pos: usize, word: u64) -> bool {
                 word & FILTER_MASK == FILTER_WORD && (FILTER.len() <= 5
@@ -110,6 +115,7 @@ macro_rules! event_schema {
 
 pub(crate) trait Rule {
     fn minimum() -> usize;
+    fn rejects(word: u64) -> bool;
     fn filter(bytes: &[u8], pos: usize, word: u64) -> bool;
     fn amount(bytes: &[u8], pos: usize, word: u64) -> bool;
     fn accept(bytes: &[u8], pos: usize) -> usize;
@@ -141,6 +147,15 @@ pub(crate) const fn tag(key: &[u8]) -> u64 {
     if i < 7 { word |= 34u64 << (8 * (i + 1)); }
     if i < 6 { word |= 58u64 << (8 * (i + 2)); }
     word
+}
+
+// When the first load also contains the start of the opposite Boolean,
+// reject in one comparison. A malformed suffix cannot change this outcome.
+pub(crate) const fn opposite(key: &[u8], expected: bool) -> u64 {
+    if key.len() >= 5 { return 0; }
+    let token = if expected { u64::from_le_bytes(*b"false\0\0\0") }
+        else { u64::from_le_bytes(*b"true\0\0\0\0") };
+    tag(key) | (token << (8 * (key.len() + 3)))
 }
 
 pub(crate) const fn mask(key: &[u8]) -> u64 {
@@ -196,6 +211,7 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
         // A short final member may still be a one-byte sum key.
         let Some((chunk, _)) = bytes[pos..].split_first_chunk::<8>() else { return R::generic(bytes); };
         let word = u64::from_le_bytes(*chunk);
+        if !ok && R::rejects(word) { return MISSING; }
         if !ok && R::filter(bytes, pos, word) {
             pos = R::accept(bytes, pos);
             if pos == 0 { return MISSING; }
