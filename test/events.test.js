@@ -103,3 +103,52 @@ test("event totals cross 32 bits and skip invalid rows without losing adjacent r
   const corrupt = Buffer.concat([Buffer.from(row + good.slice(0, -1) + ',"x":"'), Buffer.from([255]), Buffer.from('"}\n' + good)]);
   assert.deepEqual(events.aggregate(corrupt), { records: 3, matched: 2, sum: 8589934590 });
 });
+
+test("event Fetch policy enforces method, path, body, and key limits", async () => {
+  const { createWorker } = await import("../examples/events/fetch.js");
+  const worker = createWorker(events);
+  const post = (path, body) => worker.fetch(new Request("https://example.org" + path, { method: "POST", body }));
+  const denied = await worker.fetch(new Request("https://example.org/events"));
+  assert.equal(denied.status, 405);
+  assert.equal(denied.headers.get("Allow"), "POST");
+  assert.equal((await post("/unknown", "")).status, 404);
+  assert.equal((await post("/field", "{}")).status, 400);
+  assert.equal((await post("/field?key=x", "[]")).status, 404);
+  assert.equal((await post("/field?key=x", '{"x":1}junk')).status, 400);
+  assert.equal((await post("/field?key=" + "a".repeat(keyLimit + 1), "{}")).status, 400);
+  assert.equal((await post("/events", " ".repeat(bodyLimit + 1))).status, 413);
+  const selected = await post("/field?key=", '{"": null}');
+  assert.equal(selected.headers.get("Content-Type"), "application/json");
+  assert.equal(await selected.text(), "null");
+  const summary = await post("/events", '{"ok":true,"value":3}');
+  assert.deepEqual(await summary.json(), { records: 1, matched: 1, sum: 3 });
+});
+
+test("workerd isolates concurrent selections and sums fragmented event batches", async t => {
+  const { createTestHarness } = await import("wrangler");
+  const server = createTestHarness({ workers: [{ configPath: "./examples/events/wrangler.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  const post = (path, body) => fetch(new URL(path, url), { method: "POST", body, duplex: "half" });
+  const chunks = new ReadableStream({
+    start(controller) {
+      for (const b of Buffer.from('{"ok":true,"value":17,"tag":"雪"}\r\n{"ok":false,"value":7}\n{}')) {
+        controller.enqueue(Uint8Array.of(b));
+      }
+      controller.close();
+    },
+  });
+  assert.deepEqual(await (await post("/events", chunks)).json(), { records: 3, matched: 1, sum: 17 });
+  assert.equal((await post("/field?key=k", " ".repeat(bodyLimit + 1))).status, 413);
+  assert.equal((await post("/field?key=k", '{"k":1,"bad":}')).status, 400);
+  assert.equal((await post("/field?key=k", '{"nested":{"k":2}}')).status, 404);
+  const full = "x".repeat(bodyLimit - 8);
+  assert.equal(await (await post("/field?key=k", '{"k":"' + full + '"}')).text(), '"' + full + '"');
+  await Promise.all(Array.from({ length: 32 }, async (_, i) => {
+    const value = JSON.stringify({ id: i, label: "雪".repeat(i) });
+    const field = await post("/field?key=" + encodeURIComponent("雪" + i), '{"雪' + i + '":' + value + '}');
+    const batch = await post("/events", '{"ok":true,"value":' + i + '}\n');
+    assert.equal(await field.text(), value);
+    assert.deepEqual(await batch.json(), { records: 1, matched: 1, sum: i });
+  }));
+});
