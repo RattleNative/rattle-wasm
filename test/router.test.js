@@ -105,3 +105,26 @@ test("the Fetch adapter enforces the method and path limit before matching", asy
   assert.equal(worker.fetch(new Request("https://example.com/")).status, 404);
   assert.deepEqual(await worker.fetch(new Request(path + "?q=1")).json(), { id: 1, capture: "" });
 });
+
+test("an optional first-segment index preserves order and fallback semantics", () => {
+  const groups = [
+    ["/users", "param", 1],
+    ["/assets", "wildcard", 2],
+    ["/users/me", "exact", 3],
+    ["/org", "segments", 4, ":id/items/:item"],
+    ["/users", "wildcard", 5],
+    ["/", "wildcard", 6],
+    ["/assets/fixed", "exact", 7],
+  ];
+  const paths = ["", "/", "//a", "users", "/users", "/users/me", "/users/雪", "/users/a/b",
+    "/assets/fixed", "/assets", "/assets/", "/org/3/items/1", "/users2", "/unknown", "/雪"];
+  for (const entries of [
+    groups, [...groups].reverse(), [["", "wildcard", 8], ...groups],
+    [...groups, ["/雪", "exact", 9]], [groups[0]], [],
+  ]) {
+    const linear = createRouter(mod, entries);
+    const indexed = createRouter(mod, entries, { indexed: true });
+    for (const path of paths) assert.deepEqual(indexed(path), linear(path), path);
+    assert.throws(() => indexed("x".repeat(65536)), RangeError);
+  }
+});

@@ -9,12 +9,12 @@ const kinds = ["exact", "param", "wildcard", "segments"];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-export function createRouter(module, entries) {
-  return bindRouter(new WebAssembly.Instance(module).exports, entries);
+export function createRouter(module, entries, options) {
+  return bindRouter(new WebAssembly.Instance(module).exports, entries, options);
 }
 
 // The caller owns the instance and must dedicate it to one route table.
-export function bindRouter(api, entries) {
+export function bindRouter(api, entries, { indexed = false } = {}) {
   const lookup = api["akashi::router::lookup"];
   const buffer = api.memory.buffer;
   const view = new DataView(buffer);
@@ -22,6 +22,26 @@ export function bindRouter(api, entries) {
   const read = at => Number(view.getBigUint64(at, true));
   let cursor = table + stride * entries.length;
   if (cursor > buffer.byteLength) throw new RangeError("Route table exceeds the input page");
+
+  // A match must consume the entire first segment of an absolute prefix.
+  // Keep overlapping prefixes in registration order. An empty prefix could
+  // match every path, so fall back to one unfiltered table in that case.
+  const ranges = new Map();
+  if (indexed && entries.every(([prefix]) => typeof prefix === "string" && /^\/[\x00-\x7f]*$/.test(prefix))) {
+    const groups = new Map();
+    for (const entry of entries) {
+      const key = firstSegment(entry[0]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(entry);
+    }
+    if (groups.size > 1) {
+      entries = [];
+      for (const [key, group] of groups) {
+        ranges.set(key, { start: table + entries.length * stride, count: group.length });
+        entries.push(...group);
+      }
+    }
+  }
 
   function putSlice(at, text) {
     if (typeof text !== "string") throw new TypeError("Expected a string");
@@ -53,6 +73,12 @@ export function bindRouter(api, entries) {
     const { read: consumed, written: size } = encoder.encodeInto(text, input);
     if (consumed !== text.length) throw new RangeError("Input exceeds the input page");
     view.setUint32(path + 8, size, true);
+    if (ranges.size) {
+      const range = ranges.get(firstSegment(text));
+      if (!range) return null;
+      view.setUint32(routes, range.start, true);
+      view.setUint32(routes + 8, range.count, true);
+    }
     lookup(result, routes, path);
     // The null pointer niche encodes None. Other fields are undefined on a miss.
     const ptr = read(result + 8);
@@ -66,4 +92,9 @@ export function bindRouter(api, entries) {
       : decoder.decode(new Uint8Array(buffer, ptr, length));
     return { id: read(result), capture };
   };
+}
+
+function firstSegment(text) {
+  const end = text.indexOf("/", 1);
+  return end < 0 ? text : text.slice(0, end);
 }

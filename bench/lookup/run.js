@@ -40,6 +40,7 @@ function batch(fn, count) {
 function compare(entries, hono, cases) {
   const direct = new WebAssembly.Instance(mir).exports;
   const full = bindRouter(direct, entries);
+  const indexed = bindRouter(new WebAssembly.Instance(mir).exports, entries, { indexed: true });
   const control = new WebAssembly.Instance(rust).exports;
   const input = control.setup(entries.length);
   const result = 65536;
@@ -51,6 +52,7 @@ function compare(entries, hono, cases) {
     new Uint8Array(control.memory.buffer, input, bytes.length).set(bytes);
     assert.deepEqual(hono(path), expected);
     assert.deepEqual(full(path), expected);
+    assert.deepEqual(indexed(path), expected);
     const raw = () => {
       lookup(result, result + 24, result + 40);
       return result;
@@ -63,6 +65,7 @@ function compare(entries, hono, cases) {
     const tests = {
       hono: () => score(hono(path)),
       mirFull: () => score(full(path)),
+      mirIndexed: () => score(indexed(path)),
       mirRaw: raw,
       rustRaw: () => control.lookup(bytes.length, false),
       rustTree: () => control.lookup(bytes.length, true),
