@@ -1,6 +1,6 @@
 # Local Workers benchmarks
 
-The [JSON validation study](json/README.md) compares single documents and batches of 256 records across Hono, plain JavaScript, and direct Rattle Wasm. It measures how malformed records affect throughput, CPU time, and latency.
+The [JSON validation study](json/README.md) compares Hono, plain JavaScript, original Akashi, and a SIMD scanner on single documents and batches of 256 records. It separates the cost of validation from full HTTP requests and measures inputs that use the fallback parser.
 
 See the [direct JSON response comparison](response.md) for Rattle serialization and the [Fetch and linked Wasm study](fetch.md) for the current compatibility Worker, memory measurements, and stage timings. The [backend study](backend.md) compares generated code across Akashi and three standalone examples. The results below document earlier versions.
 

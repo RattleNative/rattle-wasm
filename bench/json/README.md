@@ -1,99 +1,124 @@
-# JSON validation and JSON Lines on Workers
+# SIMD JSON validation on Workers
 
-The [direct Rattle Worker](../../examples/json/README.md) served **17.6% more requests per second than Hono** on batches of 256 string IDs and **26.6% more** on batches with 32 malformed events. It won all six rounds against both Hono and plain JavaScript in these two cases. For fully valid sensor events, Hono served 11,192 requests per second and Wasm served 9,740. For a single numeric array, Wasm throughput fell 55.7% below Hono. None of the workloads showed a tenfold speedup.
+The strongest result on valid input was a batch of 256 reading arrays. The [Rattle scanner](../../examples/json/README.md) served **13,864 requests/s** in local workerd, up **34.5% over Hono** and **231.7% over the original Akashi validator** built with the same compiler. It beat both controls in all eight rounds. Relative to Hono, main-thread CPU time fell 27.1% and p95 latency fell from 2,131 to 1,828 µs.
 
-## Choosing a workload
+## Where the speedup applies
 
-Use the batch path when the application only needs validity and counts. A batch crosses the JS/Wasm boundary once. Event validation stayed close to 45 µs in Wasm as failures rose from zero to 32. JavaScript went from 40 to 109 µs. Its parser constructs values and throws on each malformed record. The test does not isolate the cost of exceptions. When the application needs parsed objects anyway, include that work in a new comparison.
+- **Dense numeric data.** On one 4,097-byte array, validation took 1.04 µs in Wasm, 6.35 µs in JS, and 62.52 µs in the Akashi control. The scanner improved validation time by 60.15× over Akashi. HTTP throughput rose 2.45× over Akashi and was within 1% of Hono. Signed readings and scientific notation showed HTTP gains of 11.9% and 9.3% over Hono.
+- **Invalid input.** The single array with a trailing comma was the only kernel over 10× faster than JS (11.02×). The HTTP gain over Hono was 29.5%. No HTTP case reached 10×. The JS parser throws on each malformed document.
+- **Fallback.** With spaces between readings or an extra array level, the scanner delegates to Akashi. Both cases lost about 38% of throughput relative to Hono. A late escape in a long string forced a second scan and lost 16.2% relative to Hono.
+- **Other batches.** Akashi beat the scanner on all six event workloads, including a 5.6% scanner regression on fully valid events. For the batch with 32 malformed events, the scanner beat Hono by 43.1%, but the Akashi control was faster still. The scanner cannot take credit for that win. Use the control for event-only validation when Akashi's rules are required.
 
-On this HTTP test, Wasm first beat both controls consistently at 16 malformed events out of 256 (6.25%). Throughput improved 7.0% over Hono there, but p95 latency rose 21.3%. At 32 failures (12.5%), Wasm reduced p95 by 15.9% and main-thread CPU time by 21.5% relative to Hono. The crossover depends on the input and runtime.
+Median peak workerd RSS was 144.60 MiB for the scanner and 228.74 MiB for Hono, a 36.8% difference across the entire suite. The Akashi control used 143.82 MiB. The scanner's specific benefit is faster validation on supported inputs. The two Wasm builds had similar memory usage.
 
-For single documents, keep the JS path when its validation rules fit. The numeric array took 63 µs in Wasm and 7.3 µs in JS even without HTTP. That gap makes token scanning and numeric validation better targets for investigation than routing. The small object also shows why kernel timings alone can mislead. Saving 0.058 µs per call did not improve HTTP throughput.
+## HTTP throughput
 
-## Local HTTP
+Medians in requests per second. The last three columns compare scanner throughput against Hono and the Akashi control. Wins count rounds in which the scanner beat Hono and rounds in which it beat Akashi, in that order.
 
-Each row gives median requests per second. Wins count rounds in which Wasm served more requests per second than the named control. Percentage changes compare medians.
+| Input | Hono | Plain JS | Akashi | Scanner | vs. Hono | vs. Akashi | Wins out of 8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| small object | 34,669 | 34,732 | 34,941 | 33,414 | -3.6% | -4.4% | 3 / 3 |
+| numeric array | 23,354 | 22,982 | 9,453 | 23,190 | -0.7% | +145.3% | 3 / 8 |
+| late syntax error | 20,234 | 20,102 | 9,857 | 26,203 | +29.5% | +165.8% | 8 / 8 |
+| long string | 17,636 | 18,016 | 14,168 | 19,393 | +10.0% | +36.9% | 8 / 8 |
+| signed readings | 23,553 | 23,102 | 14,345 | 26,353 | +11.9% | +83.7% | 7 / 8 |
+| scientific notation | 25,286 | 24,931 | 16,728 | 27,636 | +9.3% | +65.2% | 8 / 8 |
+| spaced readings | 22,454 | 22,252 | 13,833 | 13,716 | -38.9% | -0.8% | 0 / 2 |
+| nested readings | 23,225 | 22,783 | 14,342 | 14,319 | -38.3% | -0.2% | 0 / 4 |
+| late escape | 16,802 | 16,867 | 14,369 | 14,083 | -16.2% | -2.0% | 0 / 0 |
+| reading arrays | 10,306 | 10,522 | 4,179 | 13,864 | +34.5% | +231.7% | 8 / 8 |
+| string IDs | 20,348 | 21,238 | 25,287 | 24,598 | +20.9% | -2.7% | 8 / 2 |
+| events | 11,664 | 11,667 | 11,943 | 11,277 | -3.3% | -5.6% | 0 / 0 |
+| events, 1 invalid | 11,222 | 11,273 | 12,026 | 11,326 | +0.9% | -5.8% | 4 / 0 |
+| events, 4 invalid | 10,664 | 10,868 | 11,988 | 11,434 | +7.2% | -4.6% | 8 / 0 |
+| events, 8 invalid | 10,169 | 10,257 | 12,082 | 11,419 | +12.3% | -5.5% | 8 / 0 |
+| events, 16 invalid | 9,202 | 9,368 | 11,999 | 11,397 | +23.8% | -5.0% | 8 / 0 |
+| events, 32 invalid | 7,897 | 7,985 | 12,011 | 11,301 | +43.1% | -5.9% | 8 / 0 |
 
-| Input | Hono | Plain JS | Wasm | vs. Hono | vs. JS | Wins vs. Hono / JS |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| small object | 31,231 | 31,141 | 28,982 | -7.2% | -6.9% | 1 / 2 |
-| numeric array | 20,303 | 20,600 | 8,985 | -55.7% | -56.4% | 0 / 0 |
-| late syntax error | 18,872 | 19,070 | 8,929 | -52.7% | -53.2% | 0 / 0 |
-| long string | 16,579 | 16,698 | 11,958 | -27.9% | -28.4% | 0 / 0 |
-| string IDs | 18,197 | 18,718 | 21,394 | +17.6% | +14.3% | 6 / 6 |
-| events | 11,192 | 11,244 | 9,740 | -13.0% | -13.4% | 1 / 2 |
-| events, 1 invalid | 10,687 | 10,727 | 9,833 | -8.0% | -8.3% | 0 / 0 |
-| events, 4 invalid | 10,399 | 10,485 | 9,613 | -7.6% | -8.3% | 1 / 1 |
-| events, 8 invalid | 9,894 | 9,454 | 9,726 | -1.7% | +2.9% | 2 / 3 |
-| events, 16 invalid | 9,012 | 8,785 | 9,639 | +7.0% | +9.7% | 6 / 6 |
-| events, 32 invalid | 7,664 | 7,407 | 9,700 | +26.6% | +31.0% | 6 / 6 |
+### Latency and CPU
 
-Times are in microseconds per request. Each triplet lists Hono, plain JS, then Wasm. The p95 column gives the median of the six per-round p95 values. CPU time covers the workerd main thread only.
+Each pair lists Hono first and the scanner second. Latencies are medians of the per-round p95 values. CPU time covers the workerd main thread. See the [raw HTTP measurements](../results/scan-http.json) for all four variants.
 
-| Input | p95 latency | Main-thread CPU |
-| --- | ---: | ---: |
-| small object | 422 / 427 / 544 | 29.58 / 29.66 / 31.82 |
-| numeric array | 1,219 / 1,227 / 1,796 | 45.88 / 45.27 / 107.64 |
-| late syntax error | 658 / 647 / 1,777 | 49.87 / 49.05 / 108.03 |
-| long string | 834 / 732 / 1,569 | 57.13 / 56.69 / 80.30 |
-| string IDs | 711 / 662 / 626 | 52.40 / 50.85 / 44.15 |
-| events | 1,183 / 1,364 / 1,441 | 85.93 / 85.46 / 99.10 |
-| events, 1 invalid | 1,227 / 1,152 / 1,418 | 89.66 / 89.43 / 98.10 |
-| events, 4 invalid | 1,302 / 1,273 / 1,685 | 92.64 / 91.75 / 100.31 |
-| events, 8 invalid | 1,252 / 1,435 / 1,312 | 97.49 / 101.84 / 99.00 |
-| events, 16 invalid | 1,350 / 1,616 / 1,637 | 107.18 / 110.08 / 99.96 |
-| events, 32 invalid | 1,810 / 2,006 / 1,522 | 126.58 / 130.67 / 99.35 |
+| Input | p95 µs | CPU µs/request | CPU change |
+| --- | ---: | ---: | ---: |
+| small object | 438 / 464 | 26.04 / 26.59 | +2.1% |
+| numeric array | 1,073 / 522 | 39.61 / 39.93 | +0.8% |
+| late syntax error | 633 / 491 | 46.45 / 35.08 | -24.5% |
+| long string | 730 / 700 | 53.37 / 48.03 | -10.0% |
+| signed readings | 554 / 484 | 39.25 / 34.89 | -11.1% |
+| scientific notation | 482 / 429 | 36.61 / 33.15 | -9.4% |
+| spaced readings | 548 / 908 | 41.46 / 69.45 | +67.5% |
+| nested readings | 531 / 869 | 40.03 / 66.42 | +65.9% |
+| late escape | 762 / 979 | 56.21 / 67.17 | +19.5% |
+| reading arrays | 2,131 / 1,828 | 93.09 / 67.90 | -27.1% |
+| string IDs | 654 / 528 | 46.65 / 38.13 | -18.3% |
+| events | 1,079 / 1,162 | 82.15 / 84.81 | +3.2% |
+| events, 1 invalid | 1,113 / 1,154 | 85.06 / 84.45 | -0.7% |
+| events, 4 invalid | 1,153 / 1,103 | 90.08 / 83.67 | -7.1% |
+| events, 8 invalid | 1,191 / 1,125 | 94.67 / 83.63 | -11.7% |
+| events, 16 invalid | 1,317 / 1,129 | 104.71 / 83.82 | -20.0% |
+| events, 32 invalid | 1,543 / 1,145 | 122.46 / 84.47 | -31.0% |
 
-## Process memory
+### Process memory
 
-Each row covers all eleven inputs in a single process per round. Values are medians in MiB.
+Each process ran all 17 inputs in table order. These are whole-process values in MiB.
 
-| Worker | Peak RSS | Private memory at end |
-| --- | ---: | ---: |
-| Hono | 233.07 | 229.69 |
-| Plain JS | 232.61 | 228.81 |
-| Wasm | 142.79 | 138.09 |
+| Worker | Median peak RSS | Peak RSS range | Median private memory at end |
+| --- | ---: | ---: | ---: |
+| Hono | 228.74 | 225.64–231.90 | 225.59 |
+| Plain JS | 230.01 | 227.44–232.64 | 226.00 |
+| Akashi | 143.82 | 143.24–144.61 | 139.94 |
+| Scanner | 144.60 | 142.82–145.59 | 140.46 |
 
-Peak RSS includes workerd, V8, compiled code, buffers, and the JS heap. Private memory sums private clean and dirty pages in Linux smaps_rollup. These measurements depend on allocation patterns, garbage collection, and how long the process runs. They do not measure a single isolate, a single request, or memory billed on Cloudflare. The Wasm module starts with one 64 KiB linear memory page.
+RSS includes workerd, V8, code, buffers, and the JS heap. Private memory sums private clean and dirty pages from Linux smaps_rollup. Both metrics depend on workload order, runtime allocation, and garbage collection. They cannot tell us how much memory a specific request consumed or how much a deployed isolate would use.
 
 ## Validation without HTTP
 
-The Node.js test starts with a byte array. Times include JS decoding and parsing or the copy into Wasm, the call, and reading the result. Each row reports median microseconds per call and the ratio of JS time to Wasm time. Higher ratios favor Wasm.
+Median microseconds per call starting with a UTF-8 byte array. JS time includes decoding and parsing. Wasm time includes the input copy, call, and reading the result. The final columns divide control time by scanner time. Values above one favor the scanner.
 
-| Input | Bytes | JS µs | Wasm µs | JS / Wasm |
-| --- | ---: | ---: | ---: | ---: |
-| small object | 35 | 0.216 | 0.158 | 1.37× |
-| numeric array | 4,097 | 7.260 | 62.992 | 0.12× |
-| late syntax error | 4,098 | 11.664 | 63.083 | 0.18× |
-| long string | 16,384 | 5.467 | 17.854 | 0.31× |
-| string IDs | 3,072 | 14.308 | 8.717 | 1.64× |
-| events | 9,704 | 40.279 | 45.141 | 0.89× |
-| events, 1 invalid | 9,704 | 45.669 | 45.260 | 1.01× |
-| events, 4 invalid | 9,704 | 48.437 | 44.931 | 1.08× |
-| events, 8 invalid | 9,704 | 56.945 | 45.399 | 1.25× |
-| events, 16 invalid | 9,704 | 72.299 | 45.163 | 1.60× |
-| events, 32 invalid | 9,704 | 109.079 | 44.993 | 2.42× |
-
-## What the comparison measures
-
-The [fixtures](cases.js) cover a small sensor object, 2,048 one-digit numbers, the same array with a trailing comma, a string of 16,382 ASCII characters, 256 quoted string IDs, and six batches of 256 sensor events. Every event batch has the same 9,704 bytes. For the invalid rows, we replace the final `}` with `]` at regular intervals. At 32 failures, every eighth row fails on the last byte. This controls for record size and early exits. Actual traffic can have different error positions and distributions.
-
-- [Hono](hono.js) uses Hono 5.0.3 with two POST routes. [Plain JS](plain.js) uses the same Fetch adapter as the [Wasm Worker](../../examples/json/README.md). All three use the same bounded request reader.
-- Both JS controls use [fatal UTF-8 decoding and JSON.parse](validate.js). They decode the entire batch once, split with `indexOf`, and parse each row. Malformed UTF-8 triggers a per-row decoding fallback. The timed inputs all have valid UTF-8.
-- Wasm makes one call for the whole batch. Rattle finds newlines with SIMD and validates each slice without building JS objects. It returns two counts and the first invalid line number. All three variants return the same HTTP status and response bytes on these inputs. Akashi also enforces a depth limit of 64 and rejects unpaired surrogate escapes. The [tests](../../test/json.test.js) cover those differences.
-
-The [Node.js driver](kernels.js) alternates execution order, discards two warm-up batches, and records twelve samples per implementation. Each sample averages 20,000 calls on the small object or 256 calls on the other inputs. The [raw samples](../results/json-kernels.json) list JS first and Wasm second.
-
-The [HTTP driver](../run.py) starts a fresh workerd process for each implementation in each of six rounds. Launch order rotates, with each implementation in each position twice. Within a process the inputs run in table order. For each input, 12 clients send a total of 2,000 warm-up and 5,000 timed requests over loopback. The [Go client](../load.go) reads and checks the status and entire body on every response, including expected HTTP 400 responses. The [HTTP data](../results/json-http.json) include all six rounds.
+| Input | Bytes | JS µs | Akashi µs | Scanner µs | JS / scanner | Akashi / scanner |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small object | 35 | 0.217 | 0.147 | 0.149 | 1.46× | 0.98× |
+| numeric array | 4,097 | 6.350 | 62.521 | 1.039 | 6.11× | 60.15× |
+| late syntax error | 4,098 | 11.513 | 62.406 | 1.045 | 11.02× | 59.74× |
+| long string | 16,384 | 5.173 | 16.847 | 2.040 | 2.54× | 8.26× |
+| signed readings | 4,143 | 3.927 | 31.678 | 1.055 | 3.72× | 30.02× |
+| scientific notation | 4,033 | 6.905 | 23.715 | 1.400 | 4.93× | 16.94× |
+| spaced readings | 4,910 | 4.220 | 33.910 | 34.124 | 0.12× | 0.99× |
+| nested readings | 4,145 | 4.114 | 31.770 | 31.538 | 0.13× | 1.01× |
+| late escape | 16,384 | 7.711 | 16.906 | 17.825 | 0.43× | 0.95× |
+| reading arrays | 22,587 | 41.416 | 174.178 | 9.909 | 4.18× | 17.58× |
+| string IDs | 3,072 | 14.984 | 6.201 | 6.874 | 2.18× | 0.90× |
+| events | 9,704 | 38.394 | 36.259 | 38.260 | 1.00× | 0.95× |
+| events, 1 invalid | 9,704 | 44.357 | 36.700 | 37.603 | 1.18× | 0.98× |
+| events, 4 invalid | 9,704 | 46.525 | 36.693 | 38.559 | 1.21× | 0.95× |
+| events, 8 invalid | 9,704 | 54.546 | 36.400 | 37.857 | 1.44× | 0.96× |
+| events, 16 invalid | 9,704 | 69.291 | 36.558 | 37.714 | 1.84× | 0.97× |
+| events, 32 invalid | 9,704 | 102.412 | 36.638 | 37.890 | 2.70× | 0.97× |
 
 ## Reproduce
 
-Use the [SDK and Akashi setup](../../examples/json/README.md), Python 3, Go, and Linux procfs. Run `npm run bench:json` for the default settings. These commands reproduce the sample counts and CPU affinity used here.
+Use the [SDK and Akashi setup](../../examples/json/README.md), Python 3, Go, and Linux procfs. The default command is `npm run bench:json`. For the recorded sample counts and CPU affinity, run the following from the repository root.
 
 ```sh
 npm run build:json
+bash tools/json.sh --reference
 taskset -c 6 node bench/json/kernels.js
-WORKERD_CPUS=4-7 ROUNDS=6 COUNT=5000 CLIENTS=12 taskset -c 8-15 python3 bench/run.py --json
+WORKERD_CPUS=4-7 ROUNDS=8 COUNT=3000 CLIENTS=12 taskset -c 8-15 python3 bench/run.py --json
 ```
 
-The machine had an AMD Ryzen AI Max+ 395 running Linux 7.3.8. The run used Node.js 26.13.1, workerd 2026-12-16, Go 1.27.3, Rattle `5584ef617`, Akashi sources matching `74d79b0`, and Binaryen 125. The optimized module was 11,130 bytes. Other jobs ran on this host. CPU affinity limits scheduling but does not reserve cores. Treat small differences and inconsistent wins as inconclusive. These are local measurements with warm instances. They do not predict edge latency or cold starts.
+### Controls and inputs
+
+- **Hono** uses [two Hono 5.0.3 routes](hono.js). [Plain JS](plain.js) uses the same Fetch adapter as Wasm. Both [decode UTF-8 and call JSON.parse](validate.js). A well-formed UTF-8 batch gets one decode, followed by one parse per row.
+- **Akashi** uses the original validator and the same SIMD line splitter as the scanner. The [reference build](../../tools/json.sh) forwards the document call to Akashi. **Scanner** adds fast paths for [flat number arrays and plain ASCII strings](../../examples/json/README.md#how-the-scanner-decides). Both builds use the same compiler, optimization flags, JS binding, and one-page memory profile. This isolates the scanner's effect with the current backend. The [earlier benchmark](baseline.md) used a different backend and workload mix.
+- All four Workers use the same bounded body reader. Each returns a validity result or record counts. The JS controls construct parsed values and discard them. A consumer that needs decoded objects should include that work in a separate comparison. Akashi rejects unpaired surrogate escapes and nesting deeper than 64 containers. The [tests](../../test/json.test.js) check those differences.
+
+The [fixtures](cases.js) include 2,048 one-digit numbers, the same array with a trailing comma, 768 varying signed integers, and 384 numbers in scientific notation. Spaced and nested readings exercise fallback using the same 768 integers. The two 16 KiB strings differ in whether the last bytes include an escape. A batch contains 256 lines, each holding an array of 16 readings, a quoted ID, or an event object. Every event batch has 9,704 bytes. Invalid events replace the final `}` with `]` at regular intervals.
+
+### Measurements
+
+The [Node.js driver](kernels.js) rotates JS, Akashi, and the scanner. It discards three warm-up batches, then records 12 samples per implementation. Each sample averages 20,000 calls for the small object or 256 for the other inputs. The [raw kernel samples](../results/scan-kernels.json) follow that same implementation order.
+
+The [HTTP driver](../run.py) starts a fresh workerd process for each implementation in each of eight rounds. Each runs in each launch position twice. For each input, 12 concurrent clients send 2,000 warm-up requests followed by 3,000 measured requests over loopback. The [Go client](../load.go) checks every HTTP status and full response body, including the expected 400 response for the late syntax error.
+
+The run used an AMD Ryzen AI Max+ 395, Linux 7.3.8, Node.js 26.13.1, workerd 2026-12-16, Go 1.27.3, Rattle `5584ef617`, Akashi sources matching `74d79b0`, and Binaryen 125. The scanner module was 12,710 bytes and the control was 10,392 bytes. CPU affinity limits scheduling, but the host was shared. Treat small differences and inconsistent wins as inconclusive. These local results cover warm instances. They do not measure edge latency, billing, or cold starts.

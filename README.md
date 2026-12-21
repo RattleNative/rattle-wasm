@@ -155,8 +155,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:response` | [Rattle JSON replies](test/response.test.js), native agreement, output limits, and workerd concurrency. Also runs as part of `test:router`. |
 | `npm run bench:response` | [Synchronous stages and HTTP](bench/response.md) with Hono, JS serialization, and Rattle serialization. Requires Go and Linux procfs. |
 | `npm run test:worker` | [Native Rattle comparison](test/native.rt) of 131,584 input combinations and eight HTTP responses, plus [Worker tests](test/worker.test.js) for headers, UTF-8, JSON, concurrency, and request limits. Requires the Rattle build tree and Akashi. |
-| `npm run test:json` | [Document and batch validation](test/json.test.js) against native Rattle, two Wasm profiles for single documents, and workerd. Requires the Rattle build tree and Akashi. |
-| `npm run bench:json` | [Validation performance](bench/json/README.md) against Hono and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
+| `npm run test:json` | [Document and batch validation](test/json.test.js) against native Rattle, two Wasm memory profiles, and workerd. Requires the Rattle build tree and Akashi. |
+| `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm test` | All five suites. |
 | `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response and JSON bindings, Fetch adapters, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
 | `npm run bench:lookup` | [Lookup costs and retained heap](bench/lookup/README.md) with Hono, direct MIR, and a rustc Wasm control. Requires the compatibility build prerequisites. |
