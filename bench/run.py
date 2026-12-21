@@ -13,7 +13,7 @@ from tools.build import OUT, build_app
 
 BIN = ROOT / "node_modules/.bin"
 SUITES = {
-    "app": ["hono", "rust", "mixed"],
+    "app": ["hono", "rust", "mixed", "linked"],
     "router": ["regexp", "direct"],
     "large": ["regexp256", "trie256", "indexed"],
 }
@@ -39,20 +39,14 @@ def config(name):
         entry = ROOT / "examples/router/worker.js"
     elif name == "regexp":
         entry = ROOT / "bench/regexp.js"
-    elif name == "hono":
-        entry = ROOT / "bench/hono.js"
+    elif name == "linked":
+        entry = ROOT / "worker/index.js"
     else:
-        source = (ROOT / "worker/index.js").read_text()
-        if name == "rust":
-            source = source.replace('import grammar from "../build/grammar.wasm";', '')
-            source = source.replace('new WebAssembly.Instance(grammar).exports', '{}')
-            source = source.replace("../build/akashi.wasm", "../build/rust.wasm")
-        entry = OUT / f"{name}-entry.js"
-        entry.write_text(source.replace('"./body.js"', '"../worker/body.js"'))
+        entry = ROOT / f"bench/{name}.js"
     sp.run([BIN / "esbuild", entry, "--format=esm", "--bundle", "--external:*.wasm",
             "--log-level=warning", f"--outfile={OUT}/{name}.js"], check=True)
     wasm = {"direct": ["router"], "indexed": ["router"], "mixed": ["grammar", "akashi"],
-            "rust": ["rust"]}.get(name, [])
+            "rust": ["rust"], "linked": ["linked"]}.get(name, [])
     main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     folder = "baseline/" if variant == "baseline" else ""
