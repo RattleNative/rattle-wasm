@@ -10,6 +10,8 @@
 
 Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Five [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), [JSON validator](examples/json/README.md), and [event processor](examples/events/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
 
+See [Cloudflare Workers runtime considerations](WORKERS.md) for module loading, request isolation, memory limits, and production measurements.
+
 ## Quick start
 
 Build on x86-64 Linux with Bash, GNU coreutils, Node.js, npm, and a [bootstrapped Rattle checkout](https://github.com/relationalproof/rattle/blob/5584ef617bb750a2ec46247d2822e75f1314264c/rattle/README.md#building-from-source). Set `RATTLE` to the directory containing `build/rattle`, `build/stage5`, and `bootstrap/steps.sh`. The default is `../rattle/rattle`.
