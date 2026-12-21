@@ -36,7 +36,7 @@ The URL-decoded key names one field of the root object. A dot is a literal chara
 - A valid document without the field returns 404, including an array or scalar root. A present field whose value is `null` returns 200.
 - Invalid JSON returns 400, even if a matching field appeared before the error.
 
-Keys compare by decoded UTF-8 bytes with no Unicode normalization. As in Akashi's selector, the first matching field wins. For example, `{"\\u0069d":1,"id":2}` selects `1` for `key=id`. JavaScript's `JSON.parse` keeps the last duplicate.
+Keys compare by decoded UTF-8 bytes with no Unicode normalization. As in Akashi's selector, the first matching field wins. For example, `{"\u0069d":1,"id":2}` selects `1` for `key=id`. JavaScript's `JSON.parse` keeps the last duplicate.
 
 ### POST /events
 
@@ -54,6 +54,6 @@ An invalid UTF-8 sequence, malformed JSON, or schema mismatch excludes that row 
 
 The scanner reports the key and raw value boundaries when it reaches the comma or closing brace of the root object. It still validates the remaining document. The [Rattle consumers](events.rt) discard partial results on failure. Short rows use a 32-byte local buffer padded with JSON whitespace. The entire batch crosses into Wasm once.
 
-The [binding](binding.js) reserves the top half of linear memory for three little-endian 64-bit results, two 16-byte slice descriptors, a 256-byte key, and the input. `akashi::events::field` returns HTTP status and a half-open byte range relative to the document. The JS binding copies that range before the next invocation can reuse the buffer. `akashi::events::aggregate` returns three counts, with a 64-bit sum. The [Fetch adapter](fetch.js) completes all asynchronous reads before it accesses this memory.
+The [binding](binding.js) reserves the top half of linear memory for three little-endian 64-bit results, two 16-byte slice descriptors, a 256-byte key, and the input. `akashi::events::field` returns HTTP status and a half-open byte range relative to the document. The JS binding copies that range before the next invocation can reuse the buffer. `akashi::events::aggregate` returns two counts and a 64-bit sum. The [Fetch adapter](fetch.js) completes all asynchronous reads before it accesses this memory.
 
 Run `npm run test:events` with the Rattle build tree. The [tests](../../test/events.test.js) compare raw and optimized Wasm with the original allocation-based native Akashi selector. They also check exact byte ranges, malformed input, duplicate names, wide sums, and concurrent workerd requests. See the [performance study](../../bench/events/README.md) for the Hono and plain JS comparisons.
