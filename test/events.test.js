@@ -66,6 +66,16 @@ test("optimized and raw modules agree with native Akashi field selection", t => 
       assert.equal(kernel.field(Buffer.from("{}"), "k".repeat(keyLimit)).status, 404);
       assert.deepEqual(kernel.prefix(part), { ...kernel.aggregate(part.subarray(0, consumed)), consumed });
     }
+    // Shift the last delimiter across both mask widths and the scalar tail.
+    for (let length = 1; length <= 193; length++) {
+      const block = Buffer.alloc(length, 32);
+      for (let index = 0; index < length; index++) {
+        block[index] = 10;
+        assert.deepEqual(kernel.prefix(block), {
+          records: index + 1, matched: 0, sum: 0, consumed: index + 1,
+        });
+      }
+    }
     const full = Buffer.alloc(kernel.capacity + 1, 10);
     assert.deepEqual(kernel.prefix(full), {
       records: full.length, matched: 0, sum: 0, consumed: full.length,

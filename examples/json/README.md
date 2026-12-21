@@ -31,7 +31,7 @@ Both endpoints reject bodies over 32,728 bytes with 413, including fragmented bo
 
 ## Execution and tests
 
-The [Fetch adapter](fetch.js) finishes reading the bounded body before it borrows shared Wasm memory. The [binding](binding.js) copies the bytes once into the module, calls one synchronous export, and reads the result before the next request can reuse the buffer. The batch function finds LF bytes in 32-byte blocks with SIMD, processes leftover bytes individually, and calls the scanner for each record inside Wasm.
+The [Fetch adapter](fetch.js) finishes reading the bounded body before it borrows shared Wasm memory. The [binding](binding.js) copies the bytes once into the module, calls one synchronous export, and reads the result before the next request can reuse the buffer. The batch function finds LF bytes in 64-byte SIMD blocks, handles a final 32-byte block when available, scans the remaining bytes individually, and calls the scanner for each record inside Wasm.
 
 The HTTP endpoints and `bindJson` API are unchanged. Direct Wasm callers should use `akashi::scan::valid_json` in place of `akashi::body::valid_json`. The batch export remains `akashi::batch::summarize`. Both functions keep the same address-based ABI. The original validator remains available internally. Exporting both paths in a single module slowed down the fallback in local tests, so the benchmark builds a separate control.
 

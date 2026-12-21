@@ -1,21 +1,28 @@
 #![dialect(Rattle)]
 
-use std::simd::prelude::{SimdPartialEq, u8x32};
+use std::simd::prelude::{SimdPartialEq, u8x32, u8x64};
 
 // Each set bit marks a line ending. Keep the mask until every line ending
 // in the block has been consumed, including adjacent empty records.
 fn endings(bytes: &[u8]) -> u64 {
-    u8x32::from_slice(bytes).simd_eq(u8x32::splat(10)).to_bitmask()
+    u8x64::from_slice(bytes).simd_eq(u8x64::splat(10)).to_bitmask()
 }
 
 // Carry forward the unused delimiter bits. The caller supplies the record start.
 pub(crate) fn next_line(bytes: &[u8], mut offset: usize, mut mask: u64) -> (usize, usize, u64) {
-    while mask == 0 && bytes.len() - offset >= 32 {
+    while mask == 0 && bytes.len() - offset >= 64 {
         mask = endings(&bytes[offset..]);
+        offset += 64;
+    }
+    if mask == 0 && bytes.len() - offset >= 32 {
+        // Align the half block with the high bits so both widths use the
+        // same index calculation, including short inputs starting at zero.
+        let block = u8x32::from_slice(&bytes[offset..]);
+        mask = block.simd_eq(u8x32::splat(10)).to_bitmask() << 32;
         offset += 32;
     }
     let end = if mask != 0 {
-        let index = offset - 32 + mask.trailing_zeros() as usize;
+        let index = offset - (64 - mask.trailing_zeros() as usize);
         mask &= mask - 1;
         index
     } else {
