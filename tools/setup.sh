@@ -8,8 +8,8 @@ if [[ ! -x "$source_tree/build/rattle" || ! -f "$source_tree/build/stage5/codege
     echo "Set RATTLE to a bootstrapped Rattle tree containing build/rattle and build/stage5." >&2
     exit 1
 fi
-if [[ ! -f "$project/node_modules/wabt/bin/wat2wasm" ]]; then
-    echo 'Run npm ci to install WABT before creating the SDK.' >&2
+if [[ ! -f "$project/node_modules/wabt/bin/wat2wasm" || ! -f "$project/node_modules/binaryen/bin/wasm-opt" ]]; then
+    echo 'Run npm ci to install WABT and Binaryen before creating the SDK.' >&2
     exit 1
 fi
 mkdir -p "$project/build"
@@ -32,6 +32,8 @@ build/rattle link --unproved --library-crates "$lib" --crate-name wasm --output 
 rm "$sdk/wasm.object"
 cp --reflink=auto build/rattle build/stage5/{core,std}.{interface,codegen-interface} "$sdk/"
 cp "$project/node_modules/wabt/bin/wat2wasm" "$sdk/wat2wasm.cjs"
+cp "$project/node_modules/binaryen/bin/wasm-opt" "$sdk/wasm-opt.cjs"
+cp "$project/node_modules/binaryen/LICENSE" "$sdk/BINARYEN-LICENSE"
 cp "$project/tools/compile.sh" "$sdk/rattle-wasm"
 cp LICENSE NOTICE "$sdk/"
 cp ../NOTICE "$sdk/RATTLE-NOTICE"

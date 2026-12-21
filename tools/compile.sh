@@ -2,13 +2,18 @@
 # Installed alongside the frontend, matching interfaces, MIR backend and WABT.
 set -euo pipefail
 sdk=$(cd "$(dirname "$(realpath "$0")")" && pwd)
+optimize=false
+if [[ ${1:-} == --optimize ]]; then
+    optimize=true
+    shift
+fi
 mode=()
 if [[ ${1:-} == --memory || ${1:-} == --compact ]]; then
     mode=("$1" "$sdk/core.mir")
     shift
 fi
 if (( $# < 4 )); then
-    echo "usage: $0 [--memory|--compact] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
+    echo "usage: $0 [--optimize] [--memory|--compact] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -26,6 +31,12 @@ trap 'rm -rf "$tmp"' EXIT
     --interface "$sdk/std.interface" --codegen-interface "$sdk/std.codegen-interface" "$src"
 "$sdk/mir2wat" "${mode[@]}" "$tmp/mod.mir" "${@/#/$crate::}" > "$tmp/mod.wat"
 node "$sdk/wat2wasm.cjs" "$tmp/mod.wat" -o "$tmp/mod.wasm"
+if [[ $optimize == true ]]; then
+    # Keep the original WAT for inspecting MIR lowering. Preserve observable traps.
+    node "$sdk/wasm-opt.cjs" --enable-multivalue --enable-bulk-memory \
+        -O3 --always-inline-max-function-size=80 --converge "$tmp/mod.wasm" -o "$tmp/optimized.wasm"
+    mv "$tmp/optimized.wasm" "$tmp/mod.wasm"
+fi
 for ext in mir wat wasm; do
     mv "$tmp/mod.$ext" "$prefix.$ext"
 done

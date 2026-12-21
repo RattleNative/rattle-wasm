@@ -47,6 +47,15 @@ test("a relocated SDK builds without sibling checkouts or node_modules", t => {
     api["status::is_success"](outputAddress, input);
     assert.equal(view.getUint8(outputAddress), Number(n >= 200 && n < 300));
   }
+  execFileSync(exe, ["--optimize", "--compact", "lib.rt", "status", "opt.wasm", "classify"], options);
+  const opt = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(join(dir, "opt.wasm")))).exports;
+  const data = new DataView(opt.memory.buffer);
+  const startAt = opt.__input_base.value;
+  for (let i = 0; i <= 65535; i++) {
+    data.setUint16(startAt, i, true);
+    opt["status::classify"](startAt + 8, startAt);
+    assert.equal(data.getUint8(startAt + 8), i >= 500 ? 2 : Number(i >= 200 && i < 300));
+  }
   const core = join(sdk, "core.mir");
   const bytes = readFileSync(core);
   const start = bytes.indexOf(32) + 1;

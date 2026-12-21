@@ -13,7 +13,7 @@
     "test:core": "npm run build:core && node --test test/core.test.js",
     "test:worker": "npm run build && bash tools/native.sh && node --test test/body.test.js test/worker.test.js",
     "bench": "npm run build && python3 bench/run.py && node bench/dispatch.js",
-    "build:router": "tools/rt2wasm.sh --compact \"${AKASHI:-../hono}/src/lib.rt\" akashi build/router.wasm router::lookup",
+    "build:router": "tools/rt2wasm.sh --optimize --compact \"${AKASHI:-../hono}/src/lib.rt\" akashi build/router.wasm router::lookup",
     "test:router": "npm run build:router && bash tools/native.sh && node --test test/router.test.js",
     "bundle:router": "npm run build:router && wrangler deploy --config wrangler.router.jsonc --dry-run --outdir dist/router",
     "dev:router": "npm run build:router && wrangler dev --config wrangler.router.jsonc --local",
@@ -30,6 +30,7 @@
     "bench:backend": "npm run build:examples && npm run build:router && bash bench/baseline.sh && node bench/backend.js"
   },
   "devDependencies": {
+    "binaryen": "125.0.0",
     "esbuild": "0.28.2",
     "hono": "5.0.3",
     "wabt": "1.0.39",
