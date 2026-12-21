@@ -1,6 +1,6 @@
 # rattle-wasm
 
-[![Latest tag](https://img.shields.io/github/v/tag/relationalproof/rattle-wasm?include_prereleases&sort=semver)](https://github.com/relationalproof/rattle-wasm/tags)
+[![Latest tag](https://img.shields.io/github/v/tag/RattleNative/rattle-wasm?include_prereleases&sort=semver)](https://github.com/RattleNative/rattle-wasm/tags)
 [![Stage](https://img.shields.io/badge/stage-proof%20of%20concept-8b5cf6)](#scope)
 [![WebAssembly](https://img.shields.io/badge/target-WebAssembly-654ff0?logo=webassembly&logoColor=white)](#quick-start)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-f38020?logo=cloudflare&logoColor=white)](#standalone-workers)

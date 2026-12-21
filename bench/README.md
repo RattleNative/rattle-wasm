@@ -28,7 +28,7 @@ The [lookup study](lookup/README.md) separates the JS adapter, generated code, a
 
 ## Direct MIR routing
 
-The following four-route results describe [v0.1.0-poc.1](https://github.com/relationalproof/rattle-wasm/tree/v0.1.0-poc.1). The current example uses one initial Wasm page and reuses its input view. Check out that tag to reproduce the original configuration.
+The following four-route results describe [v0.1.0-poc.1](https://github.com/RattleNative/rattle-wasm/tree/v0.1.0-poc.1). The current example uses one initial Wasm page and reuses its input view. Check out that tag to reproduce the original configuration.
 
 The [router Worker](../examples/router/worker.js) runs Akashi's unmodified lookup through the memory backend. The [JS control](regexp.js) uses Hono 5.0.3's RegExpRouter. Both use the same [Fetch adapter](../examples/router/fetch.js), raw URL path, and JSON serialization. Each has four routes. The tests cover successful GETs with identical handler IDs and capture strings. The Wasm measurements include the cost of encoding each path and decoding its borrowed capture.
 
