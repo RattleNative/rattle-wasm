@@ -324,6 +324,9 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
             if byte == b'"' {
                 pos = string_end(bytes, pos + 1);
                 if pos == 0 { return R::generic(bytes, member, prior_seen, prior_value); }
+            } else if (byte == b'[' || byte == b'{') && bytes.len() >= 32 {
+                pos = crate::scan::container_end(bytes, pos);
+                if pos == 0 { return MISSING; }
             } else if byte >= b'0' && byte <= b'9' {
                 pos += 1;
                 if byte != b'0' {

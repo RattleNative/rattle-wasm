@@ -158,11 +158,11 @@ pub(crate) fn fields<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
 // Zero starts a document. A nonzero offset must follow a validated ASCII
 // root-object prefix ending just after the opening brace or a comma.
 pub(crate) fn fields_from<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
-    if bytes.len() >= 32 { return indexed(bytes, out, member); }
+    if bytes.len() >= 32 { return indexed(bytes, out, member, false) != 0; }
     // Padding with JSON whitespace preserves offsets and permits a full load.
     let mut padded = [32u8; 32];
     padded[..bytes.len()].copy_from_slice(bytes);
-    indexed(&padded, out, member)
+    indexed(&padded, out, member, false) != 0
 }
 
 // Handle common booleans and unsigned integer atoms directly.
@@ -186,9 +186,15 @@ fn atom(bytes: &[u8]) -> bool {
     crate::grammar::atom(bytes)
 }
 
+// Validate a nested array or object whose opening delimiter is at pos.
+// The caller has already checked the root key and the 32-byte load bound.
+pub(crate) fn container_end(bytes: &[u8], pos: usize) -> usize {
+    indexed(bytes, &mut Ignore, pos, true)
+}
+
 // Keep the index for only the current block. A string selects a different
 // mask, so structural characters in its contents do not affect the stack.
-fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
+fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize, container: bool) -> usize {
     let mut key_start = 0;
     let mut key_end = 0;
     let mut value_start = 0;
@@ -200,7 +206,7 @@ fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
         // comma. State 2 would incorrectly allow a trailing comma.
         stack[0] = b'}';
         depth = 1;
-        state = 3;
+        if !container { state = 3; }
     }
     let mut pos = member;
     let mut start = member;
@@ -232,10 +238,10 @@ fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
             if quoted {
                 if byte == b'\\' {
                     pos = escape(bytes, pos + 1);
-                    if pos == 0 { return false; }
+                    if pos == 0 { return 0; }
                     continue;
                 }
-                if byte != b'"' { return false; }
+                if byte != b'"' { return 0; }
                 if F::enabled() && depth == 1 && state == 4 { key_end = pos; }
                 quoted = false;
                 pos += 1;
@@ -243,18 +249,18 @@ fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
                 continue;
             }
             if start < pos {
-                if !atom(&bytes[start..pos]) { return false; }
+                if !atom(&bytes[start..pos]) { return 0; }
                 let Some((next, control)) = crate::grammar::step(&mut stack, depth, state, 0)
-                    else { return false; };
+                    else { return 0; };
                 depth = next;
                 state = control;
             }
             pos += 1;
             if !crate::grammar::space(byte) {
                 // Akashi reserves token zero for an atom. Never pass a raw NUL.
-                if byte < 32 { return false; }
+                if byte < 32 { return 0; }
                 let Some((next, control)) = crate::grammar::step(&mut stack, depth, state, byte)
-                    else { return false; };
+                    else { return 0; };
                 if F::enabled() && depth == 1 {
                     // State 4 follows an opening key quote. Only a comma or
                     // closing brace at this depth can end the value.
@@ -277,21 +283,27 @@ fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
                     let end = leaf_end(bytes, pos);
                     if end >= pos + 32 {
                         if let Some(valid) = numbers(&bytes[pos..end]) {
-                            if !valid { return false; }
+                            if !valid { return 0; }
                             pos = end + 1;
                             depth -= 1;
                             state = 5;
                         }
                     }
                 }
+                // Either the closing token or the numeric leaf shortcut can
+                // finish the container. Its parent still owns the delimiter.
+                if container && depth == 1 && state == 5 {
+                    if high != 0 && std::str::from_utf8(&bytes[member..pos]).is_err() { return 0; }
+                    return pos;
+                }
             }
             start = pos;
         }
     }
-    if quoted || depth != 0 { return false; }
-    if high != 0 && std::str::from_utf8(&bytes[member..]).is_err() { return false; }
-    if start < pos { return state == 0 && atom(&bytes[start..pos]); }
-    state == 5
+    if container || quoted || depth != 0 { return 0; }
+    if high != 0 && std::str::from_utf8(&bytes[member..]).is_err() { return 0; }
+    let valid = if start < pos { state == 0 && atom(&bytes[start..pos]) } else { state == 5 };
+    if valid { pos } else { 0 }
 }
 
 pub fn valid_json(bytes: &[u8]) -> bool {
@@ -312,5 +324,5 @@ pub fn valid_json(bytes: &[u8]) -> bool {
     if end >= 33 && bytes[0] == b'[' && bytes[end] == b']' {
         if let Some(valid) = numbers(&bytes[1..end]) { return valid; }
     }
-    indexed(bytes, &mut Ignore, 0)
+    indexed(bytes, &mut Ignore, 0, false) != 0
 }

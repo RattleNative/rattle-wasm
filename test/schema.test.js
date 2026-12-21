@@ -36,6 +36,46 @@ test("event specialization preserves totals across single-byte mutations and tru
   t.diagnostic(`Event byte mutations: ${checked}`);
 });
 
+test("nested members preserve root boundaries and UTF-8 across SIMD blocks", t => {
+  let checks = 0;
+  const check = (bytes, match) => {
+    const expected = { records: 1, matched: Number(match), sum: match ? 42 : 0 };
+    assert.deepEqual(generic.aggregate(bytes), expected, bytes.toString());
+    assert.deepEqual(candidate.aggregate(bytes), expected, bytes.toString());
+    checks++;
+  };
+  for (let align = 0; align < 32; align++) {
+    const prefix = '{"ok":true,' + " ".repeat(align) + '"ignored":';
+    const suffix = ',"ok":false,"value":42,"last":{"value":0}}';
+    for (const size of [30, 31, 32, 33, 63, 64, 65, 96]) {
+      const digits = "1".repeat(size);
+      for (const [token, valid] of [
+        ["[" + digits + "]", true], ["[" + digits + ",]", false],
+        ["[" + digits + ",{}]", true], ["[" + digits + "}", false],
+        ['{"value":"' + digits + '雪","ok":false}', true],
+        ['[{"a":"' + digits + '\\ud83d\\ude00"}]', true],
+        ['["' + digits + '\\ud83d"]', false],
+      ]) {
+        check(Buffer.from(prefix + token + suffix), valid);
+      }
+    }
+    for (const token of ['{"a":"雪"}', '[1,"雪"]', '["}]",{"x":"雪"}]']) {
+      const row = Buffer.from(prefix + token + suffix);
+      check(row, true);
+      row[row.indexOf("雪") + 1] = 255;
+      check(row, false);
+    }
+    for (const token of ["[]", "{}", "[0,1]", '{"x":[1,2]}', '["a","]"]']) {
+      check(Buffer.from(prefix + token + suffix), true);
+      check(Buffer.from(prefix + token + "]" + suffix), false);
+      check(Buffer.from(prefix + token + suffix.slice(1)), false);
+    }
+  }
+  const row = Buffer.from('{"ok":true,"data":[0,{"key":"\\u00e9","a":["雪"]}],"value":42}');
+  for (let cut = 1; cut < row.length; cut++) check(row.subarray(0, cut), false);
+  t.diagnostic("Nested field inputs: " + checks);
+});
+
 test("specialized and generic windows agree on partial lines, rejected rows, and fallback syntax", () => {
   const rows = [
     '  { "ok" : true, "value" : 5 } ', '{"ok": true,"value": 42}', '{"ok":0,"ok":true,"value":3}',
