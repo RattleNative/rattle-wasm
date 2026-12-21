@@ -14,12 +14,18 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --events|--events-generic|--events-raw|--schemas|--schemas-generic|--schemas-raw)
+    --events|--events-generic|--events-raw|--schemas|--schemas-generic|--schemas-raw|--schemas-restart)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
         out=build/events.wasm
         cp examples/events/schema.rt "$src/"
+        if [[ $1 == --schemas-restart ]]; then
+            # Pin the last matcher that restarted an entire document on fallback.
+            revision=8cbf701455f3e7dcf3ef6f44155a1b5d5225712c
+            git show "$revision:examples/json/scan.rt" >"$src/scan.rt"
+            git show "$revision:examples/events/schema.rt" >"$src/schema.rt"
+        fi
         specialize=true
         if [[ $1 == *-generic ]]; then
             specialize=false
@@ -68,7 +74,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-generic|-raw] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
     "${items[@]}"
