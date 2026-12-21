@@ -101,14 +101,14 @@ The batch returns `{"records":3,"valid":2,"firstInvalid":2}`. See the [performan
 
 ## Field selection and event aggregation
 
-The [event Worker](examples/events/README.md) reuses the SIMD scanner to return the original JSON bytes of a root field or aggregate JSON Lines in one Wasm call. It checks the entire document even when the requested field appears first. Run `npm run dev:events` with the same SDK and Akashi setup as the validator.
+The [event Worker](examples/events/README.md) reuses the SIMD scanner to return the original JSON bytes of a root field or aggregate streaming JSON Lines in a single 64 KiB Wasm page. The 32,456-byte limit applies per line on `/events` and per document on `/field`. It checks the entire document even when the requested field appears first. Run `npm run dev:events` with the same SDK and Akashi setup as the validator.
 
 ```sh
 curl -i 'http://localhost:8787/field?key=id' --data-binary '{"id":18446744073709551616}'
 printf '%s\n' '{"ok":true,"value":42}' '{"ok":false,"value":5}' | curl -i --data-binary @- http://localhost:8787/events
 ```
 
-The first response preserves the integer exactly. The second returns `{"records":2,"matched":1,"sum":42}`. See the [API contract](examples/events/README.md#api-contract) and [measurements](bench/events/README.md).
+The first response preserves the integer exactly. The second returns `{"records":2,"matched":1,"sum":42}`. See the [API contract](examples/events/README.md#api-contract) and [streaming measurements](bench/events/stream.md).
 
 ## Akashi Worker
 
@@ -171,6 +171,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:json` | [Document and batch validation](test/json.test.js) against native Rattle, two Wasm memory profiles, and workerd. Requires the Rattle build tree and Akashi. |
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Raw field selection, filtered sums, native comparison, and workerd](test/events.test.js). Requires the Rattle build tree and Akashi. |
+| `npm run bench:stream` | [Streaming throughput, CPU, and peak RSS](bench/events/stream.md) from 16 KiB through 32 MiB. Requires Akashi, Python 3, and Linux procfs. |
 | `npm run bench:events` | [Field and aggregation performance](bench/events/README.md) against Hono and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm test` | All six suites. |
 | `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response, JSON, and event bindings, Fetch adapters, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |

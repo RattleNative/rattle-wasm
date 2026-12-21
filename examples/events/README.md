@@ -1,6 +1,6 @@
 # Field selection and filtered event totals
 
-This Worker uses the [SIMD JSON scanner](../json/scan.rt) to select a field or aggregate readings without building a JavaScript object for each document. Its two exports share an import-free Wasm module compiled directly from Rattle MIR. The Worker uses a single 64 KiB page and requires Wasm SIMD.
+This Worker uses the [SIMD JSON scanner](../json/scan.rt) to select a field or aggregate readings without building a JavaScript object for each document. Its three exports share an import-free Wasm module compiled directly from Rattle MIR. The Worker uses a single 64 KiB page and requires Wasm SIMD.
 
 ## Run locally
 
@@ -26,11 +26,11 @@ The first response contains `{ "samples": [3, 4] }`. The second returns `{"recor
 
 ## API contract
 
-Both endpoints accept POST bodies up to 32,456 bytes, including fragmented uploads. Larger bodies return 413. An unknown path returns 404 and another method on a known path returns 405. Both use [Akashi's JSON rules](../json/README.md), including strict UTF-8, paired surrogate escapes, and a limit of 64 open containers.
+Both endpoints accept fragmented POST bodies. The 32,456-byte limit applies to a whole document on `/field` and to each individual line on `/events`. An unknown path returns 404 and another method on a known path returns 405. Both use [Akashi's JSON rules](../json/README.md), including strict UTF-8, paired surrogate escapes, and a limit of 64 open containers.
 
 ### POST /field?key=…
 
-The URL-decoded key names one field of the root object. A dot is a literal character. The first query parameter named `key` wins. An empty key is valid. A missing key parameter or a key longer than 256 UTF-8 bytes returns 400.
+A document larger than 32,456 bytes returns 413. The URL-decoded key names one field of the root object. A dot is a literal character. The first query parameter named `key` wins. An empty key is valid. A missing key parameter or a key longer than 256 UTF-8 bytes returns 400.
 
 - A match returns 200 and the original JSON bytes of the value with media type `application/json`. The result includes quotes around a string and preserves whitespace inside arrays and objects, escape spellings, and numeric precision.
 - A valid document without the field returns 404, including an array or scalar root. A present field whose value is `null` returns 200.
@@ -40,20 +40,26 @@ Keys compare by decoded UTF-8 bytes with no Unicode normalization. As in Akashi'
 
 ### POST /events
 
-The request contains JSON Lines. LF ends a record, CRLF is accepted, and the last record can omit the newline. Blank lines count as invalid records. A trailing LF adds no record. The response is always 200 for a body within the size limit.
+The request contains JSON Lines. LF ends a record, CRLF is accepted, and the last record can omit the newline. Blank lines count as invalid records. A trailing LF adds no record. The Worker accepts uploads spanning many Wasm pages without growing the instance. It counts bytes before LF, including any CR. It also checks the final unterminated line. If a line exceeds 32,456 bytes, the Worker cancels the reader and returns 413 with an empty body, discarding all prior totals. Otherwise a completed upload returns 200. [Platform upload and CPU limits](https://developers.cloudflare.com/workers/platform/limits/) still apply.
 
 | Field | Meaning |
 | --- | --- |
 | `records` | All records, including malformed lines. An empty request has zero records. |
 | `matched` | Valid root objects whose first `ok` is the boolean `true` and whose first `value` is an unsigned decimal integer token from 0 through 4,294,967,295. |
-| `sum` | Exact sum over matched records. The size limit keeps the total below the JS safe integer limit. |
+| `sum` | Exact sum over matched records, emitted as a decimal JSON number. Use a lossless JSON parser for totals above 9,007,199,254,740,991. |
 
 An invalid UTF-8 sequence, malformed JSON, or schema mismatch excludes that row from both `matched` and `sum`. A string such as `"42"`, a negative number including `-0`, a decimal point, or an exponent disqualifies the reading. Nested fields never qualify. The filter and aggregation are defined in [events.rt](events.rt).
 
 ## Implementation and verification
 
-The scanner reports the key and raw value boundaries when it reaches the comma or closing brace of the root object. It still validates the remaining document. The [Rattle consumers](events.rt) discard partial results on failure. Short rows use a 32-byte local buffer padded with JSON whitespace. The entire batch crosses into Wasm once.
+The scanner reports the key and raw value boundaries when it reaches the comma or closing brace of the root object. It still validates the remaining document. The [Rattle consumers](events.rt) discard partial results on failure. Short rows use a 32-byte local buffer padded with JSON whitespace.
 
-The [binding](binding.js) reserves the top half of linear memory for three little-endian 64-bit results, two 16-byte slice descriptors, a 256-byte key, and the input. `akashi::events::field` returns HTTP status and a half-open byte range relative to the document. The JS binding copies that range before the next invocation can reuse the buffer. `akashi::events::aggregate` returns two counts and a 64-bit sum. The [Fetch adapter](fetch.js) completes all asynchronous reads before it accesses this memory.
+The [binding](binding.js) reserves the top half of linear memory for three little-endian 64-bit results, two 16-byte slice descriptors, a 256-byte key, and the input. `akashi::events::field` returns HTTP status and a half-open byte range relative to the document. The JS binding copies that range before the next invocation can reuse the buffer. `akashi::events::aggregate` returns two counts and a 64-bit sum. The [Fetch adapter](fetch.js) calls these exports synchronously.
 
-Run `npm run test:events` with the Rattle build tree. The [tests](../../test/events.test.js) compare raw and optimized Wasm with the original allocation-based native Akashi selector. They also check exact byte ranges, malformed input, duplicate names, wide sums, and concurrent workerd requests. See the [performance study](../../bench/events/README.md) for the Hono and plain JS comparisons.
+The [stream reader](stream.js) reserves one 32,457-byte window per upload. On Workers, [BYOB readAtLeast](https://developers.cloudflare.com/workers/runtime-apis/streams/readablestreambyobreader/) fills the space after any unfinished line. A short read signals EOF. A standard byte reader can return short chunks before EOF, so that path waits for `done`. For a non-byte stream the adapter copies each incoming chunk into the window in bounded slices. The upstream producer controls its own chunk size.
+
+- On a full window, `akashi::events::prefix` returns the same three totals plus the byte count through the last LF. It skips the incomplete suffix. The extra byte allows a maximum-size line to end in LF. Zero bytes consumed means the line is too long.
+- The binding temporarily uses key scratch for the four result words, the input descriptor, and one extra input byte. It reads the results before returning control to the caller. No request holds a Wasm view across a read.
+- The reader moves the suffix to the front of its own window. UTF-8 sequences can span reads because splitting happens on raw LF bytes. At EOF, `aggregate` processes any remaining bytes once. The JS adapter adds the per-window sums using `BigInt`.
+
+Run `npm run test:events` with the Rattle build tree. The [tests](../../test/events.test.js) compare raw and optimized Wasm with the original allocation-based native Akashi selector. They also check exact byte ranges, malformed input, duplicate names, wide sums, and concurrent workerd requests. They exercise every split of a mixed UTF-8 sample, exact-window EOF, cancellation, and an upload of 2,097,153 readings. See the [streaming measurements](../../bench/events/stream.md) and the [original bounded benchmarks](../../bench/events/README.md).

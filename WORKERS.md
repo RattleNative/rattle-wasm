@@ -1,6 +1,6 @@
 # Running Rattle Wasm on Cloudflare Workers
 
-The [event Worker](examples/events/worker.js) shows the intended split. JavaScript handles HTTP, async operations, and Cloudflare bindings. Rattle validates, selects, and aggregates bytes in one synchronous call per body. The public interface passes offsets into a Wasm instance's memory. Those offsets have no meaning in another instance.
+The [event Worker](examples/events/worker.js) shows the intended split. JavaScript handles HTTP, async operations, and Cloudflare bindings. Rattle validates, selects, and aggregates bytes in synchronous calls over bounded windows. The public interface passes offsets into a Wasm instance's memory. Those offsets have no meaning in another instance.
 
 ## Loading and execution
 
@@ -12,13 +12,13 @@ Import a bundled `.wasm` file and instantiate the resulting module once at modul
 
 An [isolate can process multiple requests](https://developers.cloudflare.com/workers/reference/how-workers-works/) while one request awaits I/O. The runtime may later discard that isolate. Use instance memory as scratch space. Persist application state separately.
 
-1. Read a bounded request into request-local storage. [The reader](worker/body.js) counts bytes even when Content-Length is missing.
+1. Read a bounded request or window into request-local storage. [The reader](worker/body.js) counts bytes even when Content-Length is missing.
 2. Copy the bytes into the instance, call the export, and consume its output synchronously. Never hold a borrowed slice across an await or another call to the instance.
 3. Return owned bytes or scalar results. [Field selection](examples/events/binding.js) copies its selected slice. The [compatibility application](worker/fetch.js) also reacquires views after memory growth and discards a trapped instance. The fixed-page examples rely on their modules never growing memory.
 
-The [128 MB memory limit](https://developers.cloudflare.com/workers/platform/limits/#memory) covers the isolate's JS heap and Wasm allocations across concurrent requests. The event module uses one 64 KiB page. Its 32,456-byte body limit is an application choice. Local peak workerd RSS includes the whole process and cannot be compared directly with the isolate limit.
+The [128 MB memory limit](https://developers.cloudflare.com/workers/platform/limits/#memory) covers the isolate's JS heap and Wasm allocations across concurrent requests. The event module uses one 64 KiB page. Its 32,456-byte limit per field-selection document or event line is an application choice. Local peak workerd RSS includes the whole process and cannot be compared directly with the isolate limit.
 
-The current reader handles fragmented arrivals but buffers a complete bounded body. For larger JSON Lines uploads, use the [Streams API](https://developers.cloudflare.com/workers/runtime-apis/streams/). Keep the unfinished record and running totals local to each request, process complete groups of lines synchronously, and bound the largest individual line. Split on LF bytes so multibyte UTF-8 stays intact. Define how to report an oversized record before sending a response.
+The [event stream reader](examples/events/stream.js) uses [BYOB reads](https://developers.cloudflare.com/workers/runtime-apis/streams/readablestreambyobreader/) into a 32,457-byte request-local buffer. The extra byte distinguishes a maximum-length line ending in LF from an oversized line. Keep that buffer separate from Wasm memory because a read can transfer its backing store. The Worker processes complete lines synchronously, retains the suffix across reads, and returns 413 without partial totals on overflow. See the [streaming comparison](bench/events/stream.md) for CPU and process memory by upload size.
 
 ## Deployment and measurement
 
