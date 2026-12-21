@@ -18,5 +18,12 @@ export const cases = [
   document("long string", JSON.stringify("x".repeat(16382))),
   batch("string IDs", i => JSON.stringify("user-" + (1000 + i))),
   batch("events", event),
-  batch("mixed events", i => i % 8 === 7 ? '{"id":}' : event(i), 32, 8),
+  // Keep the same byte count and force each failed parse to reach the last byte.
+  ...[1, 4, 8, 16, 32].map(invalid => {
+    const interval = 256 / invalid;
+    return batch("events, " + invalid + " invalid", i => {
+      const row = event(i);
+      return (i + 1) % interval === 0 ? row.slice(0, -1) + "]" : row;
+    }, invalid, interval);
+  }),
 ];
