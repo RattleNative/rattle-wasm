@@ -30,3 +30,7 @@ pub fn reverse(bytes: [u8; 16]) -> [u8; 16] {
 pub fn fill(byte: u8) -> [u8; 64] {
     [byte; 64]
 }
+
+pub fn population(word: u64) -> u32 {
+    word.count_ones()
+}

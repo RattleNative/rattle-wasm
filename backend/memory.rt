@@ -650,6 +650,9 @@ impl<'a, 'b> Frame<'a, 'b> {
             // Loads zero-extend to i64. The destination store narrows to its own width.
             Rvalue::Cast(from, to, op) | Rvalue::TruncatingCast(from, to, op)
                 if (unsigned(from) || matches!(from, Ty::Bool)) && unsigned(to) => self.scalar(op)?,
+            Rvalue::Unary(UnaryOp::CountOnes, Ty::Int(IntTy::U64), op) => {
+                format!("(i64.popcnt {})", self.scalar(op)?)
+            }
             Rvalue::Unary(UnaryOp::TrailingZeros, Ty::Int(IntTy::U64), op) => {
                 format!("(i64.ctz {})", self.scalar(op)?)
             }

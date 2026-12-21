@@ -459,7 +459,8 @@ test("SIMD byte masks preserve lane order across 128-bit blocks", t => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const flags of [[], ["--optimize"]]) {
     const out = join(dir, "simd.wasm");
-    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "high_bits"]);
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "high_bits", "population"]);
+    assert.match(readFileSync(join(dir, "simd.wat"), "utf8"), /i64\.popcnt/);
     const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
     const base = api.__input_base.value;
     const view = new DataView(api.memory.buffer, base);
@@ -475,6 +476,11 @@ test("SIMD byte masks preserve lane order across 128-bit blocks", t => {
       assert.equal(view.getBigUint64(16, true), BigInt.asUintN(16, mask | (mask >> 16n)));
       assert.equal(view.getBigUint64(24, true), BigInt.asUintN(32, mask));
       assert.equal(view.getBigUint64(32, true), mask);
+      api["vectors::population"](base + 40, base + 32);
+      assert.equal(view.getUint32(40, true), i === 64 ? 64 : 1);
+      view.setBigUint64(32, (1n << BigInt(i)) - 1n, true);
+      api["vectors::population"](base + 40, base + 32);
+      assert.equal(view.getUint32(40, true), i);
     }
   }
 });
