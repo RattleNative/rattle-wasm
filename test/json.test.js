@@ -258,6 +258,48 @@ test("structural indexes agree with Akashi after edits to nested and escaped doc
   }
 });
 
+test("seeded mixed documents and 100,000 single-byte edits match Akashi", () => {
+  // xorshift32 keeps failures reproducible across runs and Node versions.
+  let seed = 26531;
+  const random = limit => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) % limit;
+  };
+  const pick = values => values[random(values.length)];
+  const whitespace = () => pick(["", "\t", " ", "\r\n", " ".repeat(random(50))]);
+  const number = () => pick(["0", "-0", "-1.25e-00024", "0.0E+003", "123456", String(random(123456))]);
+  function generate(depth) {
+    if (!depth || !random(4)) {
+      const digits = number();
+      const text = pick(['[true]\n"', "a".repeat(random(80)), '],"{\\', "雪☃🌲", "\0"]);
+      return pick(["true", "false", "null", digits, JSON.stringify(text)]);
+    }
+    const kind = random(3);
+    const parts = Array.from({ length: random(kind === 0 ? 30 : 4) }, () => {
+      if (kind === 0) return number();
+      const key = kind === 2 ? '"test"' + whitespace() + ":" + whitespace() : "";
+      return key + generate(depth - 1);
+    });
+    const inner = whitespace() + parts.join(whitespace() + "," + whitespace()) + whitespace();
+    return kind === 2 ? "{" + inner + "}" : "[" + inner + "]";
+  }
+  const symbols = Buffer.from('\r \t\n,+-.e[]{}012":\\');
+  for (let i = 0; i < 10000; i++) {
+    const bytes = Buffer.from(whitespace() + generate(4) + whitespace());
+    assert.equal(original.valid(bytes), true);
+    assert.equal(json.valid(bytes), true);
+    for (let j = 0; j < 10; j++) {
+      const at = random(bytes.length);
+      const saved = bytes[at];
+      bytes[at] = random(2) ? random(256) : pick(symbols);
+      assert.equal(json.valid(bytes), original.valid(bytes), "document " + i + ", edit " + j);
+      bytes[at] = saved;
+    }
+  }
+});
+
 test("batch framing counts blank lines, accepts CRLF, and never adds a trailing record", () => {
   for (const [text, records, valid, firstInvalid] of [
     ["", 0, 0, 0], ["\n", 1, 0, 1], ["1\n", 1, 1, 0], ["1\r\n2", 2, 2, 0],
