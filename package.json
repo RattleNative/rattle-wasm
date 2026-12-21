@@ -20,5 +20,6 @@
     "wabt": "1.0.39",
     "workerd": "1.20261216.1",
     "wrangler": "4.176.0"
-  }
+  },
+  "license": "Apache-2.0"
 }
