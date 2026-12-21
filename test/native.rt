@@ -2,7 +2,28 @@
 // truth tables for each MIR entry point in the order used by worker.test.js.
 use std::io::Write;
 
+fn check_router() {
+    use router::Kind;
+    let entries: &[router::Route<'_>] = &[
+        (b"/health", Kind::Exact, 0),
+        (b"/users", Kind::Param, 7),
+        (b"/users/me", Kind::Exact, 12),
+        (b"/assets", Kind::Wildcard, 8),
+        (b"/org", Kind::Segments(b":user/items/:item"), 9),
+    ];
+    for path in std::env::try_args().unwrap().skip(2) {
+        match router::lookup(entries, path.as_bytes()) {
+            Some((id, capture)) => println!("{} {}", id, std::str::from_utf8(capture).unwrap()),
+            None => println!("-"),
+        }
+    }
+}
+
 fn main() {
+    if std::env::try_args().unwrap().nth(1).as_deref() == Some("router") {
+        check_router();
+        return;
+    }
     let mut bytes = Vec::new();
     for state in 0..256usize {
         for byte in 0..256usize {

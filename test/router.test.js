@@ -1,0 +1,70 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createRouter } from "../examples/router/router.js";
+
+const mod = new WebAssembly.Module(readFileSync("build/router.wasm"));
+const routes = [
+  ["/health", "exact", 0],
+  ["/users", "param", 7],
+  ["/users/me", "exact", 12],
+  ["/assets", "wildcard", 8],
+  ["/org", "segments", 9, ":user/items/:item"],
+];
+
+test("direct Akashi lookup exports only memory and the requested function", () => {
+  assert.deepEqual(WebAssembly.Module.imports(mod), []);
+  assert.deepEqual(WebAssembly.Module.exports(mod), [
+    { name: "memory", kind: "memory" },
+    { name: "akashi::router::lookup", kind: "function" },
+  ]);
+  assert.equal(new WebAssembly.Instance(mod).exports.memory.buffer.byteLength, 131072);
+});
+
+test("route order, empty matches, and captured request bytes agree with native Rattle", () => {
+  const match = createRouter(mod, routes);
+  const paths = ["", "/", "/users/me", "/users/a%2Fb", "/assets", "/health", "/health/",
+    "/org/abc/items/42", "/org/abc/items/", "/org//items/x", "/org/abc/item/42",
+    "/org/abc/items/42/details", "/users/雪😀", "/assets/\uFEFFabc"];
+  for (const prefix of ["/health", "/users", "/assets", "/org", "/other"]) {
+    for (const part of ["", "a", "b/", "a/b", "雪", "//", "?", "items"]) {
+      for (const suffix of ["", "/", "/items/1", "/items/x/y"]) {
+        paths.push(prefix + "/" + part + suffix);
+      }
+    }
+  }
+  for (const length of [1, 15, 16, 17, 255, 256, 257, 1024, 8192]) {
+    const part = "x".repeat(length);
+    paths.push("/users/" + part, "/users/" + part + "/", "/org/" + part + "/items/y");
+  }
+  const expected = execFileSync("build/native/oracle", ["router", ...paths], { encoding: "utf8" });
+  const actual = paths.map(path => {
+    const hit = match(path);
+    return hit ? `${hit.id} ${hit.capture}\n` : "-\n";
+  }).join("");
+  assert.equal(actual, expected);
+  assert.deepEqual(match("/users/me"), { id: 7, capture: "me" });
+  assert.deepEqual(match("/assets"), { id: 8, capture: "" });
+  assert.deepEqual(match("/health"), { id: 0, capture: "" });
+  assert.equal(match("/health/"), null);
+});
+
+test("the adapter checks its inputs and snapshots each borrowed capture", () => {
+  assert.equal(createRouter(mod, [])("/health"), null);
+  const match = createRouter(mod, routes);
+  const first = match("/assets/a/b");
+  assert.throws(() => match("/assets/" + "x".repeat(65536)), RangeError);
+  assert.equal(match("/assets/next").capture, "next");
+  assert.equal(first.capture, "a/b");
+  assert.throws(() => createRouter(mod, [["/", "other", 0]]), TypeError);
+  assert.throws(() => createRouter(mod, [["/", "exact", -1]]), TypeError);
+  assert.throws(() => createRouter(mod, [["/", "segments", 3]]), TypeError);
+  assert.throws(() => createRouter(mod, Array(2000).fill(routes[0])), RangeError);
+  for (const length of [255, 256, 257, 1024]) {
+    const prefix = "x".repeat(length);
+    const route = createRouter(mod, [[prefix, "exact", Number.MAX_SAFE_INTEGER]]);
+    assert.equal(route(prefix).id, Number.MAX_SAFE_INTEGER);
+    assert.equal(route(prefix.slice(1) + "y"), null);
+  }
+});

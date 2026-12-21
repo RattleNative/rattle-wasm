@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "python3 tools/build.py",
-    "test": "npm run test:core && npm run test:worker",
+    "test": "npm run test:core && npm run test:router && npm run test:worker",
     "dev": "npm run build && wrangler dev --local",
     "bundle": "npm run build && wrangler deploy --dry-run --outdir dist",
     "deploy": "npm run build && wrangler deploy",
@@ -12,7 +12,9 @@
     "build:core": "tools/rt2wasm.sh examples/status/src/lib.rt status build/status.wasm classify",
     "test:core": "npm run build:core && node --test test/core.test.js",
     "test:worker": "npm run build && bash tools/native.sh && node --test test/body.test.js test/worker.test.js",
-    "bench": "npm run build && python3 bench/run.py && node bench/dispatch.js"
+    "bench": "npm run build && python3 bench/run.py && node bench/dispatch.js",
+    "build:router": "tools/rt2wasm.sh --memory \"${AKASHI:-../hono}/src/lib.rt\" akashi build/router.wasm router::lookup",
+    "test:router": "npm run build:router && bash tools/native.sh && node --test test/router.test.js"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
