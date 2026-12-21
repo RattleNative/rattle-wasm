@@ -51,6 +51,12 @@ def config(name, suite=SUITE):
         name = {"router": "direct", "large": "indexed", "json": "wasm"}[suite]
     if suite in ("json", "events"):
         entry = ROOT / (f"examples/{suite}/worker.js" if name in ("reference", "wasm") else f"bench/{suite}/{name}.js")
+    elif suite == "blocks" and name.startswith("hono-"):
+        entry = ROOT / f"bench/bytes/{name.removeprefix('hono-')}.js"
+    elif suite == "blocks":
+        example = name.removeprefix("prior-")
+        root = OUT / "blocks" if name.startswith("prior-") else ROOT
+        entry = root / f"examples/{example}/worker.js"
     elif suite == "lowering":
         entry = ROOT / ("bench/events/hono-stats.js" if name == "hono-stats" else "examples/reports/worker.js")
     elif suite == "boundary":
@@ -98,10 +104,19 @@ def config(name, suite=SUITE):
         if name != "hono-stats":
             wasm = ["reports"]
 
+    if suite == "blocks" and name.startswith("hono-"):
+        main = str(entry.relative_to(ROOT))
+    elif suite == "blocks":
+        main = f"examples/{example}/worker.js"
+        wasm = [example]
+
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     folder = "baseline/" if variant == "baseline" and suite != "json" else ""
     if suite == "lowering" and variant == "reports-before":
         folder = "lowering-baseline/"
+    # The grayscale comparison changes only the Fetch response constructor.
+    if suite == "blocks" and name.startswith("prior-") and example != "grayscale":
+        folder = "blocks/"
     for mod in wasm:
         # Both JSON builds use the same Fetch adapter and module specifier.
         file = f"json-{variant}" if suite == "json" and variant != "wasm" else mod

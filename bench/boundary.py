@@ -53,7 +53,7 @@ console.log(JSON.stringify([statsInputs[0].body, nestedInputs[0].body]));
             yield label, body, result
 
 
-def measure(path, body, expected, requests):
+def measure(path, body, expected, requests, route="/http/latency"):
     command = [BIN / "workerd", "serve", "--control-fd=1", path]
     if WORKERD_CPUS:
         command = ["taskset", "-c", WORKERD_CPUS, *command]
@@ -61,10 +61,10 @@ def measure(path, body, expected, requests):
     try:
         port = json.loads(proc.stdout.readline())["port"]
         conn = HTTPConnection("127.0.0.1", port, timeout=30)
-        answer = json.dumps(expected, separators=(",", ":")).encode()
+        answer = expected if isinstance(expected, bytes) else json.dumps(expected, separators=(",", ":")).encode()
 
         def post():
-            conn.request("POST", "/http/latency", body=body)
+            conn.request("POST", route, body=body)
             response = conn.getresponse()
             contents = response.read()
             if response.status != 200 or contents != answer:
