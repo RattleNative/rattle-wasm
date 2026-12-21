@@ -1,6 +1,8 @@
 # Specializing JSON Lines aggregation
 
-The [event matcher](../../examples/events/schema.rt) reads compact, flat ASCII records in one pass. It checks the first root `ok` and accumulates the first root `value` while validating its digits. A malformed row and a rejected row both count once and add nothing. This lets the matcher stop as soon as a row cannot qualify. Every contributing row must pass validation through its last byte.
+This study used the [hand-written matcher](https://github.com/RattleNative/rattle-wasm/blob/5f6f10e/examples/events/schema.rt). See the [generated matcher study](reports.md) for the current code.
+
+The event matcher reads compact, flat ASCII records in one pass. It checks the first root `ok` and accumulates the first root `value` while validating its digits. A malformed row and a rejected row both count once and add nothing. This lets the matcher stop as soon as a row cannot qualify. Every contributing row must pass validation through its last byte.
 
 The [general scanner](../../examples/json/scan.rt) remains the fallback and the control. The control build sends every row to that scanner and shares the same line splitting, ABI, and streaming adapter. Field selection always uses the general scanner.
 

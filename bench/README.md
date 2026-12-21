@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [generated matcher comparison](events/reports.md) measures three compile-time rules against the general scanner and compares the original event rule with its hand-written implementation.
+
 The [event processing study](events/README.md) measures field extraction, filtering, and aggregation on JSON and JSON Lines in Hono, plain JS, and Rattle Wasm.
 
 The [JSON validation study](json/README.md) compares Hono, plain JavaScript, original Akashi, and two versions of the SIMD scanner on single documents and batches of 256 records. It measures how structural indexing affects validation, end-to-end HTTP throughput, CPU time, and memory.
