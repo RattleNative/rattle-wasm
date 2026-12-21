@@ -1,6 +1,6 @@
 # Compile-time JSON Lines reports
 
-Declare one or more filters and a reduction in Rattle. The [event_schema! macro](../events/schema.rt) generates a matcher for each report. The [Worker](worker.js) resolves the report and its operation at startup. All six reports share one Wasm instance and one 64 KiB page.
+Declare one or more filters and a reduction in Rattle. The [event_schema! macro](../events/schema.rt) generates a matcher for each report. The [Worker](worker.js) resolves the report and its operation at startup. All seven reports share one Wasm instance and one 64 KiB page.
 
 | POST endpoint | Required root fields | Reduction | Declaration |
 | --- | --- | --- | --- |
@@ -10,12 +10,32 @@ Declare one or more filters and a reduction in Rattle. The [event_schema! macro]
 | `/http/uncached-errors` | `status` is 500–599 and `cached` is false | Count rows | [outages.rt](outages.rt) |
 | `/http/fastest` | `status` is 200–299 | Minimum `duration_ms` | [fastest.rt](fastest.rt) |
 | `/http/slowest-uncached` | `cached` is false and `status` is 200–299 | Maximum `duration_ms` | [slowest.rt](slowest.rt) |
+| `/http/latency` | `cached` is false and `status` is 200–299 | Count, sum, minimum, and maximum of `duration_ms` | [latency.rt](latency.rt) |
 
-The [field endpoint](../events/README.md#api-contract) remains available. Each report returns `records` for all input lines, `matched` for qualifying rows, and a result named after the operation.
+The [field endpoint](../events/README.md#api-contract) remains available. Each report returns `records` for all input lines, `matched` for qualifying rows, and the requested result fields.
 
 - `count` equals `matched`. A qualifying row needs only the filter fields.
 - `sum`, `min`, and `max` also require a valid unsigned value in the specified field.
 - With no matches, `count` and `sum` return zero. Both `min` and `max` return JSON `null`. Zero is a valid measurement.
+
+## One-pass statistics
+
+Use `stats` to compute four results over the same measurements in one scan.
+
+```rust
+#![dialect(Rattle)]
+
+crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"duration_ms");
+```
+
+Each matching row must have a valid `duration_ms`. A missing or invalid reading contributes to `records` only. The `count` and `matched` values are identical. A standalone `count` rule with the same predicates would also include rows without a duration.
+
+```sh
+printf '%s\n' '{"cached":false,"status":200,"duration_ms":37}' '{"cached":false,"status":201}' '{"cached":false,"status":299,"duration_ms":7}' |
+  curl -sS --data-binary @- http://localhost:8787/http/latency
+```
+
+The result is `{"records":3,"matched":2,"count":2,"sum":44,"min":7,"max":37}`. If no measurements qualify, the sum and counts are zero except for `records`, which still reflects the input. Both extrema are `null`.
 
 ## Run locally
 
@@ -72,7 +92,7 @@ The build always includes the original event exports. The [binding](../events/bi
 
 - Use `b"key" == true`, `b"key" == false`, or `b"key" in 500..=599`. A numeric range must be ordered and fit in u32. Use unsuffixed decimal bounds.
 - Join up to 31 predicates with `&&`. All must match. The first decoded occurrence of each root key wins, in any order. Later duplicates cannot repair a failed check.
-- Choose one reduction per module. Use `count` alone or give `sum`, `min`, or `max` a field name such as `max b"duration_ms"`.
+- Choose one reduction per module. Use `count` alone or give `sum`, `min`, `max`, or `stats` a field name such as `max b"duration_ms"`.
 - All names must be distinct, nonempty printable ASCII byte strings without double quotes or backslashes. JSON input keys may include Unicode escapes. A dot has no path semantics.
 - Range filters and numeric reductions require canonical unsigned integer tokens in the u32 range. A decimal, exponent, negative sign, or quoted number disqualifies the row.
 
@@ -80,8 +100,8 @@ The build always includes the original event exports. The [binding](../events/bi
 
 The Rattle frontend computes the minimum row length, key masks, and first eight bytes of each quoted key and colon. Longer names require an exact suffix check. The matcher tracks accepted predicates in a u32 bit mask. The general scanner reserves the high bit to record rejection. Both scanners validate each contributing record through the final byte. A line over 32,456 bytes cancels the upload and returns 413 even if its filter would fail.
 
-Each custom module exports `operation`, `prefix`, and `aggregate`. The [binding](../events/binding.js) reads the operation code once when registering the route. The original event module keeps its sum-only interface. Each synchronous call returns two counts and a numeric result. A prefix call also returns the number of complete bytes consumed. The binding uses the match count to distinguish an empty minimum or maximum from a real zero.
+Each custom module exports `operation`, `prefix`, and `aggregate`. The [binding](../events/binding.js) reads the operation code once when registering the route. The original event module keeps its sum-only interface. Each scalar call returns two counts and a numeric result. For `stats`, the five result words hold the record count, match count, sum, minimum, and maximum. The binding reads them from key scratch to keep the input descriptor intact. A prefix call also returns the number of complete bytes consumed. The binding uses the match count to distinguish an empty minimum or maximum from a real zero.
 
-The [stream reader](../events/stream.js) keeps one 32,457-byte window per upload. It adds sums with `BigInt` to preserve the exact decimal output, adds counts, and merges extrema only from windows with matches. No request holds a Wasm view across an asynchronous read.
+The [stream reader](../events/stream.js) keeps one 32,457-byte window per upload. It adds sums with `BigInt` to preserve the exact decimal output, adds match counts, and merges extrema only from windows with matches. No request holds a Wasm view across an asynchronous read.
 
-See the [differential and workerd tests](../../test/reports.test.js) and [paired benchmarks](../../bench/events/reductions.md).
+See the [differential and workerd tests](../../test/reports.test.js), [scalar benchmarks](../../bench/events/reductions.md), and [one-pass results on Cloudflare and Node.js](../../bench/events/stats.md).

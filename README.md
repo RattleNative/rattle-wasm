@@ -112,15 +112,15 @@ The first response preserves the integer exactly. The second returns `{"records"
 
 ## Compile-time JSON Lines reports
 
-The [reports Worker](examples/reports/README.md) shares one Wasm page across six report routes. Combine root-field predicates with `&&` and choose `count`, `sum`, `min`, or `max`. For example, `POST /http/uncached-errors` counts server errors that missed the cache.
+The [reports Worker](examples/reports/README.md) shares one Wasm page across seven report routes. Combine root-field predicates with `&&` and choose `count`, `sum`, `min`, `max`, or `stats`. For example, `POST /http/latency` computes all four statistics for successful uncached requests in one scan.
 
 ```rust
 #![dialect(Rattle)]
 
-crate::event_schema!(b"status" in 500..=599 && b"cached" == false, count);
+crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"duration_ms");
 ```
 
-Run `npm run dev:reports` with the same Akashi setup. See [how to add a route](examples/reports/README.md#add-a-report) and the [Wasm and JavaScript benchmarks](bench/events/reductions.md).
+Run `npm run dev:reports` with the same Akashi setup. See [how to add a route](examples/reports/README.md#add-a-report) and the [Hono and Wasm comparison on Cloudflare](bench/events/stats.md).
 
 ## Akashi Worker
 
@@ -184,7 +184,9 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Field selection and native comparison](test/events.test.js), [streaming reductions and workerd](test/reports.test.js). Requires the Rattle build tree and Akashi. |
 | `npm run bundle:staging` | Build two [gated staging Workers](bench/staging/README.md) and perform dry runs. Requires the Cloudflare CLI and Akashi. |
-| `npm run bundle:reports` | Build the six-rule [reports Worker](examples/reports/README.md) and run a Wrangler dry run. Requires Akashi. |
+| `npm run bundle:reports` | Build the seven-rule [reports Worker](examples/reports/README.md) and run a Wrangler dry run. Requires Akashi. |
+| `npm run bundle:stats` | Build and dry-run both [staging Workers for one-pass statistics](bench/events/stats.md). Requires the Cloudflare CLI and Akashi. |
+| `npm run bench:stats` | [Compare one scan, three scans, four scans, and JavaScript](bench/events/stats.md). Requires Akashi. |
 | `npm run bench:reports` | [Compare specialized and generic Wasm, JavaScript, and the original matcher](bench/events/reductions.md). Requires Akashi and the baseline Git commit. |
 | `npm run bench:schema` | [Compare the specialized matcher, generic scanner, JS, and input copies](bench/events/schema.md). Requires Akashi, Python 3, and Linux procfs. |
 | `npm run bench:stream` | [Streaming throughput, CPU, and peak RSS](bench/events/stream.md) from 16 KiB through 32 MiB. Requires Akashi, Python 3, and Linux procfs. |
