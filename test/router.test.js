@@ -68,3 +68,26 @@ test("the adapter checks its inputs and snapshots each borrowed capture", () => 
     assert.equal(route(prefix.slice(1) + "y"), null);
   }
 });
+
+test("workerd uses a single direct MIR module for GET routing", async t => {
+  const { createTestHarness } = await import("wrangler");
+  const server = createTestHarness({ workers: [{ configPath: "./wrangler.router.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  const get = path => fetch(new URL(path, url));
+  for (const [path, id, capture] of [
+    ["/health", 0, ""],
+    ["/users/a%2Fb?ignore=1", 7, "a%2Fb"],
+    ["/assets/css/app.css", 8, "css/app.css"],
+    ["/org/a/items/b", 9, "a/items/b"],
+  ]) {
+    const res = await get(path);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { id, capture });
+  }
+  assert.equal((await get("/users/")).status, 404);
+  assert.equal((await get("/" + "a".repeat(8192))).status, 414);
+  const post = await fetch(new URL("/health", url), { method: "POST" });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get("Allow"), "GET");
+});

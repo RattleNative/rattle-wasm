@@ -14,7 +14,9 @@
     "test:worker": "npm run build && bash tools/native.sh && node --test test/body.test.js test/worker.test.js",
     "bench": "npm run build && python3 bench/run.py && node bench/dispatch.js",
     "build:router": "tools/rt2wasm.sh --memory \"${AKASHI:-../hono}/src/lib.rt\" akashi build/router.wasm router::lookup",
-    "test:router": "npm run build:router && bash tools/native.sh && node --test test/router.test.js"
+    "test:router": "npm run build:router && bash tools/native.sh && node --test test/router.test.js",
+    "bundle:router": "npm run build:router && wrangler deploy --config wrangler.router.jsonc --dry-run --outdir dist/router",
+    "dev:router": "npm run build:router && wrangler dev --config wrangler.router.jsonc --local"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
