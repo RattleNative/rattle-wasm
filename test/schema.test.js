@@ -38,6 +38,10 @@ test("event specialization preserves totals across single-byte mutations and tru
 
 test("specialized and generic windows agree on partial lines, rejected rows, and fallback syntax", () => {
   const rows = [
+    '  { "ok" : true, "value" : 5 } ', '{"ok": true,"value": 42}', '{"ok":0,"ok":true,"value":3}',
+    '{"value" : 1,"value":2,"ok":true}', '{"ok":true,"value":6,"z":1.5e2}',
+    '{"ok":true,"value":1,"n":' + "9".repeat(1000) + "}",
+    '{"ok":true,"value":1,"s":"' + "a".repeat(bodyLimit - 30) + '"}',
     "", "true", "{}", "[]", '{"ok":true,"value":1,"ok":false}',
     '{"ok":true,"value":1,"value":-1}', '{"ok":true,"value":-1,"value":1}',
     '{"value":7,"ok":false,"ok":true}', '{"ok": "true","value":1}',

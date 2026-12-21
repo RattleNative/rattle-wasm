@@ -84,6 +84,21 @@ test("optimized and raw modules agree with native Akashi field selection", t => 
       ]) rows.push(Buffer.from(prefix + body + "}"));
     }
   }
+  // Exercise both sides of the short ASCII string cutoff against native Akashi.
+  for (const size of [0, 1, 30, 31, 32, 33, 64]) {
+    const text = "x".repeat(size);
+    for (const space of ["", " ", "\t", "\r "]) {
+      for (const value of ["0", "01", "-0", "1.0", "4294967295", "4294967296", '"42"']) {
+        for (const body of [
+          `"ok":${space}true,"value":${space}${value},"${text}":0`,
+          `"value":${value},"key":"${text}","ok":true`,
+          `"ok":true,"value":${value},"ok":false,"value":42`,
+          `"ok":true,"value":${value},"key":"${text}","ignored":00`,
+          `"ok":false,"ok":true,"value":${value}`,
+        ]) rows.push(Buffer.from(space + "{" + space + body + "}" + space));
+      }
+    }
+  }
   const input = Buffer.concat(rows.flatMap(row => {
     const length = Buffer.alloc(4);
     length.writeUInt32LE(row.length);

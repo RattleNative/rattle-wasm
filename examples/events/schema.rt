@@ -1,3 +1,95 @@
 #![dialect(Rattle)]
 
-pub(crate) use crate::events::generic as reading;
+use crate::events::{generic, MISSING};
+
+// Skip an unescaped ASCII string. Return zero for the general scanner to
+// handle escapes, UTF-8, control bytes, or a missing closing quote.
+fn string_end(bytes: &[u8], mut pos: usize) -> usize {
+    // Leave long strings to the SIMD scanner before walking their contents.
+    let limit = (pos + 32).min(bytes.len());
+    while pos < limit {
+        let byte = bytes[pos];
+        pos += 1;
+        if byte == b'"' { return pos; }
+        if byte < 32 || byte >= 128 || byte == b'\\' { return 0; }
+    }
+    0
+}
+
+fn spaces(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() && crate::grammar::space(bytes[pos]) { pos += 1; }
+    pos
+}
+
+// A single load recognizes the two hot keys, including a literal colon.
+// Discard the high three bytes when testing the shorter key.
+const OK: u64 = u64::from_le_bytes(*b"\"ok\":\0\0\0");
+const VALUE: u64 = u64::from_le_bytes(*b"\"value\":");
+
+// Validate flat ASCII events without a stack. Only a complete object may
+// contribute a value. A rejected or malformed row still counts once.
+pub(crate) fn reading(bytes: &[u8]) -> u64 {
+    // The shortest possible match is {"ok":true,"value":0}.
+    if bytes.len() < 21 { return MISSING; }
+    let mut pos = spaces(bytes, 0);
+    if pos == bytes.len() || bytes[pos] != b'{' { return MISSING; }
+    let mut ok = false;
+    let mut value = MISSING;
+    loop {
+        pos = spaces(bytes, pos + 1);
+        let word = if let Some((key, _)) = bytes[pos..].split_first_chunk::<8>() {
+            u64::from_le_bytes(*key)
+        } else {
+            0
+        };
+        if !ok && word == u64::from_le_bytes(*b"\"ok\":fal") { return MISSING; }
+        if !ok && word & 0xffffffffff == OK {
+            pos = spaces(bytes, pos + 5);
+            // Once the first ok cannot be true, no suffix can qualify.
+            if bytes.len() - pos < 4 || bytes[pos] != b't' || bytes[pos + 1] != b'r'
+                || bytes[pos + 2] != b'u' || bytes[pos + 3] != b'e' { return MISSING; }
+            pos += 4;
+            ok = true;
+        } else if value == MISSING && word == VALUE {
+            pos = spaces(bytes, pos + 8);
+            if pos == bytes.len() || bytes[pos] < b'0' || bytes[pos] > b'9' { return MISSING; }
+            value = (bytes[pos] - b'0') as u64;
+            pos += 1;
+            // A zero must be followed by a delimiter or whitespace.
+            if value != 0 {
+                while pos < bytes.len() && bytes[pos] >= b'0' && bytes[pos] <= b'9' {
+                    value = value * 10 + (bytes[pos] - b'0') as u64;
+                    if value > 4294967295 { return MISSING; }
+                    pos += 1;
+                }
+            }
+        } else {
+            if pos == bytes.len() || bytes[pos] != b'"' { return MISSING; }
+            pos = string_end(bytes, pos + 1);
+            // Fall back on whitespace before a colon so a target name
+            // missed by the word comparisons can never be skipped.
+            if pos == 0 || pos == bytes.len() || bytes[pos] != b':' { return generic(bytes); }
+            pos = spaces(bytes, pos + 1);
+            if pos == bytes.len() { return MISSING; }
+            let byte = bytes[pos];
+            if byte == b'"' {
+                pos = string_end(bytes, pos + 1);
+                if pos == 0 { return generic(bytes); }
+            } else if byte >= b'0' && byte <= b'9' {
+                pos += 1;
+                if byte != b'0' {
+                    while pos < bytes.len() && bytes[pos] >= b'0' && bytes[pos] <= b'9' { pos += 1; }
+                }
+            } else {
+                return generic(bytes);
+            }
+        }
+        if pos < bytes.len() && bytes[pos] <= 32 { pos = spaces(bytes, pos); }
+        if pos == bytes.len() { return MISSING; }
+        if bytes[pos] == b'}' {
+            if ok && (pos + 1 == bytes.len() || spaces(bytes, pos + 1) == bytes.len()) { return value; }
+            return MISSING;
+        }
+        if bytes[pos] != b',' { return generic(bytes); }
+    }
+}
