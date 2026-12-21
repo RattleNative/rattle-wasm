@@ -236,6 +236,74 @@ test("a byte reader uses bounded views and keeps request state outside Wasm", as
   }));
 });
 
+test("length hints bound the first read without changing EOF or line framing", async () => {
+  const { createWorker } = await import("../examples/events/fetch.js");
+  const worker = createWorker(events);
+  const line = Buffer.from('{"ok":true,"value":7,"tag":"雪"}\n');
+  const full = bodyLimit + 1;
+
+  async function run(bytes, hint, expectedReads, status = 200) {
+    const reads = [];
+    let offset = 0;
+    let canceled = false;
+    let released = false;
+    const body = {
+      getReader({ mode }) {
+        assert.equal(mode, "byob");
+        return {
+          async readAtLeast(n, target) {
+            reads.push([target.buffer.byteLength, n]);
+            const start = target.byteOffset;
+            const count = bytes.copy(target, 0, offset, offset + n);
+            offset += count;
+            return { value: new Uint8Array(target.buffer.transfer(), start, count), done: count === 0 };
+          },
+          cancel() { canceled = true; },
+          releaseLock() { released = true; },
+        };
+      },
+    };
+    const headers = new Headers();
+    if (hint !== null) headers.set("Content-Length", hint);
+    const response = await worker.fetch({ url: "https://example.org/events", method: "POST", body, headers });
+    assert.equal(response.status, status);
+    assert.deepEqual(reads, expectedReads, String(hint));
+    assert.equal(canceled, status === 413);
+    assert.equal(released, true);
+    if (status === 200) assert.deepEqual(await response.json(), events.aggregate(bytes));
+  }
+
+  const n = line.length + 1;
+  await run(line, line.length, [[n, n]]);
+  await run(line, 1000, [[1001, 1001]]);
+  await run(line, 1, [[2, 2], [full, full - 2]]);
+  await run(line, line.length - 1, [[n - 1, n - 1], [full, full - n + 1]]);
+  for (const hint of [null, 0, -1, "x", "1.5", "1e999", bodyLimit, bodyLimit + 9999]) {
+    await run(line, hint, [[full, full]]);
+  }
+  await run(Buffer.alloc(full, 32), 1, [[2, 2], [full, full - 2]], 413);
+});
+
+test("underestimated byte and regular streams grow once and still enforce the maximum line", async () => {
+  const row = '{"ok":true,"value":17,"tag":"雪"}\n';
+  const bytes = Buffer.from(row.repeat(3000));
+  for (const stream of [new Blob([bytes]).stream(), new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes.subarray(0, 3));
+      controller.enqueue(bytes.subarray(3));
+      controller.close();
+    },
+  })]) {
+    const response = await aggregateStream(stream, events, "2");
+    assert.deepEqual(await response.json(), { records: 3000, matched: 3000, sum: 51000 });
+    assert.equal(stream.locked, false);
+  }
+  const over = new ReadableStream({
+    start(controller) { controller.enqueue(Buffer.alloc(bodyLimit + 1)); },
+  });
+  assert.equal((await aggregateStream(over, events, "2")).status, 413);
+});
+
 test("streaming preserves the exact numeric token above the JS safe integer range", async () => {
   const row = '{"ok":true,"value":4294967295}\n';
   const block = Buffer.from(row.repeat(1024));

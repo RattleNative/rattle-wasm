@@ -13,5 +13,5 @@ app.post("/field", async c => {
   if (status !== 200) return c.body(null, status);
   return c.body(body, 200, { "Content-Type": "application/json" });
 });
-app.post("/events", c => aggregateStream(c.req.raw.body, js));
+app.post("/events", c => aggregateStream(c.req.raw.body, js, c.req.raw.headers.get("Content-Length")));
 export default app;

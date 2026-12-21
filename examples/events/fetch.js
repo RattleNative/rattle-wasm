@@ -16,7 +16,7 @@ export function createWorker(kernel, schemas = {}) {
       if (request.method !== "POST") {
         return new Response(null, { status: 405, headers: { Allow: "POST" } });
       }
-      if (report) return aggregateStream(request.body, report);
+      if (report) return aggregateStream(request.body, report, request.headers.get("Content-Length"));
       const key = url.searchParams.get("key");
       if (key === null) return new Response(null, { status: 400 });
       // Finish all asynchronous reads before touching the shared Wasm instance.

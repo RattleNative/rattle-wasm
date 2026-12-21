@@ -1,6 +1,6 @@
 // Keep every byte that survives an await in request-owned storage. Wasm
 // scratch is shared across requests and cannot be passed to a BYOB reader.
-export async function aggregateStream(body, kernel) {
+export async function aggregateStream(body, kernel, lengthHint) {
   const size = kernel.capacity + 1;
   let records = 0;
   let matched = 0;
@@ -22,7 +22,15 @@ export async function aggregateStream(body, kernel) {
     if ((stats || operation === "max") && (max === null || part.max > max)) max = part.max;
   }
 
-  function consume() {
+  function makeRoom() {
+    // Content-Length only sizes the first allocation. Preserve every byte
+    // and return to the regular line limit if the producer underestimated.
+    if (block.length < size) {
+      const full = new Uint8Array(size);
+      full.set(block);
+      block = full;
+      return true;
+    }
     const part = kernel.prefix(block);
     if (!part.consumed) return false;
     add(part);
@@ -32,7 +40,10 @@ export async function aggregateStream(body, kernel) {
   }
 
   if (body) {
-    block = new Uint8Array(size);
+    // One extra byte lets readAtLeast report EOF on an exact length.
+    const length = Number(lengthHint);
+    const small = Number.isInteger(length) && length > 0 && length < kernel.capacity;
+    block = new Uint8Array(small ? length + 1 : size);
     let reader;
     let byob = true;
     try {
@@ -54,8 +65,8 @@ export async function aggregateStream(body, kernel) {
           block = new Uint8Array(value.buffer);
           used += value.length;
           // A short readAtLeast means EOF, even when done is still false.
-          if (done || (reader.readAtLeast && used < size)) break;
-          if (used === size && !consume()) {
+          if (done || (reader.readAtLeast && used < block.length)) break;
+          if (used === block.length && !makeRoom()) {
             await reader.cancel();
             return new Response(null, { status: 413 });
           }
@@ -65,11 +76,11 @@ export async function aggregateStream(body, kernel) {
           const { value, done } = await reader.read();
           if (done) break;
           for (let offset = 0; offset < value.length;) {
-            const count = Math.min(size - used, value.length - offset);
+            const count = Math.min(block.length - used, value.length - offset);
             block.set(value.subarray(offset, offset + count), used);
             offset += count;
             used += count;
-            if (used === size && !consume()) {
+            if (used === block.length && !makeRoom()) {
               await reader.cancel();
               return new Response(null, { status: 413 });
             }
