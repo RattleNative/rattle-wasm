@@ -25,7 +25,8 @@
     "test:examples": "npm run build:examples && bash tools/examples-native.sh && node --test test/examples-native.test.js test/examples.test.js",
     "bundle:examples": "bash tools/examples.sh bundle",
     "test:examples:wasm": "npm run build:examples && node --test test/examples.test.js",
-    "dev:example": "bash tools/examples.sh dev"
+    "dev:example": "bash tools/examples.sh dev",
+    "bench:examples": "npm run build:examples && node bench/examples.js"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
