@@ -8,11 +8,11 @@ mkdir -p "$out"
 akashi=${AKASHI:-$root/../hono}
 src="$akashi/src"
 cp "$src"/*.rt "$out/"
-cp "$root/worker/routes.rt" "$root/examples/response/reply.rt" "$out/"
+cp "$root/worker/routes.rt" "$root/examples/response/reply.rt" "$root/examples/json/batch.rt" "$out/"
 sed -E -i 's/^fn (advance|string_step|marker|space)\(/pub(crate) fn \1(/' "$out/grammar.rt"
 {
     cat "$src/lib.rt"
-    printf '\nmod reply;\nmod routes;\nfn service() -> Service {\n'
+    printf '\nmod batch;\nmod reply;\nmod routes;\nfn service() -> Service {\n'
     sed -n '/let mut app = App::new();/,/serve_workers(\&app.compile(), 2)/{ /serve_workers/!p; }' "$akashi/examples/hello/src/main.rt"
     printf '    routes::register(&mut app);\n    app.compile()\n}\n'
     cat "$root/test/native.rt"
