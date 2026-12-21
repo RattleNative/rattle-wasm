@@ -18,15 +18,21 @@ SUITES = {
     "large": ["regexp256", "trie256", "indexed"],
 }
 SUITE = sys.argv[1].removeprefix("--") if len(sys.argv) > 1 else "app"
-VARIANTS = SUITES[SUITE]
+VARIANTS = SUITES[SUITE].copy()
+if "--baseline" in sys.argv[2:]:
+    if SUITE == "app":
+        raise ValueError("The baseline comparison requires --router or --large")
+    VARIANTS.append("baseline")
 ROUNDS = int(os.getenv("ROUNDS", "3"))
 COUNT = int(os.getenv("COUNT", "20000"))
 CLIENTS = int(os.getenv("CLIENTS", "12"))
 
 
 def config(name):
-    # Compile the actual adapter twice. The Rust control differs only in
-    # where the four JSON leaf functions are compiled.
+    # The paired comparison changes only the embedded Wasm module.
+    variant = name
+    if name == "baseline":
+        name = "direct" if SUITE == "router" else "indexed"
     if SUITE == "large":
         entry = ROOT / f"bench/lookup/{name}.js"
     elif name == "direct":
@@ -49,8 +55,9 @@ def config(name):
             "rust": ["rust"]}.get(name, [])
     main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
-    modules += [f'(name = "build/{mod}.wasm", wasm = embed "{mod}.wasm")' for mod in wasm]
-    path = OUT / f"{name}.capnp"
+    folder = "baseline/" if variant == "baseline" else ""
+    modules += [f'(name = "build/{mod}.wasm", wasm = embed "{folder}{mod}.wasm")' for mod in wasm]
+    path = OUT / f"{variant}.capnp"
     path.write_text(f'''using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "app", worker = (
@@ -108,6 +115,9 @@ def main():
                   workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                   go=sp.check_output([go, "version"], text=True).strip())
     filename = "http.json" if SUITE == "app" else f"{SUITE}-http.json"
+    if "baseline" in VARIANTS:
+        report["baseline"] = (OUT / "baseline/revision").read_text().strip()
+        filename = "paired-" + filename
     (OUT / filename).write_text(json.dumps(report, indent=2) + "\n")
     for name, runs in results.items():
         print(name, "median peak RSS KiB", statistics.median(r["peak_kib"] for r in runs))
