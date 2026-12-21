@@ -62,7 +62,7 @@ The [POST handler](post.js) finishes asynchronous input reads before accessing W
 
 - `npm run test:examples:wasm` runs HTTP tests in local workerd and recompiles both byte workloads under the other memory profile. The tests compare results and mutations across both layouts.
 - `npm run test:examples` also compiles the same sources with the native Rattle baseline compiler. This requires the bootstrapped Rattle tree. The [native driver](../test/examples.rt) uses the unproved linker. These comparisons test behavior and provide no proof of Wasm correctness.
-- `npm run bench:examples` checks equivalent JS outputs, then measures warmed kernels, including Wasm data transfers. See the [benchmark notes](../bench/README.md#standalone-worker-kernels).
+- `npm run bench:examples` checks equivalent JS outputs, then measures warmed kernels, including Wasm data transfers. See the [benchmark notes](../bench/backend.md#paired-nodejs-measurements).
 
 ## Deploy one Worker
 

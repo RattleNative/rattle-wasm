@@ -64,4 +64,4 @@ Use `createRouter(module, entries, { indexed: true })` for large tables with man
 
 Empty, relative, or non-ASCII prefixes disable filtering for the whole table. Tables with a single group also use linear lookup. The default four-route Worker leaves the index off. The [large-table benchmark](../../bench/lookup/README.md) enables it. This adapter index is separate from Akashi's radix tree.
 
-See [native differential tests](../../test/router.test.js) and [local HTTP results](../../bench/README.md#direct-mir-routing).
+See [native differential tests](../../test/router.test.js) and [local HTTP results](../../bench/backend.md#hono-and-end-to-end-http).

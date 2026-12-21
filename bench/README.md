@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+Start with the [current backend results](backend.md) for paired measurements of Akashi, Hono, and three standalone examples. The standalone and direct routing measurements below document earlier versions.
+
 In the compatibility Worker benchmark, Hono JS had higher throughput on all four routes. The hybrid Worker used about 3% less peak process memory. These results cover a specific Akashi compatibility build. They cannot predict the performance of a complete Rattle backend.
 
 ## Standalone Worker kernels

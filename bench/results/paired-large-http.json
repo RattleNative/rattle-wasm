@@ -1,0 +1,500 @@
+{
+  "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "kernel": "7.3.8-4-omarchy",
+  "clients": 12,
+  "requests": 20000,
+  "rounds": 8,
+  "runs": {
+    "regexp256": [
+      {
+        "initial_kib": 64816,
+        "peak_kib": 101576,
+        "end_private_kib": 98532,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.6081828,
+            "p50_us": 180.238,
+            "p95_us": 299.532,
+            "path": "rotating hits",
+            "rps": 58830.48802031243
+          }
+        ]
+      },
+      {
+        "initial_kib": 64524,
+        "peak_kib": 100696,
+        "end_private_kib": 97672,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.83192685,
+            "p50_us": 184.276,
+            "p95_us": 301.415,
+            "path": "rotating hits",
+            "rps": 58247.68356097819
+          }
+        ]
+      },
+      {
+        "initial_kib": 64252,
+        "peak_kib": 101032,
+        "end_private_kib": 98036,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.754383099999998,
+            "p50_us": 180.759,
+            "p95_us": 282.499,
+            "path": "rotating hits",
+            "rps": 58738.560283584135
+          }
+        ]
+      },
+      {
+        "initial_kib": 64776,
+        "peak_kib": 102228,
+        "end_private_kib": 99128,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.52687675,
+            "p50_us": 196.619,
+            "p95_us": 333.736,
+            "path": "rotating hits",
+            "rps": 52696.959510328044
+          }
+        ]
+      },
+      {
+        "initial_kib": 64480,
+        "peak_kib": 103604,
+        "end_private_kib": 100568,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 18.1864762,
+            "p50_us": 204.093,
+            "p95_us": 351.479,
+            "path": "rotating hits",
+            "rps": 50873.09020607013
+          }
+        ]
+      },
+      {
+        "initial_kib": 64580,
+        "peak_kib": 101472,
+        "end_private_kib": 98444,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.6369565,
+            "p50_us": 195.697,
+            "p95_us": 337.002,
+            "path": "rotating hits",
+            "rps": 52256.631155507486
+          }
+        ]
+      },
+      {
+        "initial_kib": 64468,
+        "peak_kib": 100988,
+        "end_private_kib": 97948,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.6107192,
+            "p50_us": 180.95,
+            "p95_us": 289.122,
+            "path": "rotating hits",
+            "rps": 59162.058363849785
+          }
+        ]
+      },
+      {
+        "initial_kib": 64100,
+        "peak_kib": 103236,
+        "end_private_kib": 100216,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.13143845,
+            "p50_us": 195.236,
+            "p95_us": 328.306,
+            "path": "rotating hits",
+            "rps": 53856.00122955405
+          }
+        ]
+      }
+    ],
+    "trie256": [
+      {
+        "initial_kib": 64808,
+        "peak_kib": 106644,
+        "end_private_kib": 103544,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.66739015,
+            "p50_us": 177.723,
+            "p95_us": 257.513,
+            "path": "rotating hits",
+            "rps": 58954.491091671305
+          }
+        ]
+      },
+      {
+        "initial_kib": 65936,
+        "peak_kib": 109440,
+        "end_private_kib": 106432,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.73648655,
+            "p50_us": 177.443,
+            "p95_us": 265.118,
+            "path": "rotating hits",
+            "rps": 58810.90651554741
+          }
+        ]
+      },
+      {
+        "initial_kib": 64700,
+        "peak_kib": 108092,
+        "end_private_kib": 105120,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.89227705,
+            "p50_us": 179.767,
+            "p95_us": 279.625,
+            "path": "rotating hits",
+            "rps": 58068.03237317194
+          }
+        ]
+      },
+      {
+        "initial_kib": 65152,
+        "peak_kib": 110748,
+        "end_private_kib": 107696,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.92128985,
+            "p50_us": 220.594,
+            "p95_us": 358.512,
+            "path": "rotating hits",
+            "rps": 44334.42079608508
+          }
+        ]
+      },
+      {
+        "initial_kib": 64468,
+        "peak_kib": 107612,
+        "end_private_kib": 104560,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.43434395,
+            "p50_us": 186.951,
+            "p95_us": 271.419,
+            "path": "rotating hits",
+            "rps": 56291.0080521388
+          }
+        ]
+      },
+      {
+        "initial_kib": 64948,
+        "peak_kib": 107168,
+        "end_private_kib": 104196,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.5711976,
+            "p50_us": 175.89,
+            "p95_us": 256.622,
+            "path": "rotating hits",
+            "rps": 59291.4530249856
+          }
+        ]
+      },
+      {
+        "initial_kib": 64236,
+        "peak_kib": 106172,
+        "end_private_kib": 103260,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.65783135,
+            "p50_us": 179.517,
+            "p95_us": 255.46,
+            "path": "rotating hits",
+            "rps": 59152.370837522714
+          }
+        ]
+      },
+      {
+        "initial_kib": 64308,
+        "peak_kib": 107716,
+        "end_private_kib": 104668,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.27637265,
+            "p50_us": 184.186,
+            "p95_us": 273.673,
+            "path": "rotating hits",
+            "rps": 56743.68702933169
+          }
+        ]
+      }
+    ],
+    "indexed": [
+      {
+        "initial_kib": 63416,
+        "peak_kib": 117120,
+        "end_private_kib": 114076,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.784672099999998,
+            "p50_us": 184.626,
+            "p95_us": 280.626,
+            "path": "rotating hits",
+            "rps": 55199.3382791646
+          }
+        ]
+      },
+      {
+        "initial_kib": 64020,
+        "peak_kib": 116276,
+        "end_private_kib": 113248,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.589995,
+            "p50_us": 182.393,
+            "p95_us": 278.272,
+            "path": "rotating hits",
+            "rps": 55852.4006703662
+          }
+        ]
+      },
+      {
+        "initial_kib": 64084,
+        "peak_kib": 115004,
+        "end_private_kib": 112008,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.07568545,
+            "p50_us": 190.598,
+            "p95_us": 272.952,
+            "path": "rotating hits",
+            "rps": 54355.83603976251
+          }
+        ]
+      },
+      {
+        "initial_kib": 63792,
+        "peak_kib": 117408,
+        "end_private_kib": 114496,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.528555049999998,
+            "p50_us": 210.656,
+            "p95_us": 360.997,
+            "path": "rotating hits",
+            "rps": 45249.95354866019
+          }
+        ]
+      },
+      {
+        "initial_kib": 64032,
+        "peak_kib": 115204,
+        "end_private_kib": 112180,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.5287375,
+            "p50_us": 184.196,
+            "p95_us": 262.161,
+            "path": "rotating hits",
+            "rps": 55967.55840477068
+          }
+        ]
+      },
+      {
+        "initial_kib": 63908,
+        "peak_kib": 113924,
+        "end_private_kib": 110904,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.507094000000002,
+            "p50_us": 187.662,
+            "p95_us": 261.46,
+            "path": "rotating hits",
+            "rps": 56045.93145671696
+          }
+        ]
+      },
+      {
+        "initial_kib": 64132,
+        "peak_kib": 118548,
+        "end_private_kib": 115524,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 18.7151231,
+            "p50_us": 200.927,
+            "p95_us": 329.428,
+            "path": "rotating hits",
+            "rps": 49565.740667603735
+          }
+        ]
+      },
+      {
+        "initial_kib": 63396,
+        "peak_kib": 115720,
+        "end_private_kib": 112716,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.64898275,
+            "p50_us": 182.643,
+            "p95_us": 261.761,
+            "path": "rotating hits",
+            "rps": 55830.277274679516
+          }
+        ]
+      }
+    ],
+    "baseline": [
+      {
+        "initial_kib": 63956,
+        "peak_kib": 117068,
+        "end_private_kib": 113968,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.5669668,
+            "p50_us": 194.475,
+            "p95_us": 271.029,
+            "path": "rotating hits",
+            "rps": 53180.8263231476
+          }
+        ]
+      },
+      {
+        "initial_kib": 63984,
+        "peak_kib": 115028,
+        "end_private_kib": 111992,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.8520855,
+            "p50_us": 197.881,
+            "p95_us": 279.925,
+            "path": "rotating hits",
+            "rps": 52213.7594973043
+          }
+        ]
+      },
+      {
+        "initial_kib": 63884,
+        "peak_kib": 120012,
+        "end_private_kib": 116984,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 19.4558465,
+            "p50_us": 205.175,
+            "p95_us": 344.687,
+            "path": "rotating hits",
+            "rps": 47533.397529563365
+          }
+        ]
+      },
+      {
+        "initial_kib": 64284,
+        "peak_kib": 117880,
+        "end_private_kib": 114852,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.4223168,
+            "p50_us": 194.315,
+            "p95_us": 268.012,
+            "path": "rotating hits",
+            "rps": 53477.67828606309
+          }
+        ]
+      },
+      {
+        "initial_kib": 63836,
+        "peak_kib": 115924,
+        "end_private_kib": 112892,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.40039055,
+            "p50_us": 190.568,
+            "p95_us": 270.317,
+            "path": "rotating hits",
+            "rps": 53472.46841095213
+          }
+        ]
+      },
+      {
+        "initial_kib": 64896,
+        "peak_kib": 115788,
+        "end_private_kib": 112744,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.98983145,
+            "p50_us": 191.88,
+            "p95_us": 259.216,
+            "path": "rotating hits",
+            "rps": 54710.220342403365
+          }
+        ]
+      },
+      {
+        "initial_kib": 64052,
+        "peak_kib": 117024,
+        "end_private_kib": 114008,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.95581435,
+            "p50_us": 189.074,
+            "p95_us": 262.162,
+            "path": "rotating hits",
+            "rps": 54675.03073987419
+          }
+        ]
+      },
+      {
+        "initial_kib": 64032,
+        "peak_kib": 116864,
+        "end_private_kib": 113764,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.7021447,
+            "p50_us": 193.122,
+            "p95_us": 282.38,
+            "path": "rotating hits",
+            "rps": 52744.07762333245
+          }
+        ]
+      }
+    ]
+  },
+  "workerd": "workerd 2026-12-16\nv8 16.0.141.12",
+  "go": "go version go1.27.3 linux/amd64",
+  "baseline": "ba63840690938691048d1fcf344e9c4c91a6f98f"
+}

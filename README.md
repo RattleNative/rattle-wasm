@@ -78,7 +78,7 @@ npm run dev:router
 
 The [example](examples/router/README.md) compiles the original `router::lookup` and its dependencies to one import-free Wasm module. It needs no Rust compiler. The Worker exposes the handler ID and raw capture for four GET routes. JavaScript handles HTTP and JSON output. Full applications still need additional support such as allocation, more core and std operations, and indirect calls.
 
-In [local workerd tests](bench/README.md#direct-mir-routing), direct MIR routing showed no consistent performance or memory advantage over Hono JS. The main benefit today is reusing Rattle logic.
+In [paired benchmarks](bench/backend.md), prepared Akashi lookup ran 15–23× faster than the earlier backend. Local HTTP throughput improved 5–12% on four routes. Hono TrieRouter still led the indexed Worker on 256 routes, and Hono used less peak process memory in both suites.
 
 ## Akashi Worker
 
@@ -129,7 +129,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:core` | All 65,536 u16 inputs in both ABIs, slice traversal and comparison, pointer checks, SDK relocation, compiler mismatch, and output preservation on errors. |
 | `npm run test:examples:wasm` | Standalone Workers in workerd, plus agreement across the two memory profiles. |
 | `npm run test:examples` | Adds native Rattle comparisons for all three examples. Requires the Rattle build tree. |
-| `npm run bench:examples` | [Warmed JS and Wasm kernel timings](bench/README.md#standalone-worker-kernels) for all three examples. |
+| `npm run bench:backend` | [Paired comparison with the earlier backend](bench/backend.md) using identical MIR and JS. Requires Akashi and Git history containing `ba63840`. |
+| `npm run bench:examples` | [Warmed JS and Wasm kernel timings](bench/backend.md#paired-nodejs-measurements) for all three examples. |
 | `npm run test:router` | Direct lookup vs. native Rattle on 201 paths, adapter limits, and workerd requests. Requires the Rattle build tree and Akashi. |
 | `npm run test:worker` | [Native Rattle comparison](test/native.rt) of 131,584 input combinations and eight HTTP responses, plus [Worker tests](test/worker.test.js) for headers, UTF-8, JSON, concurrency, and request limits. Requires the Rattle build tree and Akashi. |
 | `npm test` | All four suites. |
@@ -140,7 +141,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `bazel build //examples/status` | Separate source verification with Bazel 9.3.1 and the checkout at `../rattle/rattle`. |
 | `npm run bench` | [Local throughput, latency, CPU, and memory](bench/README.md) with Go and Linux procfs. |
 
-The native comparison exposes private functions in a test copy, keeps the original contracts and bodies, and links the baseline build with `--unproved`. The local benchmark favors Hono JS on the measured routes. Use a representative workload before choosing a deployment architecture.
+The native comparison exposes private functions in a test copy, keeps the original contracts and bodies, and links the baseline build with `--unproved`. The [compatibility Worker benchmark](bench/README.md#compatibility-worker-http-results) favors Hono JS on the measured routes. Use a representative workload before choosing a deployment architecture.
 
 ## License
 

@@ -1,5 +1,7 @@
 # Where route lookup spends time
 
+This study describes the earlier backend. See the [follow-up measurements](../backend.md) for the updated backend, JS adapter, and end-to-end comparisons.
+
 **Prioritize the Rattle Wasm backend for small tables.** The same Akashi lookup compiled through the rustc compatibility path ran much faster in the same Wasm engine. For larger tables, use an index before spending time on the scan loop. Akashi already has a [radix tree](https://github.com/relationalproof/akashi/blob/74d79b03fa2d20912eece099c9df1e67c092145b/src/router.rt). The direct example currently compiles only the linear leaf lookup.
 
 ## Local HTTP results
@@ -45,7 +47,7 @@ The next measurements reuse path bytes in Wasm memory and leave the result there
 
 The [control](control.rs) builds both a vector and a depth-64 tree once. It uses the [pinned source transformations](../../tools/build.py) on Akashi's router and parser, rustc optimization level 3, and wasm32 layouts. The MIR module uses Rattle core, x86-64 layouts, address-passed arguments, and stack slots for locals. The gap includes differences in library code, layouts, optimization, and calling convention. These timings cannot assign the entire difference to one instruction or to the Wasm engine.
 
-A useful next experiment would pass scalar arguments and results directly, keep non-address-taken values in Wasm locals, and inline small slice operations. Check native agreement and compare prepared, full JS, and HTTP results separately.
+The [follow-up experiment](../backend.md#paired-nodejs-measurements) implements direct scalar calls, Wasm locals, and inlining. It separates prepared lookup from full JS conversion and HTTP.
 
 ## Memory
 
