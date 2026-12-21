@@ -10,7 +10,11 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export function createRouter(module, entries) {
-  const api = new WebAssembly.Instance(module).exports;
+  return bindRouter(new WebAssembly.Instance(module).exports, entries);
+}
+
+// The caller owns the instance and must dedicate it to one route table.
+export function bindRouter(api, entries) {
   const lookup = api["akashi::router::lookup"];
   const buffer = api.memory.buffer;
   const view = new DataView(buffer);
