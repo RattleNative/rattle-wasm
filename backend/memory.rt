@@ -71,10 +71,12 @@ struct Slot {
     ty: Concrete,
     offset: u64,
     size: u64,
+    local: Option<usize>,
 }
 
 impl Slot {
     fn addr(self) -> String {
+        assert!(self.local.is_none());
         format!("(i32.add (local.get $base) (i32.const {}))", self.offset)
     }
 }
@@ -85,6 +87,7 @@ struct Frame<'a, 'b> {
     slots: Vec<Slot>,
     size: u64,
     peak: u64,
+    direct_result: bool,
     wat: String,
 }
 
@@ -99,6 +102,14 @@ fn width(ty: Ty) -> Result<u64, String> {
     }
 }
 
+// MIR locals are values. Explicit WithStorage regions are the only locals
+// whose addresses escape. Keep scalar values in Wasm registers across calls.
+fn direct_width(types: &Types, ty: Concrete) -> Option<u64> {
+    let View::Scalar(scalar) = types.view(ty) else { return None; };
+    let size = width(scalar).ok()?;
+    if size > 0 { Some(size) } else { None }
+}
+
 fn unsigned(ty: Ty) -> bool {
     matches!(ty, Ty::Usize | Ty::Int(IntTy::U8 | IntTy::U16 | IntTy::U32 | IntTy::U64))
 }
@@ -111,11 +122,29 @@ fn load(size: u64, src: &str) -> Result<String, String> {
     Ok(format!("(i64.load{suffix} {src})"))
 }
 
+fn store(size: u64, dst: &str, value: &str) -> Result<String, String> {
+    let suffix = match size {
+        0 => return Ok(String::new()),
+        1 => "8", 2 => "16", 4 => "32", 8 => "",
+        _ => return Err("invalid store width".into()),
+    };
+    Ok(format!("(i64.store{suffix} {dst} {value})\n"))
+}
+
 fn add(addr: &str, offset: u64) -> String {
     format!("(i32.add {addr} (i32.const {offset}))")
 }
 
 impl<'a, 'b> Frame<'a, 'b> {
+    fn variable(&mut self, ty: Ty) -> Result<Slot, String> {
+        let concrete = self.env.resolve(ty).map_err(|_| "unresolved local")?;
+        if let Some(size) = direct_width(&self.module.types, concrete) {
+            Ok(Slot { ty: concrete, size, offset: 0, local: Some(self.slots.len()) })
+        } else {
+            self.alloc(ty)
+        }
+    }
+
     fn alloc(&mut self, ty: Ty) -> Result<Slot, String> {
         let ty = self.env.resolve(ty).map_err(|_| "unresolved type")?;
         let layout = self.module.types.layout(ty).map_err(|_| "missing layout")?;
@@ -126,16 +155,36 @@ impl<'a, 'b> Frame<'a, 'b> {
         if size > capacity || offset > capacity - size { return Err("frame exceeds stack".into()); }
         self.size = offset + size;
         self.peak = self.peak.max(self.size);
-        Ok(Slot { ty, offset, size })
+        Ok(Slot { ty, offset, size, local: None })
     }
 
     fn store(&mut self, size: u64, dst: &str, value: &str) -> Result<(), String> {
-        let suffix = match size {
-            0 => return Ok(()),
-            1 => "8", 2 => "16", 4 => "32", 8 => "",
-            _ => return Err("invalid store width".into()),
-        };
-        self.wat.push_str(&format!("(i64.store{suffix} {dst} {value})\n"));
+        self.wat.push_str(&store(size, dst, value)?);
+        Ok(())
+    }
+
+    fn set(&mut self, slot: Slot, value: &str) -> Result<(), String> {
+        if let Some(n) = slot.local {
+            // Match the truncation of a narrow store followed by an unsigned load.
+            if slot.size < 8 {
+                let mask = (1u64 << (slot.size * 8)) - 1;
+                self.wat.push_str(&format!("(local.set $v{n} (i64.and {value} (i64.const {mask})))\n"));
+            } else {
+                self.wat.push_str(&format!("(local.set $v{n} {value})\n"));
+            }
+            Ok(())
+        } else {
+            self.store(slot.size, &slot.addr(), value)
+        }
+    }
+
+    fn read_at(&mut self, slot: Slot, src: &str) -> Result<(), String> {
+        if let Some(n) = slot.local {
+            let value = load(slot.size, src)?;
+            self.wat.push_str(&format!("(local.set $v{n} {value})\n"));
+        } else {
+            self.copy(slot.size, &slot.addr(), src);
+        }
         Ok(())
     }
 
@@ -149,6 +198,9 @@ impl<'a, 'b> Frame<'a, 'b> {
         match op {
             Operand::Copy(n) => {
                 let slot = self.slots[n as usize];
+                if let Some(i) = slot.local {
+                    return self.store(slot.size, dst, &format!("(local.get $v{i})"));
+                }
                 self.copy(slot.size, dst, &slot.addr());
                 Ok(())
             }
@@ -161,6 +213,7 @@ impl<'a, 'b> Frame<'a, 'b> {
         match op {
             Operand::Copy(n) => {
                 let slot = self.slots[n as usize];
+                if let Some(i) = slot.local { return Ok(format!("(local.get $v{i})")); }
                 load(slot.size, &slot.addr())
             }
             Operand::Constant(ty, bits) => {
@@ -221,13 +274,11 @@ impl<'a, 'b> Frame<'a, 'b> {
     }
 
     fn assign(&mut self, slot: Slot, value: Rvalue) -> Result<(), String> {
-        let dst = slot.addr();
         let expr = match value {
             Rvalue::StaticPointer(id) => format!("(i64.const {})", self.module.data(id)?),
             Rvalue::Load(place) => {
                 let src = self.place(place)?.0;
-                self.copy(slot.size, &dst, &src);
-                return Ok(());
+                return self.read_at(slot, &src);
             }
             Rvalue::AddressOf(place) => format!("(i64.extend_i32_u {})", self.place(place)?.0),
             Rvalue::SizeOf(ty) => {
@@ -254,8 +305,7 @@ impl<'a, 'b> Frame<'a, 'b> {
             Rvalue::Extract(Operand::Copy(n), v, i) => {
                 let src = self.slots[n as usize];
                 let (off, _) = self.field(src.ty, v, i)?;
-                self.copy(slot.size, &dst, &add(&src.addr(), off));
-                return Ok(());
+                return self.read_at(slot, &add(&src.addr(), off));
             }
             Rvalue::Construct(ty, v, fields) => {
                 // Assemble in scratch space in case a field reads the destination.
@@ -272,11 +322,12 @@ impl<'a, 'b> Frame<'a, 'b> {
                     self.write(&add(&tmp, offset), field)?;
                     i += 1;
                 }
-                self.copy(slot.size, &dst, &tmp);
+                self.copy(slot.size, &slot.addr(), &tmp);
                 self.size = saved;
                 return Ok(());
             }
-            Rvalue::Operand(op) => return self.write(&dst, op),
+            Rvalue::Operand(op) if slot.local.is_some() => self.scalar(op)?,
+            Rvalue::Operand(op) => return self.write(&slot.addr(), op),
             // Loads zero-extend to i64. The destination store narrows to its own width.
             Rvalue::Cast(from, to, op) | Rvalue::TruncatingCast(from, to, op)
                 if (unsigned(from) || matches!(from, Ty::Bool)) && unsigned(to) => self.scalar(op)?,
@@ -292,7 +343,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let x = self.scalar(a)?;
                     let y = self.scalar(b)?;
                     let expr = format!("(select {x} {y} (i64.lt_u {x} {y}))");
-                    return self.store(slot.size, &dst, &expr);
+                    return self.set(slot, &expr);
                 }
                 let code = crate::binary(op)?;
                 let expr = format!("(i64.{code} {} {})", self.scalar(a)?, self.scalar(b)?);
@@ -304,7 +355,7 @@ impl<'a, 'b> Frame<'a, 'b> {
             }
             _ => return Err(format!("unsupported value {value:?}")),
         };
-        self.store(slot.size, &dst, &expr)
+        self.set(slot, &expr)
     }
 
     fn generic(&self, arg: GenericArg) -> Result<Concrete, String> {
@@ -334,20 +385,27 @@ impl<'a, 'b> Frame<'a, 'b> {
                 Statement::Assign(n, value) => self.assign(self.slots[n as usize], value)?,
                 Statement::Call(n, f, args) => {
                     let index = self.target(f)?;
-                    let mut call = format!("(call $f{index} (local.get $base) {}", self.slots[n as usize].addr());
+                    let dst = self.slots[n as usize];
+                    let mut call = format!("(call $f{index} (local.get $base)");
+                    if dst.local.is_none() { call.push_str(&format!(" {}", dst.addr())); }
                     for arg in args {
-                        let slot = match arg {
-                            Operand::Copy(i) => self.slots[i as usize],
-                            Operand::Constant(ty, _) => {
-                                let temp = self.alloc(ty)?;
-                                self.write(&temp.addr(), arg)?;
-                                temp
+                        let value = match arg {
+                            Operand::Copy(i) => {
+                                let src = self.slots[i as usize];
+                                if src.local.is_some() { self.scalar(arg)? } else { src.addr() }
                             }
+                            Operand::Constant(Ty::Unit, _) => String::from("(local.get $base)"),
+                            Operand::Constant(_, _) => self.scalar(arg)?,
                             _ => return Err("unsupported argument".into()),
                         };
-                        call.push_str(&format!(" {}", slot.addr()));
+                        call.push_str(&format!(" {value}"));
                     }
-                    self.wat.push_str(&format!("{call})\n"));
+                    call.push(')');
+                    if let Some(i) = dst.local {
+                        self.wat.push_str(&format!("(local.set $v{i} {call})\n"));
+                    } else {
+                        self.wat.push_str(&format!("{call}\n"));
+                    }
                 }
                 Statement::Bulk(n, BulkOp::CompareBytes, mut args) => {
                     let mut call = String::from("(call $compare");
@@ -356,12 +414,12 @@ impl<'a, 'b> Frame<'a, 'b> {
                         call.push_str(&format!(" (call $addr {arg})"));
                     }
                     call.push(')');
-                    self.store(1, &self.slots[n as usize].addr(), &call)?;
+                    self.set(self.slots[n as usize], &call)?;
                 }
                 Statement::WithStorage(n, ty, inner) => {
                     let tmp = self.alloc(ty)?;
-                    let dst = self.slots[n as usize].addr();
-                    self.store(8, &dst, &format!("(i64.extend_i32_u {})", tmp.addr()))?;
+                    let dst = self.slots[n as usize];
+                    self.set(dst, &format!("(i64.extend_i32_u {})", tmp.addr()))?;
                     self.body(inner, depth)?;
                 }
                 Statement::Store(place, op) => {
@@ -405,7 +463,12 @@ impl<'a, 'b> Frame<'a, 'b> {
                     self.wat.push_str(&format!("br $s{}\n", depth - d - 1));
                 }
                 Statement::Return(op) => {
-                    self.write("(local.get $out)", op)?;
+                    if self.direct_result {
+                        let value = self.scalar(op)?;
+                        self.wat.push_str(&format!("{value}\n"));
+                    } else {
+                        self.write("(local.get $out)", op)?;
+                    }
                     self.wat.push_str("return\n");
                 }
                 Statement::Abort(_) | Statement::Unreachable => self.wat.push_str("unreachable\n"),
@@ -429,17 +492,28 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     if !matches!(f.entry, Entry::Start) { return Err("unsupported entry".into()); }
     let env = module.types.instantiate(&f.generics, &module.queue[index].args)
         .map_err(|_| "cannot instantiate generics")?;
-    let mut frame = Frame { module, env, slots: Vec::new(), size: 0, peak: 0, wat: String::new() };
-    let mut head = format!("(func $f{index} (param $sp i32) (param $out i32)");
+    let result = env.resolve(f.result).map_err(|_| "unresolved result")?;
+    let direct_result = direct_width(&module.types, result).is_some();
+    let mut frame = Frame { module, env, slots: Vec::new(), size: 0, peak: 0, direct_result, wat: String::new() };
+    let mut head = format!("(func $f{index} (param $sp i32)");
+    if !direct_result { head.push_str(" (param $out i32)"); }
     for ty in f.parameters {
         let i = frame.slots.len();
-        head.push_str(&format!(" (param $a{i} i32)"));
-        let slot = frame.alloc(ty)?;
-        frame.copy(slot.size, &slot.addr(), &format!("(local.get $a{i})"));
+        let slot = frame.variable(ty)?;
+        if slot.local.is_some() {
+            head.push_str(&format!(" (param $v{i} i64)"));
+        } else {
+            head.push_str(&format!(" (param $a{i} i32)"));
+            frame.copy(slot.size, &slot.addr(), &format!("(local.get $a{i})"));
+        }
         frame.slots.push(slot);
     }
+    if direct_result { head.push_str(" (result i64)"); }
     for ty in f.variables {
-        let slot = frame.alloc(ty)?;
+        let slot = frame.variable(ty)?;
+        if let Some(i) = slot.local {
+            head.push_str(&format!(" (local $v{i} i64)"));
+        }
         frame.slots.push(slot);
     }
     frame.body(f.body, 0)?;
@@ -496,13 +570,28 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
         let id = crate::item(name)?;
         let f = find(units, id)?;
         let i = module.intern(Instance { id, args: Vec::new() })?;
+        // Exported functions always take addresses, regardless of the internal ABI.
+        let env = module.types.instantiate(&f.generics, &[]).map_err(|_| "generic export")?;
+        let result = env.resolve(f.result).map_err(|_| "unresolved export result")?;
+        let size = direct_width(&module.types, result);
         let mut wrapper = format!("(func (export \"{name}\") (param i32)");
-        let mut call = format!("(call $f{i} (i32.const {stack_top}) (local.get 0)");
-        for n in 0..f.parameters.len() {
+        let mut call = format!("(call $f{i} (i32.const {stack_top})");
+        if size.is_none() { call.push_str(" (local.get 0)"); }
+        let mut n = 1;
+        for ty in f.parameters {
             wrapper.push_str(" (param i32)");
-            call.push_str(&format!(" (local.get {})", n + 1));
+            let ptr = format!("(local.get {n})");
+            let ty = env.resolve(ty).map_err(|_| "unresolved export parameter")?;
+            let value = match direct_width(&module.types, ty) {
+                Some(bytes) => load(bytes, &ptr)?,
+                None => ptr,
+            };
+            call.push_str(&format!(" {value}"));
+            n += 1;
         }
-        module.wat.push_str(&format!("{wrapper} {call}))\n"));
+        call.push(')');
+        if let Some(bytes) = size { call = store(bytes, "(local.get 0)", &call)?; }
+        module.wat.push_str(&format!("{wrapper} {call})\n"));
     }
     let mut i = 0;
     while i < module.queue.len() {

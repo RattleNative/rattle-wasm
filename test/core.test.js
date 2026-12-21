@@ -154,3 +154,36 @@ test("scalar and memory exports agree on unsigned division, remainder, and widen
     for (let n = 0; n < 256; n++) assert.equal(compute("widen", n, 0), n);
   }
 });
+
+test("direct scalar calls keep narrow casts and full u64 bits behind the address ABI", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-values-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "values.wasm");
+  execFileSync("tools/rt2wasm.sh", [
+    "--compact", "test/values.rt", "values", file, "low_equals", "choose",
+  ]);
+  const wat = readFileSync(join(dir, "values.wat"), "utf8");
+  assert.doesNotMatch(wat, /memory\.copy/);
+  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file))).exports;
+  const view = new DataView(api.memory.buffer);
+  const base = api.__input_base.value;
+  for (const n of [0, 255, 256, 0x80000042, 0xffffffff]) {
+    view.setUint32(base, n, true);
+    view.setUint8(base + 4, n);
+    api["values::low_equals"](base + 5, base, base + 4);
+    assert.equal(view.getUint8(base + 5), 1);
+    view.setUint8(base + 4, n + 1);
+    api["values::low_equals"](base + 5, base, base + 4);
+    assert.equal(view.getUint8(base + 5), 0);
+  }
+  const a = 0xffffffffffffffffn;
+  const b = 0x8000000000000011n;
+  for (const first of [0, 1]) {
+    view.setBigUint64(base, a, true);
+    view.setBigUint64(base + 8, b, true);
+    view.setUint8(base + 16, first);
+    // Write over one of the inputs only after both arguments have been read.
+    api["values::choose"](base, base, base + 8, base + 16);
+    assert.equal(view.getBigUint64(base, true), first ? a : b);
+  }
+});

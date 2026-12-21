@@ -1,0 +1,17 @@
+#![dialect(Rust)]
+
+fn low(value: u32) -> u8 {
+    value as u8
+}
+
+pub fn low_equals(value: u32, expected: u8) -> bool {
+    low(value) == expected
+}
+
+fn select(a: u64, b: u64, first: bool) -> u64 {
+    if first { a } else { b }
+}
+
+pub fn choose(a: u64, b: u64, first: bool) -> u64 {
+    select(a, b, first)
+}
