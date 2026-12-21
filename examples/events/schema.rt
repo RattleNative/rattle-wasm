@@ -21,6 +21,12 @@ pub(crate) fn spaces(bytes: &[u8], mut pos: usize) -> usize {
     pos
 }
 
+// The binding reads this operation code once when it registers a route.
+pub(crate) const SUM: u32 = 0;
+pub(crate) const COUNT: u32 = 1;
+pub(crate) const MINIMUM: u32 = 2;
+pub(crate) const MAXIMUM: u32 = 3;
+
 // A declaration becomes a distinct matcher and two streaming exports. All
 // byte patterns and lengths are evaluated by the Rattle frontend.
 #[macro_export]
@@ -37,15 +43,26 @@ macro_rules! event_schema {
         crate::event_schema!(@parse $rules ($bit << 1) $($rest)+);
     };
     (@next $rules:tt $bit:tt, sum $amount:literal) => {
-        crate::event_schema!(@rule $rules $amount);
+        crate::event_schema!(@rule $rules SUM $amount);
     };
-    (@rule [$(($bit:tt $key:literal $boolean:literal $expected:literal $lo:literal $hi:literal))+] $amount:literal) => {
+    (@next $rules:tt $bit:tt, count) => {
+        crate::event_schema!(@rule $rules COUNT b"");
+    };
+    (@next $rules:tt $bit:tt, min $amount:literal) => {
+        crate::event_schema!(@rule $rules MINIMUM $amount);
+    };
+    (@next $rules:tt $bit:tt, max $amount:literal) => {
+        crate::event_schema!(@rule $rules MAXIMUM $amount);
+    };
+    (@rule [$(($bit:tt $key:literal $boolean:literal $expected:literal $lo:literal $hi:literal))+] $op:ident $amount:literal) => {
+        const OP: u32 = crate::schema::$op;
+        const COUNT_ONLY: bool = OP == crate::schema::COUNT;
         const REQUIRED: u32 = 0 $(| $bit)+;
         const REJECTED: u32 = 1u32 << 31;
         const AMOUNT: &[u8] = $amount;
-        const MIN: usize = crate::schema::minimum(&[$($key as &[u8],)+ AMOUNT], REQUIRED)
+        const MIN: usize = crate::schema::minimum(&[$($key as &[u8],)+ AMOUNT], REQUIRED, COUNT_ONLY)
             $(+ crate::schema::token_size($boolean, $expected, $lo, $hi))+;
-        const AMOUNT_WORD: u64 = crate::schema::tag(AMOUNT);
+        const AMOUNT_WORD: u64 = if COUNT_ONLY { 0 } else { crate::schema::tag(AMOUNT) };
         const AMOUNT_MASK: u64 = crate::schema::mask(AMOUNT);
 
         #[derive(Copy, Clone)]
@@ -72,13 +89,14 @@ macro_rules! event_schema {
                         return;
                     }
                 )+
-                if self.value == crate::events::MISSING && crate::events::same(name, AMOUNT) {
+                if !COUNT_ONLY && self.value == crate::events::MISSING && crate::events::same(name, AMOUNT) {
                     self.value = crate::events::reading(&bytes[begin..end]);
                 }
             }
         }
 
         impl crate::schema::Rule for Row {
+            fn operation() -> u32 { OP }
             fn minimum() -> usize { MIN }
 
             fn required() -> u32 { REQUIRED }
@@ -104,26 +122,28 @@ macro_rules! event_schema {
             }
 
             fn amount(bytes: &[u8], pos: usize, word: u64) -> bool {
-                word & AMOUNT_MASK == AMOUNT_WORD && (AMOUNT.len() <= 5
+                !COUNT_ONLY && word & AMOUNT_MASK == AMOUNT_WORD && (AMOUNT.len() <= 5
                     || crate::schema::tail(bytes, pos, AMOUNT))
             }
 
             fn amount_start(pos: usize) -> usize { pos + AMOUNT.len() + 3 }
 
             fn generic(bytes: &[u8]) -> u64 {
-                let mut row = Row { decision: 0, value: crate::events::MISSING };
+                let mut row = Row { decision: 0, value: crate::schema::initial::<Row>() };
                 if crate::scan::fields(bytes, &mut row) && row.decision == REQUIRED { return row.value; }
                 crate::events::MISSING
             }
         }
+
+        pub fn operation() -> u32 { OP }
 
         pub fn prefix(bytes: &[u8]) -> (usize, usize, u64, usize) {
             crate::schema::process::<Row>(bytes, false)
         }
 
         pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64) {
-            let (records, matched, sum, _) = crate::schema::process::<Row>(bytes, true);
-            (records, matched, sum)
+            let (records, matched, result, _) = crate::schema::process::<Row>(bytes, true);
+            (records, matched, result)
         }
     };
     ($key:literal $($rest:tt)+) => {
@@ -132,6 +152,7 @@ macro_rules! event_schema {
 }
 
 pub(crate) trait Rule {
+    fn operation() -> u32;
     fn minimum() -> usize;
     fn required() -> u32;
     // Return zero on rejection, the token end on acceptance, or pos for another key.
@@ -146,12 +167,14 @@ pub(crate) const fn token_size(boolean: bool, expected: bool, lo: u32, hi: u32) 
     if boolean { if expected { 4 } else { 5 } } else { 1 }
 }
 
-pub(crate) const fn minimum(keys: &[&[u8]], required: u32) -> usize {
+pub(crate) const fn minimum(keys: &[&[u8]], required: u32, count: bool) -> usize {
     assert!(required < (1u32 << 31));
-    // Braces, a digit for the amount, and one fewer comma than keys.
-    let mut size = 2;
+    // Account for braces and one fewer comma than keys. Count has no
+    // measure key or digit, so exclude the final placeholder.
+    let mut size = if count { 1 } else { 2 };
+    let len = if count { keys.len() - 1 } else { keys.len() };
     let mut i = 0;
-    while i < keys.len() {
+    while i < len {
         let key = keys[i];
         size += key.len() + 4;
         let mut j = 0;
@@ -233,6 +256,11 @@ pub(crate) fn unsigned(bytes: &[u8], mut pos: usize) -> (u64, usize) {
     (value, pos)
 }
 
+// Each qualifying row contributes one to a count, even without a measure.
+pub(crate) fn initial<R: Rule>() -> u64 {
+    if R::operation() == COUNT { 1 } else { MISSING }
+}
+
 // Validate flat ASCII events without a stack. Only a complete object may
 // contribute a value. A rejected or malformed row still counts once.
 fn reading<R: Rule>(bytes: &[u8]) -> u64 {
@@ -240,10 +268,10 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
     let mut pos = spaces(bytes, 0);
     if pos == bytes.len() || bytes[pos] != b'{' { return MISSING; }
     let mut seen = 0u32;
-    let mut value = MISSING;
+    let mut value = initial::<R>();
     loop {
         pos = spaces(bytes, pos + 1);
-        // A short final member may still be a one-byte sum key.
+        // A short final member may still be a one-byte key.
         let Some((chunk, _)) = bytes[pos..].split_first_chunk::<8>() else { return R::generic(bytes); };
         let word = u64::from_le_bytes(*chunk);
         let next = R::filter(bytes, pos, word, &mut seen);
@@ -289,7 +317,7 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
 pub(crate) fn process<R: Rule>(bytes: &[u8], final_block: bool) -> (usize, usize, u64, usize) {
     let mut records = 0;
     let mut matched = 0;
-    let mut sum = 0u64;
+    let mut result = 0u64;
     let mut start = 0;
     let mut offset = 0;
     let mut mask = 0u64;
@@ -302,11 +330,17 @@ pub(crate) fn process<R: Rule>(bytes: &[u8], final_block: bool) -> (usize, usize
         let row = &bytes[start..end];
         let value = if crate::SPECIALIZE { reading::<R>(row) } else { R::generic(row) };
         if value <= 4294967295 {
+            if R::operation() == MINIMUM {
+                if matched == 0 || value < result { result = value; }
+            } else if R::operation() == MAXIMUM {
+                if value > result { result = value; }
+            } else {
+                result += value;
+            }
             matched += 1;
-            sum += value;
         }
         records += 1;
         start = end + 1;
     }
-    (records, matched, sum, start)
+    (records, matched, result, start)
 }

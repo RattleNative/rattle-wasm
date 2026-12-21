@@ -1,0 +1,4 @@
+#![dialect(Rattle)]
+
+// Count server errors that missed the cache, including rows without a duration.
+crate::event_schema!(b"status" in 500..=599 && b"cached" == false, count);

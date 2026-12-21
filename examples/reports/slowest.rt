@@ -1,0 +1,4 @@
+#![dialect(Rattle)]
+
+// Find the longest successful response time on a cache miss.
+crate::event_schema!(b"cached" == false && b"status" in 200..=299, max b"duration_ms");

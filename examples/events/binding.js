@@ -26,7 +26,27 @@ export function bindEvents(module) {
     const prefix = api[`akashi::${name}::prefix`];
     const aggregate = api[`akashi::${name}::aggregate`];
     if (!prefix || !aggregate) throw new Error("Unknown event schema: " + name);
+    // Original sum-only modules have no operation export.
+    const describe = api[`akashi::${name}::operation`];
+    let operation = "sum";
+    if (describe) {
+      describe(base);
+      operation = ["sum", "count", "min", "max"][view.getUint32(0, true)];
+      if (!operation) throw new Error("Unknown aggregation for " + name);
+    }
+
+    function result(offset) {
+      const records = view.getUint32(offset, true);
+      const matched = view.getUint32(offset + 8, true);
+      // Even the two-page test ABI fits fewer than 65536 rows of u32 values.
+      const value = Number(view.getBigUint64(offset + 16, true));
+      if (operation === "sum") return { records, matched, sum: value };
+      const empty = matched === 0 && operation !== "count";
+      return { records, matched, [operation]: empty ? null : value };
+    }
+
     return {
+      operation,
       capacity: input.length,
       prefix(bytes) {
         block.set(bytes);
@@ -34,22 +54,14 @@ export function bindEvents(module) {
         view.setBigUint64(88, BigInt(block.byteOffset), true);
         view.setBigUint64(96, BigInt(bytes.length), true);
         prefix(base + 56, base + 88);
-        return {
-          records: view.getUint32(56, true),
-          matched: view.getUint32(64, true),
-          sum: Number(view.getBigUint64(72, true)),
-          consumed: view.getUint32(80, true),
-        };
+        const part = result(56);
+        part.consumed = view.getUint32(80, true);
+        return part;
       },
       aggregate(bytes) {
         prepare(bytes);
         aggregate(base, base + 24);
-        // Even the two-page test ABI fits fewer than 65536 rows of u32 values.
-        return {
-          records: view.getUint32(0, true),
-          matched: view.getUint32(8, true),
-          sum: Number(view.getBigUint64(16, true)),
-        };
+        return result(0);
       },
     };
   }

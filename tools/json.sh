@@ -38,7 +38,7 @@ case ${1:-} in
                 fi
                 cp -- "$file" "$src/$name.rt"
                 printf 'pub mod %s;\n' "$name" >>"$src/lib.rt"
-                items+=("$name::aggregate" "$name::prefix")
+                items+=("$name::aggregate" "$name::prefix" "$name::operation")
             done
         fi
         if [[ $1 == *-raw ]]; then

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { bindEvents, bodyLimit } from "../examples/events/binding.js";
 import { createWorker } from "../examples/events/fetch.js";
+import { aggregateStream } from "../examples/events/stream.js";
 
 const dir = mkdtempSync(join(tmpdir(), "event-schemas-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -30,6 +31,8 @@ test("the compiler rejects ambiguous keys, bad ranges, and module collisions", (
     'b"a" == true && b"a" in 1..=9, sum b"x"',
     'b"a" == true && b"x" == false, sum b"x"',
     'b"a" == true && b"s" in 2..=1, sum b"x"',
+    'b"s" == true && b"s" == false, count',
+    'b"" == true, count', 'b"x" == false, min b""', 'b"id" == true, max b"id"',
   ]) {
     assert.throws(() => compile("", declare("invalid", expression)), /invalid\.rt/);
   }
@@ -38,15 +41,41 @@ test("the compiler rejects ambiguous keys, bad ranges, and module collisions", (
   assert.throws(() => compile(""), /at least one schema/);
 });
 
+test("31 predicates fit beside the rejection bit and a 32nd fails at compile time", () => {
+  const keys = Array.from({ length: 31 }, (_, i) => "k" + i);
+  const conditions = keys.map(key => 'b"' + key + '" == true').join(" && ");
+  const rule = declare("many", conditions + ", count");
+  const kernel = bindEvents(compile("-raw", rule)).schema("many");
+  const row = Object.fromEntries(keys.map(key => [key, true]));
+  const body = [row, { ...row, k30: false }, { ...row, k30: null, nested: [] }].map(r => JSON.stringify(r));
+  assert.deepEqual(kernel.aggregate(Buffer.from(body.join("\n"))), { records: 3, matched: 1, count: 1 });
+  const overflow = declare("overflow", conditions + ' && b"extra" == true, count');
+  assert.throws(() => compile("-raw", overflow), /schema::minimum/);
+});
+
+test("bindings reject unknown operation codes at registration", () => {
+  const path = join(dir, "unknown.rt");
+  writeFileSync(path, [
+    "#![dialect(Rattle)]",
+    "pub fn operation() -> u32 { 4 }",
+    "pub fn aggregate() -> u32 { 0 }",
+    "pub fn prefix() -> u32 { 0 }",
+  ].join("\n"));
+  assert.throws(() => bindEvents(compile("-raw", path)).schema("unknown"), /Unknown aggregation/);
+});
+
 test("custom short keys and colliding eight-byte prefixes preserve first-field semantics", () => {
   const module = compile("",
     declare("tiny", 'b"y" == true, sum b"x"'),
+    declare("zero", 'b"x" in 0..=0, count'),
     declare("shared", 'b"request_id" in 0..=4294967295, sum b"request_ms"'),
     declare("negative", 'b"hit" == false, sum b"size"'),
     declare("seven", 'b"enabled" == false, sum b"b"'));
   const api = bindEvents(module);
   assert.equal(api.capacity, bodyLimit);
   assert.throws(() => api.schema("missing"), /Unknown event schema/);
+  assert.deepEqual(api.schema("zero").aggregate(Buffer.from('{"x":0}\n{"x":-0}\n{"x":1}')),
+    { records: 3, matched: 1, count: 1 });
   for (const [schema, text, value] of [
     ["tiny", '{"y":true,"x":7}', 7],
     ["tiny", '{"x":7,"y":true}', 7],
@@ -90,7 +119,7 @@ test("all predicates must match their first decoded root fields in any order", (
 
 const reports = new WebAssembly.Module(readFileSync("build/reports.wasm"));
 const api = bindEvents(reports);
-const modules = ["examples/reports/errors.rt", "examples/reports/misses.rt"];
+const modules = ["errors", "misses", "outages", "fastest", "slowest"].map(name => "examples/reports/" + name + ".rt");
 
 test("Boolean and numeric rules agree with raw and general scanners across token boundaries", t => {
   assert.deepEqual(WebAssembly.Module.imports(reports), []);
@@ -125,7 +154,16 @@ test("Boolean and numeric rules agree with raw and general scanners across token
         }
       }
     }
-    const row = Buffer.from('{"' + key + '":' + accepted[0] + ',"' + amount + '":73,"tag":"ASCII"}\n');
+  }
+  for (const [name, seed] of [
+    ["misses", '{"cached":false,"response_bytes":73,"tag":"ASCII"}'],
+    ["errors", '{"status":500,"duration_ms":73,"tag":"ASCII"}'],
+    ["outages", '{"status":599,"cached":false}'],
+    ["fastest", '{"duration_ms":4294967295,"status":299}'],
+    ["slowest", '{"duration_ms":0,"status":200,"cached":false}'],
+  ]) {
+    const kernels = [api, raw, generic].map(instance => instance.schema(name));
+    const row = Buffer.from(seed + "\n");
     for (let i = 0; i < row.length; i++) {
       const original = row[i];
       for (let b = 0; b < 256; b++) {
@@ -138,6 +176,56 @@ test("Boolean and numeric rules agree with raw and general scanners across token
     }
   }
   t.diagnostic("Additional schema inputs: " + checks);
+});
+
+test("counts need no measure and extrema ignore invalid or missing first values", () => {
+  const rows = [
+    '{"status":500,"cached":false}',
+    '{"c\\u0061ched":false,"status":599,"duration_ms":null,"more":[]}',
+    '{"status":500,"cached":true,"cached":false}',
+    '{"status":500,"cached":false}!',
+    '{"status":200,"cached":false,"duration_ms":-1,"duration_ms":42}',
+    '{"status":201,"cached":false}',
+    '{"status":201,"cached":false,"duration_ms":4294967296}',
+    '{"status":299,"cached":false,"duration_ms":4294967295}',
+    '{"status":299,"cached":true,"duration_ms":0}',
+    '{"duration_ms":7,"status":200,"cached":false,"note":"雪"}',
+  ];
+  for (const [name, expected] of [
+    ["outages", { records: 10, matched: 2, count: 2 }],
+    ["fastest", { records: 10, matched: 3, min: 0 }],
+    ["slowest", { records: 10, matched: 2, max: 4294967295 }],
+  ]) {
+    const kernel = api.schema(name);
+    assert.deepEqual(kernel.aggregate(Buffer.from(rows.join("\n"))), expected);
+    const block = Buffer.from(rows.join("\n") + "\n");
+    assert.deepEqual(kernel.prefix(Buffer.concat([block, Buffer.from("{}")])), { ...expected, consumed: block.length });
+  }
+});
+
+test("streaming reductions skip empty windows and keep extrema from either end", async () => {
+  const row = n => JSON.stringify({ status: 200, cached: false, duration_ms: n });
+  const gap = "{}\n".repeat(bodyLimit);
+  for (const [name, key, winner, other] of [
+    ["fastest", "min", 0, 11],
+    ["slowest", "max", 4294967295, 11],
+  ]) {
+    const kernel = api.schema(name);
+    for (const body of [null, gap]) {
+      const response = await aggregateStream(body && new Response(body).body, kernel);
+      assert.deepEqual(await response.json(), { records: body ? bodyLimit : 0, matched: 0, [key]: null });
+    }
+    for (const [first, last] of [[winner, other], [other, winner]]) {
+      const body = row(first) + "\n" + gap + row(last);
+      const response = await aggregateStream(new Response(body).body, kernel);
+      assert.deepEqual(await response.json(), { records: bodyLimit + 2, matched: 2, [key]: winner });
+    }
+  }
+  const kernel = api.schema("outages");
+  const line = '{"status":503,"cached":false}\n';
+  const response = await aggregateStream(new Response(line.repeat(3000)).body, kernel);
+  assert.deepEqual(await response.json(), { records: 3000, matched: 3000, count: 3000 });
+  assert.deepEqual(await (await aggregateStream(null, kernel)).json(), { records: 0, matched: 0, count: 0 });
 });
 
 test("report routes resolve at startup and preserve the original event API", async () => {

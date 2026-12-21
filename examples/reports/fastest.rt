@@ -1,0 +1,4 @@
+#![dialect(Rattle)]
+
+// Find the shortest successful response time.
+crate::event_schema!(b"status" in 200..=299, min b"duration_ms");

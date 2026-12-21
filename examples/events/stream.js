@@ -4,15 +4,23 @@ export async function aggregateStream(body, kernel) {
   const size = kernel.capacity + 1;
   let records = 0;
   let matched = 0;
-  let sum = 0n;
+  const operation = kernel.operation ?? "sum";
+  let result = operation === "sum" ? 0n : operation === "count" ? 0 : null;
   let block;
   let used = 0;
 
   function add(part) {
     records += part.records;
     matched += part.matched;
-    // A single window fits in a safe integer. A full upload can exceed it.
-    sum += BigInt(part.sum);
+    if (operation === "sum") {
+      // A single window fits in a safe integer. A full upload can exceed it.
+      result += BigInt(part.sum);
+    } else if (operation === "count") {
+      result += part.count;
+    } else if (part.matched) {
+      const value = part[operation];
+      if (result === null || (operation === "min" ? value < result : value > result)) result = value;
+    }
   }
 
   function consume() {
@@ -76,7 +84,7 @@ export async function aggregateStream(body, kernel) {
 
   if (used) add(kernel.aggregate(block.subarray(0, used)));
   // Preserve the exact decimal JSON number even beyond Number.MAX_SAFE_INTEGER.
-  return new Response(`{"records":${records},"matched":${matched},"sum":${sum}}`, {
+  return new Response(`{"records":${records},"matched":${matched},"${operation}":${result}}`, {
     headers: { "Content-Type": "application/json" },
   });
 }
