@@ -23,6 +23,11 @@ if "--baseline" in sys.argv[2:]:
     if SUITE == "app":
         raise ValueError("The baseline comparison requires --router or --large")
     VARIANTS.append("baseline")
+PREVIOUS = "776267e413ef3a5a95d29c33325eb9f5155f4bda"
+if "--previous" in sys.argv[2:]:
+    if SUITE != "app":
+        raise ValueError("The previous Fetch adapter requires --app")
+    VARIANTS.append("previous")
 ROUNDS = int(os.getenv("ROUNDS", "3"))
 COUNT = int(os.getenv("COUNT", "20000"))
 CLIENTS = int(os.getenv("CLIENTS", "12"))
@@ -39,6 +44,14 @@ def config(name):
         entry = ROOT / "examples/router/worker.js"
     elif name == "regexp":
         entry = ROOT / "bench/regexp.js"
+    elif name == "previous":
+        # Use the same unlinked binaries as mixed, with the earlier JS adapter.
+        target = OUT / "previous"
+        target.mkdir(exist_ok=True)
+        for file in ["index.js", "body.js"]:
+            source = sp.check_output(["git", "show", f"{PREVIOUS}:worker/{file}"], cwd=ROOT)
+            (target / file).write_bytes(source)
+        entry = target / "index.js"
     elif name == "linked":
         entry = ROOT / "worker/index.js"
     else:
@@ -46,7 +59,7 @@ def config(name):
     sp.run([BIN / "esbuild", entry, "--format=esm", "--bundle", "--external:*.wasm",
             "--log-level=warning", f"--outfile={OUT}/{name}.js"], check=True)
     wasm = {"direct": ["router"], "indexed": ["router"], "mixed": ["grammar", "akashi"],
-            "rust": ["rust"], "linked": ["linked"]}.get(name, [])
+            "previous": ["grammar", "akashi"], "rust": ["rust"], "linked": ["linked"]}.get(name, [])
     main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     folder = "baseline/" if variant == "baseline" else ""
@@ -112,6 +125,9 @@ def main():
     if "baseline" in VARIANTS:
         report["baseline"] = (OUT / "baseline/revision").read_text().strip()
         filename = "paired-" + filename
+    if "previous" in VARIANTS:
+        report["previous"] = PREVIOUS
+        filename = "fetch-http.json"
     (OUT / filename).write_text(json.dumps(report, indent=2) + "\n")
     for name, runs in results.items():
         print(name, "median peak RSS KiB", statistics.median(r["peak_kib"] for r in runs))
