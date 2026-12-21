@@ -51,7 +51,7 @@ test("both JSON entry points share a single page and require no host calls", () 
   assert.equal(new WebAssembly.Instance(module).exports.memory.buffer.byteLength, 65536);
 });
 
-test("both memory profiles and compact line summaries agree with native Akashi", t => {
+test("both memory profiles agree with native Akashi for documents and line summaries", t => {
   const dir = mkdtempSync(join(tmpdir(), "rattle-json-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const output = join(dir, "document.wasm");
@@ -59,6 +59,10 @@ test("both memory profiles and compact line summaries agree with native Akashi",
   execFileSync("tools/rt2wasm.sh", ["--memory", root, "akashi", output, "body::valid_json"]);
   const raw = bindBytes(new WebAssembly.Module(readFileSync(output)), "akashi::body::valid_json");
   assert.equal(raw.capacity, json.capacity + 32768);
+  const unoptimized = join(dir, "scan.wasm");
+  execFileSync("bash", ["tools/json.sh", "--unoptimized", unoptimized]);
+  const scan = bindJson(new WebAssembly.Module(readFileSync(unoptimized)));
+  assert.equal(scan.capacity, raw.capacity);
   const corpus = [
     "", "true", "false", "null", "01", "-0", "1e-3", "1e+", "true false", "[1,]", '"\\x00"',
     '"\\ud800"', '"\\udc00"', '"\\ud83d\\ude00"', "\uFEFF{}", "{}", "[1]\r\n\n{}\n",
@@ -113,9 +117,10 @@ test("both memory profiles and compact line summaries agree with native Akashi",
     const [document, records, valid, firstInvalid] = native[i].split(" ");
     assert.equal(raw.run(bytes).result.getUint8(0) !== 0, document === "true", "unoptimized document " + i);
     assert.equal(json.valid(bytes), document === "true", "document " + i);
-    assert.deepEqual(json.summarize(bytes), {
-      records: Number(records), valid: Number(valid), firstInvalid: Number(firstInvalid),
-    }, "batch " + i);
+    assert.equal(scan.valid(bytes), document === "true", "unoptimized scan " + i);
+    const summary = { records: Number(records), valid: Number(valid), firstInvalid: Number(firstInvalid) };
+    assert.deepEqual(json.summarize(bytes), summary, "batch " + i);
+    assert.deepEqual(scan.summarize(bytes), summary, "unoptimized batch " + i);
   }
 });
 
@@ -140,6 +145,24 @@ test("numeric masks match the original grammar for every byte and tail alignment
       compare(bytes);
       bytes[1 + i % size] = 44;
       compare(bytes);
+    }
+  }
+});
+
+test("all five-character numeric fragments agree across SIMD boundaries", () => {
+  // A representative of each numeric token class, with zero separate from
+  // other digits. Place the same fragments across the first and second blocks.
+  const alphabet = "01+-.e,";
+  for (const width of [28, 62]) {
+    const prefix = "[" + "7".repeat(width) + ",";
+    const bytes = Buffer.from(prefix + "00000,3]");
+    for (let code = 0; code < alphabet.length ** 5; code++) {
+      let remaining = code;
+      for (let j = 0; j < 5; ++j) {
+        bytes[prefix.length + j] = alphabet.charCodeAt(remaining % alphabet.length);
+        remaining = Math.floor(remaining / alphabet.length);
+      }
+      assert.equal(json.valid(bytes), original.valid(bytes), bytes.toString());
     }
   }
 });
@@ -218,6 +241,12 @@ test("workerd handles fragmented JSON Lines, malformed bytes, and concurrent req
     assert.equal(reply.status, status);
     assert.equal(await reply.text(), status === 200 ? "valid" : status === 400 ? "invalid" : "");
   }
+  const values = "[" + "-2.5E-03,".repeat(2048) + "1";
+  assert.equal((await post("/valid-json", values + "]")).status, 200);
+  assert.equal((await post("/valid-json", values + ",]")).status, 400);
+  const line = "[" + "2,".repeat(32) + "0";
+  assert.deepEqual(await (await post("/batch", line + "]\n" + line + "0]")).json(),
+    { records: 2, valid: 1, firstInvalid: 2 });
   await Promise.all(Array.from({ length: 32 }, async (_, n) => {
     const batch = await post("/batch", "true\n".repeat(n) + "?\n");
     assert.deepEqual(await batch.json(), { records: n + 1, valid: n, firstInvalid: n + 1 });
