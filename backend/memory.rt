@@ -75,10 +75,29 @@ struct Slot {
 }
 
 impl Slot {
+    fn get(self, lane: u64) -> String {
+        format!("(local.get $v{}_{lane})", self.local.unwrap())
+    }
+
+    // Pop in reverse order. Reading all fields first also handles self-assignment.
+    fn receive(self, wat: &mut String) {
+        let n = self.local.unwrap();
+        let mut i = lanes(self.size);
+        while i > 0 {
+            i -= 1;
+            wat.push_str(&format!("local.set $v{n}_{i}\n"));
+        }
+    }
+
     fn addr(self) -> String {
         assert!(self.local.is_none());
         format!("(i32.add (local.get $base) (i32.const {}))", self.offset)
     }
+}
+
+enum TagSource {
+    Value(Slot),
+    Address(String),
 }
 
 struct Frame<'a, 'b> {
@@ -102,12 +121,37 @@ fn width(ty: Ty) -> Result<u64, String> {
     }
 }
 
-// MIR locals are values. Explicit WithStorage regions are the only locals
-// whose addresses escape. Keep scalar values in Wasm registers across calls.
-fn direct_width(types: &Types, ty: Concrete) -> Option<u64> {
-    let View::Scalar(scalar) = types.view(ty) else { return None; };
-    let size = width(scalar).ok()?;
-    if size > 0 { Some(size) } else { None }
+fn lanes(size: u64) -> u64 {
+    (size + 7) / 8
+}
+
+// WithStorage allocates addressable regions separately from MIR values.
+// Pass small aggregates as i64 words only if every field and tag can be
+// moved without packing or splitting a word. Keep all other layouts in memory.
+fn direct_width(types: &mut Types, ty: Concrete) -> Option<u64> {
+    match types.view(ty) {
+        View::Scalar(scalar) => {
+            let size = width(scalar).ok()?;
+            if size > 0 { Some(size) } else { None }
+        }
+        View::Instance(_) => {
+            let size = types.layout(ty).ok()?.size();
+            if size == 0 || size > 32 || size % 8 != 0 { return None; }
+            let shape = types.try_shape(ty)?;
+            let tag = shape.tag();
+            if tag.size() != 0 && (tag.size() != 8 || tag.offset() % 8 != 0) { return None; }
+            let count = shape.variant_count();
+            for v in 0..count {
+                let fields = types.try_shape(ty)?.field_count(v)?;
+                for i in 0..fields {
+                    let (off, field) = types.try_shape(ty)?.field(v, i)?;
+                    if off % 8 != 0 || types.layout(field).ok()?.size() % 8 != 0 { return None; }
+                }
+            }
+            Some(size)
+        }
+        _ => None,
+    }
 }
 
 fn unsigned(ty: Ty) -> bool {
@@ -132,13 +176,14 @@ fn store(size: u64, dst: &str, value: &str) -> Result<String, String> {
 }
 
 fn add(addr: &str, offset: u64) -> String {
+    if offset == 0 { return addr.to_string(); }
     format!("(i32.add {addr} (i32.const {offset}))")
 }
 
 impl<'a, 'b> Frame<'a, 'b> {
     fn variable(&mut self, ty: Ty) -> Result<Slot, String> {
         let concrete = self.env.resolve(ty).map_err(|_| "unresolved local")?;
-        if let Some(size) = direct_width(&self.module.types, concrete) {
+        if let Some(size) = direct_width(&mut self.module.types, concrete) {
             Ok(Slot { ty: concrete, size, offset: 0, local: Some(self.slots.len()) })
         } else {
             self.alloc(ty)
@@ -168,9 +213,9 @@ impl<'a, 'b> Frame<'a, 'b> {
             // Match the truncation of a narrow store followed by an unsigned load.
             if slot.size < 8 {
                 let mask = (1u64 << (slot.size * 8)) - 1;
-                self.wat.push_str(&format!("(local.set $v{n} (i64.and {value} (i64.const {mask})))\n"));
+                self.wat.push_str(&format!("(local.set $v{n}_0 (i64.and {value} (i64.const {mask})))\n"));
             } else {
-                self.wat.push_str(&format!("(local.set $v{n} {value})\n"));
+                self.wat.push_str(&format!("(local.set $v{n}_0 {value})\n"));
             }
             Ok(())
         } else {
@@ -179,9 +224,12 @@ impl<'a, 'b> Frame<'a, 'b> {
     }
 
     fn read_at(&mut self, slot: Slot, src: &str) -> Result<(), String> {
-        if let Some(n) = slot.local {
-            let value = load(slot.size, src)?;
-            self.wat.push_str(&format!("(local.set $v{n} {value})\n"));
+        if slot.local.is_some() {
+            for i in 0..lanes(slot.size) {
+                let value = load(slot.size.min(8), &add(src, i * 8))?;
+                self.wat.push_str(&format!("{value}\n"));
+            }
+            slot.receive(&mut self.wat);
         } else {
             self.copy(slot.size, &slot.addr(), src);
         }
@@ -198,8 +246,11 @@ impl<'a, 'b> Frame<'a, 'b> {
         match op {
             Operand::Copy(n) => {
                 let slot = self.slots[n as usize];
-                if let Some(i) = slot.local {
-                    return self.store(slot.size, dst, &format!("(local.get $v{i})"));
+                if slot.local.is_some() {
+                    for i in 0..lanes(slot.size) {
+                        self.store(slot.size.min(8), &add(dst, i * 8), &slot.get(i))?;
+                    }
+                    return Ok(());
                 }
                 self.copy(slot.size, dst, &slot.addr());
                 Ok(())
@@ -213,7 +264,7 @@ impl<'a, 'b> Frame<'a, 'b> {
         match op {
             Operand::Copy(n) => {
                 let slot = self.slots[n as usize];
-                if let Some(i) = slot.local { return Ok(format!("(local.get $v{i})")); }
+                if slot.local.is_some() { return Ok(slot.get(0)); }
                 load(slot.size, &slot.addr())
             }
             Operand::Constant(ty, bits) => {
@@ -221,6 +272,26 @@ impl<'a, 'b> Frame<'a, 'b> {
                 Ok(format!("(i64.const {bits})"))
             }
             _ => Err(format!("unsupported scalar {op:?}")),
+        }
+    }
+
+    fn values(&self, op: Operand) -> Result<Vec<String>, String> {
+        if let Operand::Copy(n) = op {
+            let slot = self.slots[n as usize];
+            let mut values = Vec::new();
+            for i in 0..lanes(slot.size) {
+                let word = if slot.local.is_some() {
+                    slot.get(i)
+                } else {
+                    load(slot.size.min(8), &add(&slot.addr(), i * 8))?
+                };
+                values.push(word);
+            }
+            Ok(values)
+        } else if matches!(op, Operand::Constant(Ty::Unit, _)) {
+            Ok(Vec::new())
+        } else {
+            Ok(vec![self.scalar(op)?])
         }
     }
 
@@ -258,12 +329,15 @@ impl<'a, 'b> Frame<'a, 'b> {
     }
 
     // An untagged variant carries its discriminant in the valid range of a field.
-    fn variant(&mut self, ty: Concrete, addr: &str) -> Result<String, String> {
+    fn variant(&mut self, ty: Concrete, source: TagSource) -> Result<String, String> {
         self.module.types.layout(ty).map_err(|_| "unknown enum")?;
         let shape = self.module.types.try_shape(ty).ok_or("missing enum layout")?;
         let tag = shape.tag();
         if tag.size() == 0 { return Ok("(i64.const 0)".into()); }
-        let value = load(tag.size(), &add(addr, tag.offset()))?;
+        let value = match source {
+            TagSource::Value(slot) => slot.get(tag.offset() / 8),
+            TagSource::Address(addr) => load(tag.size(), &add(&addr, tag.offset()))?,
+        };
         let mut expr = format!("(i64.const {})", shape.untagged().unwrap_or(0));
         for v in 0..shape.variant_count() {
             if let Some(bits) = shape.tag_of_variant(v) {
@@ -296,16 +370,53 @@ impl<'a, 'b> Frame<'a, 'b> {
             }
             Rvalue::VariantOf(Operand::Copy(i)) => {
                 let src = self.slots[i as usize];
-                self.variant(src.ty, &src.addr())?
+                if src.local.is_some() {
+                    self.variant(src.ty, TagSource::Value(src))?
+                } else {
+                    self.variant(src.ty, TagSource::Address(src.addr()))?
+                }
             }
             Rvalue::VariantAt(place) => {
                 let (ptr, ty) = self.place(place)?;
-                self.variant(ty, &ptr)?
+                self.variant(ty, TagSource::Address(ptr))?
             }
             Rvalue::Extract(Operand::Copy(n), v, i) => {
                 let src = self.slots[n as usize];
                 let (off, _) = self.field(src.ty, v, i)?;
-                return self.read_at(slot, &add(&src.addr(), off));
+                if src.local.is_none() { return self.read_at(slot, &add(&src.addr(), off)); }
+                for i in 0..lanes(slot.size) {
+                    let word = src.get(off / 8 + i);
+                    if slot.local.is_some() {
+                        self.wat.push_str(&format!("{word}\n"));
+                    } else {
+                        self.store(8, &add(&slot.addr(), i * 8), &word)?;
+                    }
+                }
+                if slot.local.is_some() { slot.receive(&mut self.wat); }
+                return Ok(());
+            }
+            Rvalue::Construct(_, v, fields) if slot.local.is_some() => {
+                let mut words = vec![String::from("(i64.const 0)"); lanes(slot.size) as usize];
+                let shape = self.module.types.try_shape(slot.ty).ok_or("missing constructor layout")?;
+                let tag = shape.tag();
+                if tag.size() != 0 {
+                    if let Some(bits) = shape.tag_of_variant(v) {
+                        words[(tag.offset() / 8) as usize] = format!("(i64.const {bits})");
+                    }
+                }
+                let mut i = 0;
+                for field in fields {
+                    let (offset, _) = self.field(slot.ty, v, i)?;
+                    let mut j = (offset / 8) as usize;
+                    for word in self.values(field)? {
+                        words[j] = word;
+                        j += 1;
+                    }
+                    i += 1;
+                }
+                for word in words { self.wat.push_str(&format!("{word}\n")); }
+                slot.receive(&mut self.wat);
+                return Ok(());
             }
             Rvalue::Construct(ty, v, fields) => {
                 // Assemble in scratch space in case a field reads the destination.
@@ -326,7 +437,11 @@ impl<'a, 'b> Frame<'a, 'b> {
                 self.size = saved;
                 return Ok(());
             }
-            Rvalue::Operand(op) if slot.local.is_some() => self.scalar(op)?,
+            Rvalue::Operand(op) if slot.local.is_some() => {
+                for word in self.values(op)? { self.wat.push_str(&format!("{word}\n")); }
+                slot.receive(&mut self.wat);
+                return Ok(());
+            }
             Rvalue::Operand(op) => return self.write(&slot.addr(), op),
             // Loads zero-extend to i64. The destination store narrows to its own width.
             Rvalue::Cast(from, to, op) | Rvalue::TruncatingCast(from, to, op)
@@ -389,23 +504,22 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let mut call = format!("(call $f{index} (local.get $base)");
                     if dst.local.is_none() { call.push_str(&format!(" {}", dst.addr())); }
                     for arg in args {
-                        let value = match arg {
-                            Operand::Copy(i) => {
-                                let src = self.slots[i as usize];
-                                if src.local.is_some() { self.scalar(arg)? } else { src.addr() }
+                        if let Operand::Copy(i) = arg {
+                            let src = self.slots[i as usize];
+                            if src.local.is_none() {
+                                call.push_str(&format!(" {}", src.addr()));
+                                continue;
                             }
-                            Operand::Constant(Ty::Unit, _) => String::from("(local.get $base)"),
-                            Operand::Constant(_, _) => self.scalar(arg)?,
-                            _ => return Err("unsupported argument".into()),
-                        };
-                        call.push_str(&format!(" {value}"));
+                        }
+                        if matches!(arg, Operand::Constant(Ty::Unit, _)) {
+                            call.push_str(" (local.get $base)");
+                        } else {
+                            for word in self.values(arg)? { call.push_str(&format!(" {word}")); }
+                        }
                     }
                     call.push(')');
-                    if let Some(i) = dst.local {
-                        self.wat.push_str(&format!("(local.set $v{i} {call})\n"));
-                    } else {
-                        self.wat.push_str(&format!("{call}\n"));
-                    }
+                    self.wat.push_str(&format!("{call}\n"));
+                    if dst.local.is_some() { dst.receive(&mut self.wat); }
                 }
                 Statement::Bulk(n, BulkOp::CompareBytes, mut args) => {
                     let mut call = String::from("(call $compare");
@@ -464,8 +578,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                 }
                 Statement::Return(op) => {
                     if self.direct_result {
-                        let value = self.scalar(op)?;
-                        self.wat.push_str(&format!("{value}\n"));
+                        for word in self.values(op)? { self.wat.push_str(&format!("{word}\n")); }
                     } else {
                         self.write("(local.get $out)", op)?;
                     }
@@ -493,7 +606,8 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     let env = module.types.instantiate(&f.generics, &module.queue[index].args)
         .map_err(|_| "cannot instantiate generics")?;
     let result = env.resolve(f.result).map_err(|_| "unresolved result")?;
-    let direct_result = direct_width(&module.types, result).is_some();
+    let result_size = direct_width(&mut module.types, result);
+    let direct_result = result_size.is_some();
     let mut frame = Frame { module, env, slots: Vec::new(), size: 0, peak: 0, direct_result, wat: String::new() };
     let mut head = format!("(func $f{index} (param $sp i32)");
     if !direct_result { head.push_str(" (param $out i32)"); }
@@ -501,18 +615,18 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
         let i = frame.slots.len();
         let slot = frame.variable(ty)?;
         if slot.local.is_some() {
-            head.push_str(&format!(" (param $v{i} i64)"));
+            for j in 0..lanes(slot.size) { head.push_str(&format!(" (param $v{i}_{j} i64)")); }
         } else {
             head.push_str(&format!(" (param $a{i} i32)"));
             frame.copy(slot.size, &slot.addr(), &format!("(local.get $a{i})"));
         }
         frame.slots.push(slot);
     }
-    if direct_result { head.push_str(" (result i64)"); }
+    for _ in 0..lanes(result_size.unwrap_or(0)) { head.push_str(" (result i64)"); }
     for ty in f.variables {
         let slot = frame.variable(ty)?;
         if let Some(i) = slot.local {
-            head.push_str(&format!(" (local $v{i} i64)"));
+            for j in 0..lanes(slot.size) { head.push_str(&format!(" (local $v{i}_{j} i64)")); }
         }
         frame.slots.push(slot);
     }
@@ -573,7 +687,7 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
         // Exported functions always take addresses, regardless of the internal ABI.
         let env = module.types.instantiate(&f.generics, &[]).map_err(|_| "generic export")?;
         let result = env.resolve(f.result).map_err(|_| "unresolved export result")?;
-        let size = direct_width(&module.types, result);
+        let size = direct_width(&mut module.types, result);
         let mut wrapper = format!("(func (export \"{name}\") (param i32)");
         let mut call = format!("(call $f{i} (i32.const {stack_top})");
         if size.is_none() { call.push_str(" (local.get 0)"); }
@@ -582,15 +696,34 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
             wrapper.push_str(" (param i32)");
             let ptr = format!("(local.get {n})");
             let ty = env.resolve(ty).map_err(|_| "unresolved export parameter")?;
-            let value = match direct_width(&module.types, ty) {
-                Some(bytes) => load(bytes, &ptr)?,
-                None => ptr,
-            };
-            call.push_str(&format!(" {value}"));
+            if let Some(bytes) = direct_width(&mut module.types, ty) {
+                for lane in 0..lanes(bytes) {
+                    let word = load(bytes.min(8), &add(&ptr, lane * 8))?;
+                    call.push_str(&format!(" {word}"));
+                }
+            } else {
+                call.push_str(&format!(" {ptr}"));
+            }
             n += 1;
         }
         call.push(')');
-        if let Some(bytes) = size { call = store(bytes, "(local.get 0)", &call)?; }
+        if let Some(bytes) = size {
+            if bytes <= 8 {
+                call = store(bytes, "(local.get 0)", &call)?;
+            } else {
+                // Capture all return values before writing to the output address.
+                let mut lane = lanes(bytes);
+                while lane > 0 {
+                    lane -= 1;
+                    wrapper.push_str(&format!(" (local $r{lane} i64)"));
+                    call.push_str(&format!("\nlocal.set $r{lane}"));
+                }
+                call.push('\n');
+                for i in 0..lanes(bytes) {
+                    call.push_str(&store(8, &add("(local.get 0)", i * 8), &format!("(local.get $r{i})"))?);
+                }
+            }
+        }
         module.wat.push_str(&format!("{wrapper} {call})\n"));
     }
     let mut i = 0;

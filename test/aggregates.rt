@@ -1,0 +1,32 @@
+#![dialect(Rattle)]
+
+type Quad = (u64, u64, u64, u64);
+
+fn rotate(q: Quad) -> Quad {
+    (q.1, q.2, q.3, q.0)
+}
+
+pub fn cycle(mut q: Quad, mut n: u8) -> Quad {
+    while n > 0 {
+        q = rotate(q);
+        n -= 1;
+    }
+    q
+}
+
+// Two packed u32 values occupy one word inside a larger aggregate.
+type Pair = (u32, u32);
+type Nested = (Pair, u64);
+
+fn exchange(input: Nested) -> Nested {
+    let (pair, tail) = input;
+    ((pair.1, pair.0), tail)
+}
+
+pub fn swap(input: Nested) -> Nested {
+    exchange(input)
+}
+
+pub fn wide(a: Quad, tail: u64) -> (Quad, u64) {
+    (rotate(a), tail)
+}

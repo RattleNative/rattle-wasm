@@ -187,3 +187,31 @@ test("direct scalar calls keep narrow casts and full u64 bits behind the address
     assert.equal(view.getBigUint64(base, true), first ? a : b);
   }
 });
+
+test("multi-value calls preserve field order, packed tuples, and large memory results", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-aggregates-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "groups.wasm");
+  execFileSync("tools/rt2wasm.sh", [
+    "--compact", "test/aggregates.rt", "groups", file, "cycle", "swap", "wide",
+  ]);
+  const wat = readFileSync(join(dir, "groups.wat"), "utf8");
+  assert.match(wat, /\(result i64\)( \(result i64\)){3}/);
+  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file))).exports;
+  const base = api.__input_base.value;
+  const view = new DataView(api.memory.buffer);
+  const values = [1n, 0x8000000000000000n, 0xffffffffffffffffn, 42n];
+  const read = n => Array.from({ length: n }, (_, i) => view.getBigUint64(base + 8 * i, true));
+  for (const turns of [0, 1, 2, 3, 4, 255]) {
+    values.forEach((v, i) => view.setBigUint64(base + 8 * i, v, true));
+    view.setUint8(base + 40, turns);
+    api["groups::cycle"](base, base, base + 40);
+    assert.deepEqual(read(4), values.map((_, i) => values[(i + turns) % 4]));
+  }
+  view.setBigUint64(base + 40, 99n, true);
+  api["groups::wide"](base, base, base + 40);
+  assert.deepEqual(read(5), [...values, 99n]);
+  view.setBigUint64(base, 0x12345678ab987654n, true);
+  api["groups::swap"](base, base);
+  assert.deepEqual(read(2), [0xab98765412345678n, values[1]]);
+});
