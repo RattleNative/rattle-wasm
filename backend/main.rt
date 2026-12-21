@@ -45,6 +45,8 @@ fn binary(op: BinaryOp) -> Result<&'static str, String> {
         BinaryOp::Add(Mode::Strict | Mode::Wrapping) => Ok("add"),
         BinaryOp::Sub(Mode::Strict | Mode::Wrapping) => Ok("sub"),
         BinaryOp::Mul(Mode::Strict | Mode::Wrapping) => Ok("mul"),
+        BinaryOp::Div(Mode::Strict) => Ok("div_u"),
+        BinaryOp::Rem(Mode::Strict) => Ok("rem_u"),
         _ => Err(format!("unsupported binary operation {op:?}")),
     }
 }

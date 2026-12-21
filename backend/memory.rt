@@ -99,6 +99,10 @@ fn width(ty: Ty) -> Result<u64, String> {
     }
 }
 
+fn unsigned(ty: Ty) -> bool {
+    matches!(ty, Ty::Usize | Ty::Int(IntTy::U8 | IntTy::U16 | IntTy::U32 | IntTy::U64))
+}
+
 fn load(size: u64, src: &str) -> Result<String, String> {
     let suffix = match size {
         1 => "8_u", 2 => "16_u", 4 => "32_u", 8 => "",
@@ -273,7 +277,9 @@ impl<'a, 'b> Frame<'a, 'b> {
                 return Ok(());
             }
             Rvalue::Operand(op) => return self.write(&dst, op),
-            Rvalue::Cast(Ty::Bool, Ty::Int(IntTy::U64), op) => self.scalar(op)?,
+            // Loads zero-extend to i64. The destination store narrows to its own width.
+            Rvalue::Cast(from, to, op) | Rvalue::TruncatingCast(from, to, op)
+                if (unsigned(from) || matches!(from, Ty::Bool)) && unsigned(to) => self.scalar(op)?,
             Rvalue::Unary(UnaryOp::Not, Ty::Bool, op) => {
                 format!("(i64.extend_i32_u (i64.eqz {}))", self.scalar(op)?)
             }
@@ -288,10 +294,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let expr = format!("(select {x} {y} (i64.lt_u {x} {y}))");
                     return self.store(slot.size, &dst, &expr);
                 }
-                let code = match op {
-                    BinaryOp::Div(mir::Mode::Strict) => "div_u",
-                    _ => crate::binary(op)?,
-                };
+                let code = crate::binary(op)?;
                 let expr = format!("(i64.{code} {} {})", self.scalar(a)?, self.scalar(b)?);
                 match op {
                     BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge =>

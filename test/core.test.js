@@ -125,3 +125,32 @@ test("slice equality handles short and block comparisons at the end of memory", 
     }
   }
 });
+
+test("scalar and memory exports agree on unsigned division, remainder, and widening", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-arithmetic-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "arithmetic.wasm");
+  for (const flags of [[], ["--memory"], ["--compact"]]) {
+    execFileSync("tools/rt2wasm.sh", [
+      ...flags, "test/arithmetic.rt", "math", file, "divide", "remainder", "widen",
+    ]);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file))).exports;
+    const base = api.__input_base?.value ?? 65536;
+    const view = api.memory && new DataView(api.memory.buffer);
+    function compute(name, n, d) {
+      const fn = api["math::" + name];
+      if (!view) return fn(n, d) >>> 0;
+      view.setUint32(base, n, true);
+      view.setUint32(base + 4, d, true);
+      fn(base + 8, base, base + 4);
+      return view.getUint32(base + 8, true);
+    }
+    for (const n of [0, 1, 255, 65536, 0x80000000, 0xffffffff]) {
+      for (const d of [0, 1, 3, 65535, 0x80000000, 0xffffffff]) {
+        assert.equal(compute("divide", n, d), d ? Math.floor(n / d) : 0);
+        assert.equal(compute("remainder", n, d), d ? n % d : 0);
+      }
+    }
+    for (let n = 0; n < 256; n++) assert.equal(compute("widen", n, 0), n);
+  }
+});
