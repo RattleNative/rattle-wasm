@@ -552,6 +552,12 @@ impl<'a, 'b> Frame<'a, 'b> {
             }
             bounds.fill(u64::MAX);
             match stmt {
+                // An import-free module has no stderr. Trap before the core
+                // panic formatter tries to write a native diagnostic.
+                Statement::Call(_, FunctionRef::Function(id, _), _)
+                    if id == ItemId::root("core").child("panicking").child("abort") => {
+                    self.wat.push_str("unreachable\n");
+                }
                 Statement::Call(n, f, args) => {
                     let index = self.target(f)?;
                     let dst = self.slots[n as usize];
@@ -574,6 +580,17 @@ impl<'a, 'b> Frame<'a, 'b> {
                     call.push(')');
                     self.wat.push_str(&format!("{call}\n"));
                     if dst.local.is_some() { dst.receive(&mut self.wat); }
+                }
+                Statement::Bulk(_, BulkOp::CopyBytes | BulkOp::CopyNonoverlapping, mut args) => {
+                    // MIR and Wasm both use destination, source, and byte count.
+                    // memory.copy also preserves the overlapping move semantics.
+                    self.module.needs_address_check = true;
+                    let mut copy = String::from("(memory.copy");
+                    for _ in 0..3 {
+                        let arg = self.scalar(args.next().ok_or("missing byte copy argument")?)?;
+                        copy.push_str(&format!(" (call $addr {arg})"));
+                    }
+                    self.wat.push_str(&format!("{copy})\n"));
                 }
                 Statement::Bulk(n, BulkOp::CompareBytes, mut args) => {
                     self.module.needs_compare = true;

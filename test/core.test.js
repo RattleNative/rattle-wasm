@@ -253,3 +253,52 @@ test("bounded arithmetic omits redundant masks without changing any pair of inpu
     }
   }
 });
+
+test("bulk copies preserve overlap and trap on invalid lengths and addresses", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-copy-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "copy.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/slice.rt", "sample", out,
+      "overwrite", "move_bytes"]);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const view = new DataView(api.memory.buffer);
+    const base = api.__input_base.value;
+    const write = (at, value) => view.setBigUint64(base + at, BigInt(value), true);
+    const overwrite = () => api["sample::overwrite"](base + 64, base, base + 16);
+    const move = (start, end, target) => {
+      write(16, start);
+      write(24, end);
+      write(32, target);
+      api["sample::move_bytes"](base + 64, base, base + 16, base + 24, base + 32);
+    };
+    for (const length of [0, 1, 7, 8, 31, 1024]) {
+      const dst = new Uint8Array(view.buffer, view.byteLength - length);
+      const src = new Uint8Array(view.buffer, base + 128, length);
+      for (let i = 0; i < length; ++i) src[i] = (i * 13 + 7) & 255;
+      write(0, dst.byteOffset);
+      write(8, length);
+      write(16, src.byteOffset);
+      write(24, length);
+      overwrite();
+      assert.deepEqual(dst, src);
+      write(24, length + 1);
+      assert.throws(overwrite, WebAssembly.RuntimeError);
+    }
+    write(24, 1024);
+    write(16, 2 ** 32 + base + 128);
+    assert.throws(overwrite, WebAssembly.RuntimeError);
+    write(16, base + 128);
+    write(0, view.byteLength - 1023);
+    assert.throws(overwrite, WebAssembly.RuntimeError);
+    write(0, base + 128);
+    write(8, 16);
+    const bytes = new Uint8Array(view.buffer, base + 128, 16);
+    for (const [start, end, target] of [[0, 12, 4], [4, 16, 0], [0, 16, 0], [16, 16, 16]]) {
+      const expected = bytes.slice().copyWithin(target, start, end);
+      move(start, end, target);
+      assert.deepEqual(bytes, expected);
+    }
+    assert.throws(() => move(0, 16, 1), WebAssembly.RuntimeError);
+  }
+});

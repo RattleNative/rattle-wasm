@@ -11,3 +11,11 @@ pub fn segment(bytes: &[u8]) -> bool {
 pub fn equal(left: &[u8], right: &[u8]) -> bool {
     left == right
 }
+
+pub fn overwrite(out: &mut [u8], input: &[u8]) {
+    out.copy_from_slice(input);
+}
+
+pub fn move_bytes(bytes: &mut [u8], start: usize, end: usize, target: usize) {
+    bytes.copy_within(start..end, target);
+}
