@@ -6,7 +6,8 @@ import { performance } from "node:perf_hooks";
 
 const load = name => new WebAssembly.Module(readFileSync(`build/${name}.wasm`));
 const rattle = new WebAssembly.Instance(load("grammar")).exports;
-const variants = { mixed: load("akashi"), rust: load("rust") };
+const variants = { mixed: load("akashi"), rust: load("rust"), linked: load("linked") };
+assert.equal(WebAssembly.Module.imports(variants.linked).length, 0);
 assert.equal(WebAssembly.Module.imports(variants.rust).length, 0);
 assert.equal(WebAssembly.Module.imports(variants.mixed).length, 4);
 const cases = [

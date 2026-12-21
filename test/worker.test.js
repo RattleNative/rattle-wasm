@@ -14,9 +14,14 @@ let origin;
 before(async () => { origin = (await server.listen()).url; });
 after(async () => { await server.close(); });
 
-test("all 131584 scalar inputs agree with native Rattle", () => {
-  assert.deepEqual(WebAssembly.Module.imports(grammar), []);
-  const exports = new WebAssembly.Instance(grammar).exports;
+for (const [name, module] of [["grammar", grammar], ["linked", wasm("linked")]]) {
+  test(name + " agrees with native Rattle on all 131584 scalar inputs", () => {
+    assert.deepEqual(WebAssembly.Module.imports(module), []);
+    checkGrammar(new WebAssembly.Instance(module).exports);
+  });
+}
+
+function checkGrammar(exports) {
   let i = 0;
   for (const name of ["advance", "string_step", "marker", "space"]) {
     const fn = exports["akashi::grammar::" + name];
@@ -28,7 +33,7 @@ test("all 131584 scalar inputs agree with native Rattle", () => {
     }
   }
   assert.equal(i, tableSize);
-});
+}
 
 test("the application only imports the four Rattle functions", () => {
   const imports = WebAssembly.Module.imports(wasm("akashi"));

@@ -94,9 +94,27 @@ def build_app(name="akashi", use_mir=True):
     ], check=True)
 
 
+def link_app():
+    # Resolve the four Rattle imports before deployment so the optimizer can
+    # inline grammar transitions inside the JSON scanner. Keep both inputs for
+    # differential tests and the unlinked benchmark.
+    binaryen = ROOT / "node_modules/.bin"
+    flags = ["--enable-sign-ext", "--enable-bulk-memory"]
+    merged = OUT / "merged.wasm"
+    subprocess.run([
+        binaryen / "wasm-merge", OUT / "akashi.wasm", "akashi", OUT / "grammar.wasm",
+        "rattle", *flags, "-o", merged,
+    ], check=True)
+    subprocess.run([
+        binaryen / "wasm-opt", merged, *flags, "-O3", "--converge",
+        "--flexible-inline-max-function-size=240", "-o", OUT / "linked.wasm",
+    ], check=True)
+
+
 if __name__ == "__main__":
     subprocess.run([
         ROOT / "tools/rt2wasm.sh", AKASHI / "src/lib.rt", "akashi", OUT / "grammar.wasm",
         "grammar::advance", "grammar::string_step", "grammar::marker", "grammar::space",
     ], check=True)
     build_app()
+    link_app()
