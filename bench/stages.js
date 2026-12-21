@@ -1,13 +1,14 @@
 // Exercise synchronous handler stages in workerd. Only the driver calls this
 // Worker. Each request times a batch, without a network trip per iteration.
 import { createRouter } from "../examples/router/router.js";
-import { createWorker } from "../examples/router/fetch.js";
+import { bindResponse } from "../examples/response/response.js";
+import { routes } from "../examples/router/routes.js";
+import reply from "../build/response.wasm";
+import { createWorker, getWorker } from "../examples/router/fetch.js";
 import router from "../build/router.wasm";
 
-const match = createRouter(router, [
-  ["/health", "exact", 0], ["/users", "param", 7], ["/assets", "wildcard", 8],
-  ["/org", "segments", 9, ":user/items/:item"],
-]);
+const match = createRouter(router, routes);
+const direct = getWorker(bindResponse(new WebAssembly.Instance(reply).exports, routes));
 const worker = createWorker(match);
 const paths = ["/health", "/users/42", "/assets/css/app.css", "/org/a/items/42"];
 const hits = paths.map(match);
@@ -23,6 +24,7 @@ export default {
       stringify: i => JSON.stringify(hits[i]).length,
       response: i => Response.json(hits[i]).status,
       fetch: i => worker.fetch(requests[i]).status,
+      rattleFetch: i => direct.fetch(requests[i]).status,
     };
     const stage = stages[new URL(request.url).pathname.slice(1)];
     let sum = 0;

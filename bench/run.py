@@ -16,13 +16,18 @@ SUITES = {
     "app": ["hono", "rust", "mixed", "linked"],
     "router": ["regexp", "direct"],
     "large": ["regexp256", "trie256", "indexed"],
+    "captures": ["regexp", "direct", "response"],
 }
 SUITE = sys.argv[1].removeprefix("--") if len(sys.argv) > 1 else "app"
 VARIANTS = SUITES[SUITE].copy()
 if "--baseline" in sys.argv[2:]:
-    if SUITE == "app":
+    if SUITE not in ("router", "large"):
         raise ValueError("The baseline comparison requires --router or --large")
     VARIANTS.append("baseline")
+if "--response" in sys.argv[2:]:
+    if SUITE not in ("router", "large"):
+        raise ValueError("The response comparison requires --router or --large")
+    VARIANTS.append("response")
 PREVIOUS = "776267e413ef3a5a95d29c33325eb9f5155f4bda"
 if "--previous" in sys.argv[2:]:
     if SUITE != "app":
@@ -41,6 +46,8 @@ def config(name):
         name = "direct" if SUITE == "router" else "indexed"
     if SUITE == "large":
         entry = ROOT / f"bench/lookup/{name}.js"
+    elif name == "response":
+        entry = ROOT / "examples/response/worker.js"
     elif name == "direct":
         entry = ROOT / "examples/router/worker.js"
     elif name == "regexp":
@@ -59,8 +66,12 @@ def config(name):
         entry = ROOT / f"bench/{name}.js"
     sp.run([BIN / "esbuild", entry, "--format=esm", "--bundle", "--external:*.wasm",
             "--log-level=warning", f"--outfile={OUT}/{name}.js"], check=True)
-    wasm = {"stages": ["router"], "direct": ["router"], "indexed": ["router"], "mixed": ["grammar", "akashi"],
-            "previous": ["grammar", "akashi"], "rust": ["rust"], "linked": ["linked"]}.get(name, [])
+    wasm = {
+        "response": ["response"], "stages": ["router", "response"],
+        "direct": ["router"], "indexed": ["router"],
+        "mixed": ["grammar", "akashi"], "previous": ["grammar", "akashi"],
+        "rust": ["rust"], "linked": ["linked"],
+    }.get(name, [])
     main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     folder = "baseline/" if variant == "baseline" else ""
@@ -132,6 +143,8 @@ def main():
     if "baseline" in VARIANTS:
         report["baseline"] = (OUT / "baseline/revision").read_text().strip()
         filename = "paired-" + filename
+    if "response" in VARIANTS:
+        filename = "response-" + filename
     if "previous" in VARIANTS:
         report["previous"] = PREVIOUS
         filename = "fetch-http.json"

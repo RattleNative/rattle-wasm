@@ -57,6 +57,14 @@ func main() {
 			{"/org/a/items/42", "", `{"id":9,"capture":"a/items/42"}`},
 		}
 	}
+	captures := len(os.Args) > 5 && os.Args[5] == "captures"
+	if captures {
+		cases = nil
+		for _, length := range []int{64, 1024, 8184} {
+			tail := strings.Repeat("x", length)
+			cases = append(cases, requestCase{"/assets/" + tail, "", `{"id":8,"capture":"` + tail + `"}`})
+		}
+	}
 	var cycle []requestCase
 	if len(os.Args) > 5 && os.Args[5] == "large" {
 		cases = []requestCase{{"rotating hits", "", ""}}
@@ -116,8 +124,12 @@ func main() {
 		duration := time.Since(start)
 		used := cpu() - before
 		sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
+		label := scenario.path
+		if captures {
+			label = fmt.Sprintf("/assets/ (%d-byte capture)", len(label)-len("/assets/"))
+		}
 		json.NewEncoder(os.Stdout).Encode(map[string]any{
-			"path": scenario.path, "bytes": len(scenario.body), "rps": float64(n) / duration.Seconds(),
+			"path": label, "bytes": len(scenario.body), "rps": float64(n) / duration.Seconds(),
 			"p50_us": float64(times[n/2]) / 1000, "p95_us": float64(times[95*n/100]) / 1000,
 			"main_cpu_us": float64(used) / float64(n) / 1000,
 		})

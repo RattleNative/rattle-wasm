@@ -23,6 +23,7 @@ def measure(proc):
         "stringify": sum(len(json.dumps(dict(id=i, capture=c), separators=(",", ":"))) for i, c in hits),
         "response": 200 * len(paths),
         "fetch": 200 * len(paths),
+        "rattleFetch": 200 * len(paths),
     }
     samples = {name: [] for name in expected}
     names = list(samples)
