@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { cases } from "../bench/json/cases.js";
 import { js } from "../bench/json/validate.js";
+import { bindBytes } from "../examples/bytes.js";
 import { bindJson } from "../examples/json/binding.js";
 
 const module = new WebAssembly.Module(readFileSync("build/json.wasm"));
@@ -43,7 +46,14 @@ test("both JSON entry points share a single page and require no host calls", () 
   assert.equal(new WebAssembly.Instance(module).exports.memory.buffer.byteLength, 65536);
 });
 
-test("Wasm validation and line summaries agree with native Akashi on arbitrary bytes", () => {
+test("both memory profiles and compact line summaries agree with native Akashi", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-json-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const output = join(dir, "document.wasm");
+  const root = join(process.env.AKASHI || "../hono", "src/lib.rt");
+  execFileSync("tools/rt2wasm.sh", ["--memory", root, "akashi", output, "body::valid_json"]);
+  const raw = bindBytes(new WebAssembly.Module(readFileSync(output)), "akashi::body::valid_json");
+  assert.equal(raw.capacity, json.capacity + 32768);
   const corpus = [
     "", "true", "false", "null", "01", "-0", "1e-3", "1e+", "true false", "[1,]", '"\\x00"',
     '"\\ud800"', '"\\udc00"', '"\\ud83d\\ude00"', "\uFEFF{}", "{}", "[1]\r\n\n{}\n",
@@ -62,6 +72,7 @@ test("Wasm validation and line summaries agree with native Akashi on arbitrary b
     const bytes = Buffer.from(JSON.stringify(value));
     for (let i = 0; i <= bytes.length; i++) {
       corpus.push(bytes.subarray(0, i));
+      if (i === bytes.length) continue;
       for (const byte of [0, 9, 10, 34, 44, 92, 125, 255]) {
         const edited = Buffer.from(bytes);
         edited[i] = byte;
@@ -70,6 +81,7 @@ test("Wasm validation and line summaries agree with native Akashi on arbitrary b
     }
   }
   const inputs = corpus.map(value => Buffer.from(value));
+  t.diagnostic("Native comparison inputs: " + inputs.length);
   const input = Buffer.concat(inputs.flatMap(bytes => {
     const size = Buffer.alloc(4);
     size.writeUInt32LE(bytes.length);
@@ -79,6 +91,7 @@ test("Wasm validation and line summaries agree with native Akashi on arbitrary b
   assert.equal(native.length, inputs.length);
   for (const [i, bytes] of inputs.entries()) {
     const [document, records, valid, firstInvalid] = native[i].split(" ");
+    assert.equal(raw.run(bytes).result.getUint8(0) !== 0, document === "true", "unoptimized document " + i);
     assert.equal(json.valid(bytes), document === "true", "document " + i);
     assert.deepEqual(json.summarize(bytes), {
       records: Number(records), valid: Number(valid), firstInvalid: Number(firstInvalid),
