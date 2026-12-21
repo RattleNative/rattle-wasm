@@ -1,0 +1,19 @@
+#![dialect(Rattle)]
+
+// Round up without overflowing when total is near u32::MAX.
+pub fn pages(total: u32, size: u32) -> u32 {
+    if size == 0 { return 0; }
+    let whole = total / size;
+    if total % size == 0 { whole } else { whole + 1 }
+}
+
+// Pages are one-based. Out-of-range requests select an empty suffix.
+pub fn offset(total: u32, size: u32, page: u32) -> u32 {
+    if page == 0 || page > pages(total, size) { return total; }
+    (page - 1) * size
+}
+
+pub fn count(total: u32, size: u32, page: u32) -> u32 {
+    let remaining = total - offset(total, size, page);
+    if remaining < size { remaining } else { size }
+}

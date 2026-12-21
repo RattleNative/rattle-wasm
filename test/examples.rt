@@ -1,0 +1,32 @@
+#![dialect(Rust)]
+
+mod pagination;
+mod words;
+mod grayscale;
+
+use std::io::{Read, Write};
+
+fn main() {
+    let mut args = std::env::try_args().unwrap().skip(1);
+    let name = args.next().unwrap();
+    if name == "pagination" {
+        let total = args.next().unwrap().parse::<u32>().unwrap();
+        let size = args.next().unwrap().parse::<u32>().unwrap();
+        let page = args.next().unwrap().parse::<u32>().unwrap();
+        println!("{} {} {}", pagination::pages(total, size),
+            pagination::offset(total, size, page), pagination::count(total, size, page));
+        return;
+    }
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input).unwrap();
+    if name == "words" {
+        let (lines, words, bytes) = words::count(&input);
+        println!("{} {} {}", lines, words, bytes);
+    } else {
+        assert!(name == "grayscale");
+        let valid = grayscale::convert(&mut input);
+        let mut out = std::io::stdout();
+        out.write_all(&[valid as u8]).unwrap();
+        out.write_all(&input).unwrap();
+    }
+}

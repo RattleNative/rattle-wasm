@@ -1,0 +1,21 @@
+#![dialect(Rattle)]
+
+// Integer RGB weights sum to 256. The rounded numerator fits in u16.
+fn gray(r: u8, g: u8, b: u8) -> u8 {
+    let sum = 77 * (r as u16) + 150 * (g as u16) + 29 * (b as u16);
+    ((sum + 128) / 256) as u8
+}
+
+// Reject incomplete pixels before changing the input. Preserve alpha.
+pub fn convert(pixels: &mut [u8]) -> bool {
+    if pixels.len() % 4 != 0 { return false; }
+    let mut i = 0;
+    while i < pixels.len() {
+        let y = gray(pixels[i], pixels[i + 1], pixels[i + 2]);
+        pixels[i] = y;
+        pixels[i + 1] = y;
+        pixels[i + 2] = y;
+        i += 4;
+    }
+    true
+}

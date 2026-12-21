@@ -1,0 +1,20 @@
+#![dialect(Rattle)]
+
+// Match the six ASCII whitespace bytes. UTF-8 multibyte sequences stay intact.
+fn space(byte: u8) -> bool {
+    byte == 32 || (byte >= 9 && byte <= 13)
+}
+
+// Count LF bytes, runs of non-whitespace bytes, and total bytes.
+pub fn count(input: &[u8]) -> (usize, usize, usize) {
+    let mut lines = 0;
+    let mut words = 0;
+    let mut inside = false;
+    for &byte in input {
+        if byte == 10 { lines += 1; }
+        let next = !space(byte);
+        if next && !inside { words += 1; }
+        inside = next;
+    }
+    (lines, words, input.len())
+}
