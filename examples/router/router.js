@@ -45,14 +45,25 @@ export function bindRouter(api, entries) {
     write(at + 40, id);
   }
 
+  const input = new Uint8Array(buffer, cursor);
+  write(path, cursor);
+  write(path + 8, 0);
   return function match(text) {
-    const size = putSlice(path, text);
+    if (typeof text !== "string") throw new TypeError("Expected a string");
+    const { read: consumed, written: size } = encoder.encodeInto(text, input);
+    if (consumed !== text.length) throw new RangeError("Input exceeds the input page");
+    view.setUint32(path + 8, size, true);
     lookup(result, routes, path);
     // The null pointer niche encodes None. Other fields are undefined on a miss.
     const ptr = read(result + 8);
     if (ptr === 0) return null;
     const length = read(result + 16);
     if (ptr < cursor || ptr + length > cursor + size) throw new Error("Capture outside request");
-    return { id: read(result), capture: decoder.decode(new Uint8Array(buffer, ptr, length)) };
+    // UTF-8 byte offsets equal JS string offsets for ASCII paths.
+    const offset = ptr - cursor;
+    const capture = size === text.length
+      ? text.slice(offset, offset + length)
+      : decoder.decode(new Uint8Array(buffer, ptr, length));
+    return { id: read(result), capture };
   };
 }
