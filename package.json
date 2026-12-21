@@ -15,7 +15,7 @@
     "bench": "npm run build && python3 bench/run.py && node bench/dispatch.js",
     "build:json": "bash tools/json.sh",
     "dev:json": "npm run build:json && wrangler dev --config examples/json/wrangler.jsonc --local",
-    "bundle:json": "npm run build:json && wrangler deploy --config examples/json/wrangler.jsonc --dry-run --outdir dist/json",
+    "bundle:json": "npm run build:json && wrangler deploy --config examples/json/wrangler.jsonc --dry-run --outdir ../../dist/json",
     "bench:json": "npm run build:json && node bench/json/kernels.js && python3 bench/run.py --json",
     "test:json": "npm run build:json && bash tools/native.sh && node --test test/json.test.js",
     "build:router": "tools/rt2wasm.sh --optimize --compact \"${AKASHI:-../hono}/src/lib.rt\" akashi build/router.wasm router::lookup",
