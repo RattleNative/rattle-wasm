@@ -101,7 +101,7 @@ pub fn field(bytes: &[u8], key: &[u8]) -> (usize, usize, usize) {
 }
 
 // A ten-digit token cannot collide with this sentinel.
-const MISSING: u64 = 10000000000;
+pub(crate) const MISSING: u64 = 10000000000;
 
 // Only canonical unsigned integer tokens in the u32 range qualify.
 // Ten decimal digits fit in u64 even before checking the result.
@@ -141,6 +141,15 @@ impl crate::scan::Fields for Event {
     }
 }
 
+// A rejected record and a malformed record have the same contribution.
+pub(crate) fn generic(bytes: &[u8]) -> u64 {
+    let mut event = Event { decision: 0, value: MISSING };
+    if crate::scan::fields(bytes, &mut event) && event.decision == 1 {
+        return event.value;
+    }
+    MISSING
+}
+
 fn process(bytes: &[u8], final_block: bool) -> (usize, usize, u64, usize) {
     let mut records = 0;
     let mut matched = 0;
@@ -154,11 +163,10 @@ fn process(bytes: &[u8], final_block: bool) -> (usize, usize, u64, usize) {
         if !final_block && end == bytes.len() { break; }
         offset = next;
         mask = remaining;
-        let mut event = Event { decision: 0, value: MISSING };
-        if crate::scan::fields(&bytes[start..end], &mut event)
-            && event.decision == 1 && event.value <= 4294967295 {
+        let value = crate::schema::reading(&bytes[start..end]);
+        if value <= 4294967295 {
             matched += 1;
-            sum += event.value;
+            sum += value;
         }
         records += 1;
         start = end + 1;

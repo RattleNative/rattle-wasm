@@ -1,0 +1,3 @@
+#![dialect(Rattle)]
+
+pub(crate) use crate::events::generic as reading;

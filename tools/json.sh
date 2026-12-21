@@ -14,11 +14,17 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --events|--events-raw)
+    --events|--events-generic|--events-raw)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
-        printf '\npub mod events;\n' >>"$src/lib.rt"
+        printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
         out=build/events.wasm
+        if [[ $1 == --events-generic ]]; then
+            printf '%s\n' '#![dialect(Rattle)]' 'pub(crate) use crate::events::generic as reading;' >"$src/schema.rt"
+            out=build/events-generic.wasm
+        else
+            cp examples/events/schema.rt "$src/"
+        fi
         if [[ $1 == --events-raw ]]; then
             flags=(--memory)
             out=${2:?missing output file}
@@ -36,7 +42,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--events | --events-raw OUTPUT.wasm | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--events | --events-generic | --events-raw OUTPUT.wasm | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
     "${items[@]}"
