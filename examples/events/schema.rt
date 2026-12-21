@@ -132,9 +132,9 @@ macro_rules! event_schema {
 
             fn amount_start(pos: usize) -> usize { pos + AMOUNT.len() + 3 }
 
-            fn generic(bytes: &[u8]) -> u64 {
-                let mut row = Row { decision: 0, value: crate::schema::initial::<Row>() };
-                if crate::scan::fields(bytes, &mut row) && row.decision == REQUIRED { return row.value; }
+            fn generic(bytes: &[u8], member: usize, seen: u32, value: u64) -> u64 {
+                let mut row = Row { decision: seen, value };
+                if crate::scan::fields_from(bytes, &mut row, member) && row.decision == REQUIRED { return row.value; }
                 crate::events::MISSING
             }
         }
@@ -179,7 +179,7 @@ pub(crate) trait Rule {
     fn filter(bytes: &[u8], pos: usize, word: u64, seen: &mut u32) -> usize;
     fn amount(bytes: &[u8], pos: usize, word: u64) -> bool;
     fn amount_start(pos: usize) -> usize;
-    fn generic(bytes: &[u8]) -> u64;
+    fn generic(bytes: &[u8], member: usize, seen: u32, value: u64) -> u64;
 }
 
 pub(crate) const fn token_size(boolean: bool, expected: bool, lo: u32, hi: u32) -> usize {
@@ -291,8 +291,15 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
     let mut value = initial::<R>();
     loop {
         pos = spaces(bytes, pos + 1);
+        // Commit only complete members. The current numeric token may
+        // still have a fraction or exponent after its integer prefix.
+        let member = pos;
+        let prior_seen = seen;
+        let prior_value = value;
         // A short final member may still be a one-byte key.
-        let Some((chunk, _)) = bytes[pos..].split_first_chunk::<8>() else { return R::generic(bytes); };
+        let Some((chunk, _)) = bytes[pos..].split_first_chunk::<8>() else {
+            return R::generic(bytes, member, prior_seen, prior_value);
+        };
         let word = u64::from_le_bytes(*chunk);
         let next = R::filter(bytes, pos, word, &mut seen);
         if next == 0 { return MISSING; }
@@ -308,20 +315,22 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
             pos = string_end(bytes, pos + 1);
             // Fall back on whitespace before a colon so a target name
             // missed by the word comparisons can never be skipped.
-            if pos == 0 || pos == bytes.len() || bytes[pos] != b':' { return R::generic(bytes); }
+            if pos == 0 || pos == bytes.len() || bytes[pos] != b':' {
+                return R::generic(bytes, member, prior_seen, prior_value);
+            }
             pos = spaces(bytes, pos + 1);
             if pos == bytes.len() { return MISSING; }
             let byte = bytes[pos];
             if byte == b'"' {
                 pos = string_end(bytes, pos + 1);
-                if pos == 0 { return R::generic(bytes); }
+                if pos == 0 { return R::generic(bytes, member, prior_seen, prior_value); }
             } else if byte >= b'0' && byte <= b'9' {
                 pos += 1;
                 if byte != b'0' {
                     while pos < bytes.len() && bytes[pos] >= b'0' && bytes[pos] <= b'9' { pos += 1; }
                 }
             } else {
-                return R::generic(bytes);
+                return R::generic(bytes, member, prior_seen, prior_value);
             }
         }
         if pos < bytes.len() && bytes[pos] <= 32 { pos = spaces(bytes, pos); }
@@ -330,7 +339,7 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
             if seen == R::required() && (pos + 1 == bytes.len() || spaces(bytes, pos + 1) == bytes.len()) { return value; }
             return MISSING;
         }
-        if bytes[pos] != b',' { return R::generic(bytes); }
+        if bytes[pos] != b',' { return R::generic(bytes, member, prior_seen, prior_value); }
     }
 }
 
@@ -350,7 +359,7 @@ pub(crate) fn process<R: Rule>(bytes: &[u8], final_block: bool) -> (usize, usize
         offset = next;
         mask = remaining;
         let row = &bytes[start..end];
-        let value = if crate::SPECIALIZE { reading::<R>(row) } else { R::generic(row) };
+        let value = if crate::SPECIALIZE { reading::<R>(row) } else { R::generic(row, 0, 0, initial::<R>()) };
         if value <= 4294967295 {
             // Specialization removes unused accumulators for scalar reports.
             if R::operation() == MINIMUM || R::operation() == STATS {

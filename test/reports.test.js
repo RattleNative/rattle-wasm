@@ -160,6 +160,10 @@ test("Boolean and numeric rules agree with raw and general scanners across token
     ["errors", '{"status":500,"duration_ms":73,"tag":"ASCII"}'],
     ["outages", '{"status":599,"cached":false}'],
     ["fastest", '{"duration_ms":4294967295,"status":299}'],
+    ["latency", '{"tags":[1,2],"cached":false,"status":200,"duration_ms":4}'],
+    ["latency", '{"status":201,"meta":{"status":500,"x":"雪"},"duration_ms":3,"cached":false}'],
+    ["latency", '{"cached":false,"status":201,"duration_ms":7,"tags":[1,{"x":"\\u1234"}]}'],
+    ["latency", '{"duration_ms":8,"\\u0063ached":false,"status":200,"duration_ms":1}'],
     ["latency", '{"cached":false,"duration_ms":4294967295,"status":201}'],
     ["slowest", '{"duration_ms":0,"status":200,"cached":false}'],
   ]) {
@@ -177,6 +181,37 @@ test("Boolean and numeric rules agree with raw and general scanners across token
     }
   }
   t.diagnostic("Additional schema inputs: " + checks);
+});
+
+test("a scanner handoff preserves root depth, first fields, and incomplete numeric tokens", () => {
+  const kernel = api.schema("latency");
+  const selected = '"cached":false,"status":200,"duration_ms":7';
+  const check = (row, match) => {
+    const expected = { records: 1, matched: +match, count: +match, sum: match ? 7 : 0,
+      min: match ? 7 : null, max: match ? 7 : null };
+    assert.deepEqual(kernel.aggregate(Buffer.from(row)), expected, row);
+  };
+  for (const gap of ["", " ", "\t".repeat(33)]) {
+    check("{" + selected + "," + gap + "}", false);
+    check("{" + selected + "," + gap + '"a":[1,]}', false);
+    check("{" + selected + "," + gap + '"a":[1,2]}!', false);
+    check("{" + selected + "," + gap + '"a":[1,2],"duration_ms":1}', true);
+    check("{" + selected + "," + gap + '"a":-0.12e+1}', true);
+  }
+  for (const suffix of [".0", "e0", "E+0", "e-", "x"]) {
+    check('{"status":200' + suffix + ',"tags":[],' + selected + '}', false);
+    check('{"duration_ms":7' + suffix + ',"tags":[],' + selected + '}', false);
+  }
+  for (const depth of [63, 64]) {
+    const nested = "[".repeat(depth) + "0" + "]".repeat(depth);
+    check("{" + selected + ',"a":' + nested + "}", depth === 63);
+    check('{"status":200,"a":' + nested + ',"status":500,"duration_ms":7,"cached":false}', depth === 63);
+  }
+  check('{"cached":false,"duration_ms":7,"\\u0063ached":true,"st\\u0061tus":200}', true);
+  check('{"status":200,"a":{"cached":false},"duration_ms":7}', false);
+  check('{"cached":false,"duration_ms":7,"a":[{"status":200}]}', false);
+  check('{"cached":false,"a":"雪","status":200,"duration_ms":7}', true);
+  check("{" + selected + ',"a":"\\ud800"}', false);
 });
 
 test("counts need no measure and extrema ignore invalid or missing first values", () => {

@@ -152,11 +152,17 @@ impl Fields for Ignore {
 }
 
 pub(crate) fn fields<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
-    if bytes.len() >= 32 { return indexed(bytes, out); }
+    fields_from(bytes, out, 0)
+}
+
+// Zero starts a document. A nonzero offset must follow a validated ASCII
+// root-object prefix ending just after the opening brace or a comma.
+pub(crate) fn fields_from<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
+    if bytes.len() >= 32 { return indexed(bytes, out, member); }
     // Padding with JSON whitespace preserves offsets and permits a full load.
     let mut padded = [32u8; 32];
     padded[..bytes.len()].copy_from_slice(bytes);
-    indexed(&padded, out)
+    indexed(&padded, out, member)
 }
 
 // Handle common booleans and unsigned integer atoms directly.
@@ -182,15 +188,22 @@ fn atom(bytes: &[u8]) -> bool {
 
 // Keep the index for only the current block. A string selects a different
 // mask, so structural characters in its contents do not affect the stack.
-fn indexed<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
+fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize) -> bool {
     let mut key_start = 0;
     let mut key_end = 0;
     let mut value_start = 0;
     let mut stack = [0u8; 64];
     let mut depth = 0;
     let mut state = 0;
-    let mut pos = 0;
-    let mut start = 0;
+    if member != 0 {
+        // Retain the root's depth budget and require a key even after a
+        // comma. State 2 would incorrectly allow a trailing comma.
+        stack[0] = b'}';
+        depth = 1;
+        state = 3;
+    }
+    let mut pos = member;
+    let mut start = member;
     let mut high = 0;
     let mut quoted = false;
     while pos < bytes.len() {
@@ -276,7 +289,7 @@ fn indexed<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
         }
     }
     if quoted || depth != 0 { return false; }
-    if high != 0 && std::str::from_utf8(bytes).is_err() { return false; }
+    if high != 0 && std::str::from_utf8(&bytes[member..]).is_err() { return false; }
     if start < pos { return state == 0 && atom(&bytes[start..pos]); }
     state == 5
 }
@@ -299,5 +312,5 @@ pub fn valid_json(bytes: &[u8]) -> bool {
     if end >= 33 && bytes[0] == b'[' && bytes[end] == b']' {
         if let Some(valid) = numbers(&bytes[1..end]) { return valid; }
     }
-    indexed(bytes, &mut Ignore)
+    indexed(bytes, &mut Ignore, 0)
 }
