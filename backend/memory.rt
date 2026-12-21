@@ -1,0 +1,294 @@
+// Preserve the source compiler's layouts, including 64-bit pointers and usize.
+// The external ABI passes addresses of values in wasm32 linear memory.
+use base::ItemId;
+use codegen::Unit;
+use layout::{Concrete, Environment, ItemMap, Types};
+use limits::CompilationConfig;
+use mir::{BinaryOp, Body, Declaration, Entry, Function, FunctionRef, GenericArg, IntTy,
+    Operand, Rvalue, Statement, Ty, UnaryOp};
+
+#[derive(Clone, PartialEq, Eq)]
+struct Instance {
+    id: ItemId,
+    args: Vec<Concrete>,
+}
+
+struct Module<'a> {
+    types: Types<'a>,
+    queue: Vec<Instance>,
+    wat: String,
+}
+
+impl<'a> Module<'a> {
+    fn intern(&mut self, instance: Instance) -> Result<usize, String> {
+        if let Some(i) = self.queue.iter().position(|x| x == &instance) { return Ok(i); }
+        let index = self.queue.len();
+        if index >= 512 { return Err("too many function instances".into()); }
+        self.queue.push(instance);
+        Ok(index)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    ty: Concrete,
+    offset: u64,
+    size: u64,
+}
+
+impl Slot {
+    fn addr(self) -> String {
+        format!("(i32.add (local.get $base) (i32.const {}))", self.offset)
+    }
+}
+
+struct Frame<'a, 'b> {
+    module: &'a mut Module<'b>,
+    env: Environment,
+    slots: Vec<Slot>,
+    size: u64,
+    wat: String,
+}
+
+fn width(ty: Ty) -> Result<u64, String> {
+    match ty {
+        Ty::Unit => Ok(0),
+        Ty::Bool | Ty::Int(IntTy::U8) => Ok(1),
+        Ty::Int(IntTy::U16) => Ok(2),
+        Ty::Int(IntTy::U32) => Ok(4),
+        Ty::Int(IntTy::U64) | Ty::Usize | Ty::RawPointer | Ty::NonNull => Ok(8),
+        _ => Err(format!("unsupported scalar {ty:?}")),
+    }
+}
+
+fn load(size: u64, src: &str) -> Result<String, String> {
+    let suffix = match size {
+        1 => "8_u", 2 => "16_u", 4 => "32_u", 8 => "",
+        _ => return Err("invalid load width".into()),
+    };
+    Ok(format!("(i64.load{suffix} {src})"))
+}
+
+impl<'a, 'b> Frame<'a, 'b> {
+    fn alloc(&mut self, ty: Ty) -> Result<Slot, String> {
+        let ty = self.env.resolve(ty).map_err(|_| "unresolved type")?;
+        let layout = self.module.types.layout(ty).map_err(|_| "missing layout")?;
+        let align = layout.align();
+        let offset = (self.size + align - 1) & !(align - 1);
+        let size = layout.size();
+        if size > 49152 || offset > 49152 - size { return Err("frame exceeds stack".into()); }
+        self.size = offset + size;
+        Ok(Slot { ty, offset, size })
+    }
+
+    fn store(&mut self, size: u64, dst: &str, value: &str) -> Result<(), String> {
+        let suffix = match size {
+            0 => return Ok(()),
+            1 => "8", 2 => "16", 4 => "32", 8 => "",
+            _ => return Err("invalid store width".into()),
+        };
+        self.wat.push_str(&format!("(i64.store{suffix} {dst} {value})\n"));
+        Ok(())
+    }
+
+    fn copy(&mut self, size: u64, dst: &str, src: &str) {
+        if size != 0 {
+            self.wat.push_str(&format!("(memory.copy {dst} {src} (i32.const {size}))\n"));
+        }
+    }
+
+    fn write(&mut self, dst: &str, op: Operand) -> Result<(), String> {
+        match op {
+            Operand::Copy(n) => {
+                let slot = self.slots[n as usize];
+                self.copy(slot.size, dst, &slot.addr());
+                Ok(())
+            }
+            Operand::Constant(ty, bits) => self.store(width(ty)?, dst, &format!("(i64.const {bits})")),
+            _ => Err(format!("unsupported operand {op:?}")),
+        }
+    }
+
+    fn scalar(&self, op: Operand) -> Result<String, String> {
+        match op {
+            Operand::Copy(n) => {
+                let slot = self.slots[n as usize];
+                load(slot.size, &slot.addr())
+            }
+            Operand::Constant(ty, bits) => {
+                width(ty)?;
+                Ok(format!("(i64.const {bits})"))
+            }
+            _ => Err(format!("unsupported scalar {op:?}")),
+        }
+    }
+
+    fn assign(&mut self, slot: Slot, value: Rvalue) -> Result<(), String> {
+        let dst = slot.addr();
+        let expr = match value {
+            Rvalue::Operand(op) => return self.write(&dst, op),
+            Rvalue::Unary(UnaryOp::Not, Ty::Bool, op) => {
+                format!("(i64.extend_i32_u (i64.eqz {}))", self.scalar(op)?)
+            }
+            Rvalue::Binary(op, ty, a, b) => {
+                width(ty)?;
+                let code = crate::binary(op)?;
+                let expr = format!("(i64.{code} {} {})", self.scalar(a)?, self.scalar(b)?);
+                match op {
+                    BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge =>
+                        format!("(i64.extend_i32_u {expr})"),
+                    _ => expr,
+                }
+            }
+            _ => return Err(format!("unsupported value {value:?}")),
+        };
+        self.store(slot.size, &dst, &expr)
+    }
+
+    fn generic(&self, arg: GenericArg) -> Result<Concrete, String> {
+        match arg {
+            GenericArg::Known(i) => self.env.lookup(i).map_err(|_| "unknown generic".into()),
+            _ => Err("dynamic dispatch is unsupported".into()),
+        }
+    }
+
+    fn target(&mut self, f: FunctionRef) -> Result<usize, String> {
+        let (id, mut args, params) = match f {
+            FunctionRef::Function(id, params) => (id, Vec::new(), params),
+            FunctionRef::Method(witness, id, index, params) => {
+                let w = self.generic(witness)?;
+                let (method, args) = self.module.types.method(w, id, index).map_err(|_| "unknown method")?;
+                (method, args, params)
+            }
+            _ => return Err("indirect calls are unsupported".into()),
+        };
+        for arg in params { args.push(self.generic(arg)?); }
+        self.module.intern(Instance { id, args })
+    }
+
+    fn body(&mut self, mut body: Body, depth: u32) -> Result<(), String> {
+        while let Some(stmt) = body.next() {
+            match stmt {
+                Statement::Assign(n, value) => self.assign(self.slots[n as usize], value)?,
+                Statement::Call(n, f, args) => {
+                    let index = self.target(f)?;
+                    let mut call = format!("(call $f{index} (local.get $base) {}", self.slots[n as usize].addr());
+                    for arg in args {
+                        let slot = match arg {
+                            Operand::Copy(i) => self.slots[i as usize],
+                            Operand::Constant(ty, _) => {
+                                let temp = self.alloc(ty)?;
+                                self.write(&temp.addr(), arg)?;
+                                temp
+                            }
+                            _ => return Err("unsupported argument".into()),
+                        };
+                        call.push_str(&format!(" {}", slot.addr()));
+                    }
+                    self.wat.push_str(&format!("{call})\n"));
+                }
+                Statement::Cond(test, yes, no) => {
+                    let test = self.scalar(test)?;
+                    self.wat.push_str(&format!("(i32.wrap_i64 {test})\nif\n"));
+                    self.body(yes, depth)?;
+                    self.wat.push_str("else\n");
+                    self.body(no, depth)?;
+                    self.wat.push_str("end\n");
+                }
+                Statement::Block(inner) => {
+                    self.wat.push_str(&format!("block $s{depth}\n"));
+                    self.body(inner, depth + 1)?;
+                    self.wat.push_str("end\n");
+                }
+                Statement::Loop(inner) => {
+                    self.wat.push_str(&format!("loop $s{depth}\n"));
+                    self.body(inner, depth + 1)?;
+                    self.wat.push_str(&format!("br $s{depth}\nend\n"));
+                }
+                Statement::Exit(d) if d < depth => {
+                    self.wat.push_str(&format!("br $s{}\n", depth - d - 1));
+                }
+                Statement::Return(op) => {
+                    self.write("(local.get $out)", op)?;
+                    self.wat.push_str("return\n");
+                }
+                Statement::Abort(_) | Statement::Unreachable => self.wat.push_str("unreachable\n"),
+                _ => return Err(format!("unsupported statement {stmt:?}")),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn find(units: &[Unit], id: ItemId) -> Result<Function<'_>, String> {
+    for unit in units {
+        for named in unit.functions() {
+            if named.id() == id { return Ok(named.item().get()); }
+        }
+    }
+    Err(format!("missing function {}", id.to_bits()))
+}
+
+fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
+    if !matches!(f.entry, Entry::Start) { return Err("unsupported entry".into()); }
+    let env = module.types.instantiate(&f.generics, &module.queue[index].args)
+        .map_err(|_| "cannot instantiate generics")?;
+    let mut frame = Frame { module, env, slots: Vec::new(), size: 0, wat: String::new() };
+    let mut head = format!("(func $f{index} (param $sp i32) (param $out i32)");
+    for ty in f.parameters {
+        let i = frame.slots.len();
+        head.push_str(&format!(" (param $a{i} i32)"));
+        let slot = frame.alloc(ty)?;
+        frame.copy(slot.size, &slot.addr(), &format!("(local.get $a{i})"));
+        frame.slots.push(slot);
+    }
+    for ty in f.variables {
+        let slot = frame.alloc(ty)?;
+        frame.slots.push(slot);
+    }
+    frame.body(f.body, 0)?;
+    // Pass the stack pointer by value so a trap cannot leak stack space.
+    let size = (frame.size + 15) & !15;
+    frame.module.wat.push_str(&format!("{head} (local $base i32)\n\
+        (if (i32.lt_u (local.get $sp) (i32.const {})) (then unreachable))\n\
+        (local.set $base (i32.sub (local.get $sp) (i32.const {size})))\n", 16384 + size));
+    frame.module.wat.push_str(&frame.wat);
+    frame.module.wat.push_str("unreachable)\n");
+    Ok(())
+}
+
+pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String]) -> Result<String, String> {
+    let mut items = ItemMap::new(config);
+    for unit in units {
+        for named in unit.declarations() {
+            let declaration = named.item().get();
+            if matches!(&declaration, Declaration::Type(_) | Declaration::Impl(_)) {
+                items.insert(named.id(), &declaration);
+            }
+        }
+    }
+    let mut module = Module {
+        types: Types::new(&items), queue: Vec::new(),
+        wat: String::from("(module\n(memory (export \"memory\") 2 256)\n"),
+    };
+    for name in names {
+        let id = crate::item(name)?;
+        let f = find(units, id)?;
+        let i = module.intern(Instance { id, args: Vec::new() })?;
+        let mut wrapper = format!("(func (export \"{name}\") (param i32)");
+        let mut call = format!("(call $f{i} (i32.const 65536) (local.get 0)");
+        for n in 0..f.parameters.len() {
+            wrapper.push_str(" (param i32)");
+            call.push_str(&format!(" (local.get {})", n + 1));
+        }
+        module.wat.push_str(&format!("{wrapper} {call}))\n"));
+    }
+    let mut i = 0;
+    while i < module.queue.len() {
+        let id = module.queue[i].id;
+        emit(&mut module, i, find(units, id)?).map_err(|why| format!("function {}: {why}", id.to_bits()))?;
+        i += 1;
+    }
+    module.wat.push(')');
+    Ok(module.wat)
+}

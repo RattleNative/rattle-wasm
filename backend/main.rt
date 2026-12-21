@@ -2,21 +2,23 @@
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
+mod memory;
+
 use base::ItemId;
 use codegen::Unit;
 use file_header::Header;
 use mir::{BinaryOp, Body, Entry, Function, FunctionRef, IntTy, Mode, Operand, Rvalue, Statement, Ty, UnaryOp};
 use mir_library::Foreign;
 
-fn read(path: &str) -> Result<Unit, String> {
+fn read(path: &str) -> Result<(limits::CompilationConfig, Unit), String> {
     let bytes = std::fs::read(path).map_err(|_| format!("cannot read {path}"))?;
     let (header, rest) = Header::split(&bytes).ok_or("invalid Rattle header")?;
     if header.kind != b"mir" { return Err("expected rattle mir output".into()); }
     if header.compiler != compiler_source::HASH { return Err("MIR compiler version mismatch".into()); }
     let (_, rest) = file_header::split_versions(rest).ok_or("missing versions")?;
-    let (_, rest) = codegen::split_limits(rest).ok_or("missing limits")?;
+    let (config, rest) = codegen::split_limits(rest).ok_or("missing limits")?;
     let (unit, _): (Unit, Foreign) = encoding::from_bytes(rest).map_err(|_| "invalid MIR unit")?;
-    Ok(unit)
+    Ok((config, unit))
 }
 
 fn mask(ty: Ty) -> Result<u32, String> {
@@ -201,7 +203,18 @@ fn compile(unit: &Unit, id: ItemId) -> Result<Emitter, String> {
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::try_args().unwrap().collect();
     if args.len() < 3 { return Err("usage: rattle-wasm file.mir crate::function ...".into()); }
-    let unit = read(&args[1])?;
+    if args[1] == "--memory" {
+        if args.len() < 5 { return Err("expected core MIR, crate MIR, and an item".into()); }
+        let (config, unit) = read(&args[3])?;
+        let (other, core) = read(&args[2])?;
+        if config.max_type_depth() != other.max_type_depth() {
+            return Err("incompatible MIR limits".into());
+        }
+        let wat = memory::compile(config, &[unit, core], &args[4..])?;
+        println!("{wat}");
+        return Ok(());
+    }
+    let (_, unit) = read(&args[1])?;
     let mut wat = String::from("(module\n");
     let mut done = Vec::new();
     for name in &args[2..] {

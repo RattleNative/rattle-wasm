@@ -31,6 +31,22 @@ test("a relocated SDK builds without sibling checkouts or node_modules", t => {
   execFileSync(exe, ["lib.rt", "status", "out.wasm", "classify"], options);
   const output = join(dir, "out.wasm");
   assert.deepEqual(readFileSync(output), status);
+  execFileSync(exe, ["--memory", "lib.rt", "status", "memory.wasm", "classify", "is_success"], options);
+  const mod = new WebAssembly.Module(readFileSync(join(dir, "memory.wasm")));
+  assert.deepEqual(WebAssembly.Module.imports(mod), []);
+  const api = new WebAssembly.Instance(mod).exports;
+  const view = new DataView(api.memory.buffer);
+  const classify = api["status::classify"];
+  const input = 65536;
+  const outputAddress = input + 8;
+  assert.throws(() => classify(outputAddress, view.byteLength - 1), WebAssembly.RuntimeError);
+  for (let n = 0; n <= 65535; n++) {
+    view.setUint16(input, n, true);
+    classify(outputAddress, input);
+    assert.equal(view.getUint8(outputAddress), n >= 500 ? 2 : Number(n >= 200 && n < 300));
+    api["status::is_success"](outputAddress, input);
+    assert.equal(view.getUint8(outputAddress), Number(n >= 200 && n < 300));
+  }
   const missing = spawnSync(exe, ["lib.rt", "status", "out.wasm", "absent"], options);
   assert.equal(missing.status, 1);
   assert.match(missing.stderr.toString(), /missing function/);

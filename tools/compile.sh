@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Installed alongside the frontend, matching interfaces, MIR backend and WABT.
 set -euo pipefail
+sdk=$(cd "$(dirname "$(realpath "$0")")" && pwd)
+mode=()
+if [[ ${1:-} == --memory ]]; then
+    mode=(--memory "$sdk/core.mir")
+    shift
+fi
 if (( $# < 4 )); then
-    echo "usage: $0 ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
+    echo "usage: $0 [--memory] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
     exit 2
 fi
-sdk=$(cd "$(dirname "$(realpath "$0")")" && pwd)
 src=$(realpath "$1")
 crate=$2
 output=$(realpath -m "$3")
@@ -19,7 +24,7 @@ trap 'rm -rf "$tmp"' EXIT
     --crate-name "$crate" --output "$tmp/mod.mir" \
     --interface "$sdk/core.interface" --codegen-interface "$sdk/core.codegen-interface" \
     --interface "$sdk/std.interface" --codegen-interface "$sdk/std.codegen-interface" "$src"
-"$sdk/mir2wat" "$tmp/mod.mir" "${@/#/$crate::}" > "$tmp/mod.wat"
+"$sdk/mir2wat" "${mode[@]}" "$tmp/mod.mir" "${@/#/$crate::}" > "$tmp/mod.wat"
 node "$sdk/wat2wasm.cjs" "$tmp/mod.wat" -o "$tmp/mod.wasm"
 for ext in mir wat wasm; do
     mv "$tmp/mod.$ext" "$prefix.$ext"
