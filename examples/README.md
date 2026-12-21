@@ -56,7 +56,7 @@ The Rattle loop rounds the weighted sum of red, green, and blue using integer we
 
 Both POST examples enforce their byte limit while [reading the body](../worker/body.js). Oversized requests return 413. Each module instance reserves 24 bytes for the result and 16 bytes for a slice descriptor. The [binding](bytes.js) writes the input after these fields. The compact module exposes its host offset through `__input_base`. The standard memory profile starts host storage at byte 65,536.
 
-The [POST handler](post.js) finishes asynchronous input reads before accessing Wasm. All subsequent operations run synchronously. The grayscale response takes an owned copy before another request can reuse the buffer. Other HTTP methods return 405 with the supported method in the Allow header.
+The [POST handler](post.js) finishes asynchronous input reads before accessing Wasm. All subsequent operations run synchronously. The grayscale Worker hands the exact Wasm view directly to the response constructor. [Fetch copies the bytes](https://fetch.spec.whatwg.org/#concept-bodyinit-extract) synchronously, so the Worker can reuse the buffer without a separate JavaScript snapshot. Other HTTP methods return 405 with the supported method in the Allow header.
 
 ## Validate and compare
 

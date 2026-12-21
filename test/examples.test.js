@@ -74,3 +74,15 @@ test("grayscale Worker preserves alpha, rejects partial pixels, and snapshots co
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), inputs[i]);
   }
 });
+
+test("workerd snapshots the exact grayscale view before the same instance runs again", async t => {
+  const server = createTestHarness({ workers: [{ configPath: "./test/grayscale-snapshot.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  for (const length of [0, 4, 16384, 65496]) {
+    const body = Buffer.alloc(length, Uint8Array.of(255, 0, 0, 11));
+    const response = await fetch(url, { method: "POST", body });
+    assert.equal(response.status, 200);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.alloc(length, Uint8Array.of(77, 77, 77, 11)));
+  }
+});

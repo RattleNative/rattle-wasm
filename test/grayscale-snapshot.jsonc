@@ -1,0 +1,6 @@
+{
+  "name": "grayscale-snapshot-test",
+  "main": "grayscale-snapshot.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false
+}
