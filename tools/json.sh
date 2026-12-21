@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
-# Keep Akashi's validator and its core UTF-8 checks intact. Add a batch entry point.
+# Stage the Worker beside Akashi. The control uses the same compiler and ABI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
 src=$(mktemp -d "$PWD/build/json.XXXXXXXX")
 trap 'rm -rf "$src"' EXIT
 cp "${AKASHI:-../hono}/src/"*.rt examples/json/batch.rt "$src/"
-printf '\npub mod batch;\n' >>"$src/lib.rt"
-tools/rt2wasm.sh --optimize --compact "$src/lib.rt" akashi build/json.wasm body::valid_json batch::summarize
+printf '\npub mod batch;\npub mod scan;\n' >>"$src/lib.rt"
+case ${1:-} in
+    '') cp examples/json/scan.rt "$src/"
+        out=build/json.wasm ;;
+    --reference)
+        printf '%s\n' '#![dialect(Rattle)]' \
+            'pub fn valid_json(bytes: &[u8]) -> bool { crate::valid_json(bytes) }' >"$src/scan.rt"
+        out=build/json-reference.wasm ;;
+    *) echo 'usage: tools/json.sh [--reference]' >&2; exit 2 ;;
+esac
+tools/rt2wasm.sh --optimize --compact "$src/lib.rt" akashi "$out" \
+    body::valid_json batch::summarize scan::valid_json

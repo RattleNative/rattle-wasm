@@ -2,7 +2,7 @@ import { createByteBinding } from "../bytes.js";
 
 export function bindJson(module) {
   const bind = createByteBinding(module);
-  const document = bind("akashi::body::valid_json");
+  const document = bind("akashi::scan::valid_json");
   const batch = bind("akashi::batch::summarize");
   return {
     capacity: document.capacity,

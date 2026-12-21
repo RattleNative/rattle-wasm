@@ -1,0 +1,81 @@
+#![dialect(Rattle)]
+
+use std::simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x32};
+
+// For each lane, report whether a marker occurred earlier in the current
+// number. Adding a marker to a run of ones carries up to the next comma.
+// The XOR removes both addends, leaving just the incoming carry at each
+// position. Bit n is the carry for the next block. Use 32 lanes so the
+// sum and its extra bit always fit in a u64.
+fn seen(run: u64, markers: u64, carry: u64) -> u64 {
+    (run + markers + carry) ^ run ^ markers
+}
+
+// Scan the interior of a flat array. Every accepted byte is ASCII. Hand
+// whitespace, nested values, and other tokens back to the full validator.
+fn numbers(bytes: &[u8]) -> Option<bool> {
+    let mut offset = 0;
+    let mut prev_digit = 0;
+    let mut prev_comma = 1;
+    let mut prev_exp = 0;
+    let mut prev_minus = 0;
+    let mut prev_leading_zero = 0;
+    let mut in_fraction_or_exp = 0;
+    let mut in_exp = 0;
+    while offset < bytes.len() {
+        // Overlap the last load and discard the lanes we already consumed.
+        let n = (bytes.len() - offset).min(32);
+        let shift = 32 - n;
+        let v = u8x32::from_slice(&bytes[offset - shift..]);
+        let full = (1u64 << n) - 1;
+        let digit = (v.simd_ge(u8x32::splat(b'0')).to_bitmask()
+            ^ v.simd_ge(u8x32::splat(b':')).to_bitmask()) >> shift;
+        let comma = v.simd_eq(u8x32::splat(b',')).to_bitmask() >> shift;
+        let minus = v.simd_eq(u8x32::splat(b'-')).to_bitmask() >> shift;
+        let zero = v.simd_eq(u8x32::splat(b'0')).to_bitmask() >> shift;
+        let after_digit = digit << 1 | prev_digit;
+        let after_comma = comma << 1 | prev_comma;
+        let start = after_comma | (minus << 1) | prev_minus;
+        let mut leading = zero & start;
+        if (digit | comma | minus) == full && in_fraction_or_exp == 0 {
+            if comma & after_digit != comma || minus & after_comma != minus {
+                return Some(false);
+            }
+            prev_exp = 0;
+        } else {
+            let dot = v.simd_eq(u8x32::splat(b'.')).to_bitmask() >> shift;
+            let plus = v.simd_eq(u8x32::splat(b'+')).to_bitmask() >> shift;
+            let exp = (v | u8x32::splat(32)).simd_eq(u8x32::splat(b'e')).to_bitmask() >> shift;
+            if (digit | comma | minus | dot | plus | exp) != full { return None; }
+            let after_exp = exp << 1 | prev_exp;
+            let need_digit = comma | dot | exp;
+            if need_digit & after_digit != need_digit || plus & after_exp != plus
+                || minus & (after_comma | after_exp) != minus {
+                return Some(false);
+            }
+            let run = full ^ comma;
+            let decimal = seen(run, dot | exp, in_fraction_or_exp);
+            let exponent = seen(run, exp, in_exp);
+            if dot & decimal != 0 || exp & exponent != 0 { return Some(false); }
+            // A minus sign in an exponent can be followed by multiple zeros.
+            leading &= full ^ decimal;
+            in_fraction_or_exp = decimal >> n;
+            in_exp = exponent >> n;
+            prev_exp = exp >> (n - 1);
+        }
+        if digit & ((leading << 1) | prev_leading_zero) != 0 { return Some(false); }
+        prev_leading_zero = leading >> (n - 1);
+        prev_digit = digit >> (n - 1);
+        prev_comma = comma >> (n - 1);
+        prev_minus = minus >> (n - 1);
+        offset += n;
+    }
+    Some(prev_digit != 0)
+}
+
+pub fn valid_json(bytes: &[u8]) -> bool {
+    if bytes.len() >= 34 && bytes[0] == b'[' && bytes[bytes.len() - 1] == b']' {
+        if let Some(valid) = numbers(&bytes[1..bytes.len() - 1]) { return valid; }
+    }
+    crate::valid_json(bytes)
+}

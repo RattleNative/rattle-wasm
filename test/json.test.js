@@ -43,7 +43,7 @@ test("both JSON entry points share a single page and require no host calls", () 
   assert.equal(code.includes(Buffer.from("build/json.")), false);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   assert.deepEqual(WebAssembly.Module.exports(module).map(e => e.name), [
-    "memory", "__input_base", "akashi::body::valid_json", "akashi::batch::summarize",
+    "memory", "__input_base", "akashi::body::valid_json", "akashi::batch::summarize", "akashi::scan::valid_json",
   ]);
   assert.equal(json.capacity, 32728);
   assert.equal(new WebAssembly.Instance(module).exports.memory.buffer.byteLength, 65536);
@@ -83,6 +83,21 @@ test("both memory profiles and compact line summaries agree with native Akashi",
       }
     }
   }
+  // Start each token in every SIMD lane, including signs and leading zeros
+  // immediately before a block boundary. Also exercise the batch entry point.
+  for (let i = 0; i < 32; i++) {
+    const prefix = "[" + "8".repeat(32 + i) + ",";
+    for (const token of [
+      "0", "-0", "00", "-00", "1", "1.", ".2", "0.0", "-1e+02", "3E-000", "1e",
+      "2e+", "1e1.1", "1.2.3", "1e2e3", "1e+-1", "1ee-3", "--0", "+1", "", "1,",
+      "0" + "1".repeat(80), "3." + "1".repeat(70) + ".1", "1e-" + "0".repeat(90) + "e1",
+      "1." + "0".repeat(96) + "e+08", "1e-" + "0".repeat(96) + ",-12.0e-3",
+      " {},true,null", "[1,2]", '"雪"', " 10 ", "false", "02,null", "3.,[]",
+    ]) {
+      const value = prefix + token + "]";
+      corpus.push(value, "true\n" + value + "\n[]\n");
+    }
+  }
   const inputs = corpus.map(value => Buffer.from(value));
   t.diagnostic("Native comparison inputs: " + inputs.length);
   const input = Buffer.concat(inputs.flatMap(bytes => {
@@ -99,6 +114,32 @@ test("both memory profiles and compact line summaries agree with native Akashi",
     assert.deepEqual(json.summarize(bytes), {
       records: Number(records), valid: Number(valid), firstInvalid: Number(firstInvalid),
     }, "batch " + i);
+  }
+});
+
+test("numeric masks match the original grammar for every byte and tail alignment", () => {
+  const original = bindBytes(module, "akashi::body::valid_json");
+  const compare = bytes => {
+    const expected = original.run(bytes).result.getUint8(0) !== 0;
+    assert.equal(json.valid(bytes), expected, bytes.toString("hex"));
+  };
+  for (let i = 0; i < 32; i++) {
+    const prefix = "[" + "7".repeat(31 + i) + ",";
+    const input = Buffer.from(prefix + "-0.125E-02,10,1234567890123456789012345678901234567890]");
+    for (let offset = prefix.length - 1; offset < prefix.length + 11; offset++) {
+      const saved = input[offset];
+      for (let byte = 0; byte < 256; byte++) {
+        input[offset] = byte;
+        compare(input);
+      }
+      input[offset] = saved;
+    }
+    for (const size of [31, 32, 33, 63, 64, 65, 32726]) {
+      const bytes = Buffer.from("[" + "1".repeat(size) + "]");
+      compare(bytes);
+      bytes[1 + i % size] = 44;
+      compare(bytes);
+    }
   }
 });
 

@@ -12,7 +12,7 @@ cp "$root/worker/routes.rt" "$root/examples/response/reply.rt" "$root/examples/j
 sed -E -i 's/^fn (advance|string_step|marker|space)\(/pub(crate) fn \1(/' "$out/grammar.rt"
 {
     cat "$src/lib.rt"
-    printf '\nmod batch;\nmod reply;\nmod routes;\nfn service() -> Service {\n'
+    printf '\nmod batch;\nmod scan { pub use crate::body::valid_json; }\nmod reply;\nmod routes;\nfn service() -> Service {\n'
     sed -n '/let mut app = App::new();/,/serve_workers(\&app.compile(), 2)/{ /serve_workers/!p; }' "$akashi/examples/hello/src/main.rt"
     printf '    routes::register(&mut app);\n    app.compile()\n}\n'
     cat "$root/test/native.rt"
