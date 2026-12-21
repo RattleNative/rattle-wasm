@@ -1,0 +1,3 @@
+#![dialect(Rattle)]
+
+crate::event_schema!(b"cached" == false && b"status" in 200..=299, min b"duration_ms");
