@@ -5,7 +5,7 @@ import { sampledCpu } from "../bench/staging/sampled.js";
 import { gate } from "../bench/staging/gate.js";
 import { inputs, measure } from "../bench/staging/client.js";
 import honoStats from "../bench/events/hono-stats.js";
-import { statsInputs } from "../bench/staging/stats.js";
+import { nestedInputs, selectInputs, statsInputs } from "../bench/staging/stats.js";
 import hono from "../bench/events/hono.js";
 import { bindEvents } from "../examples/events/binding.js";
 import { createWorker } from "../examples/events/fetch.js";
@@ -49,10 +49,14 @@ test("latency staging checks the same one-pass measurements in Hono and Wasm", a
     return apps[url.hostname].fetch(req, { STAGE_KEY: "test" });
   });
   const endpoints = { hono: "https://hono", wasm: "https://wasm" };
-  assert.deepEqual(statsInputs.map(input => input.body.length), [16384, 1048576]);
-  const result = await measure(endpoints, "test", { fixtures: statsInputs, clients: 2, rounds: 1 });
-  assert.equal(result.samples.length, 14);
-  assert.ok(result.samples.every(s => s.ok && (s.phase === "initial") === s.first));
+  assert.equal(selectInputs([], inputs), inputs);
+  for (const [flag, fixtures] of [["--stats", statsInputs], ["--nested", nestedInputs]]) {
+    assert.equal(selectInputs([flag]), fixtures);
+    assert.deepEqual(fixtures.map(input => input.body.length), [16384, 1048576]);
+    const result = await measure(endpoints, "test", { fixtures, clients: 2, rounds: 1 });
+    assert.equal(result.samples.length, 14);
+    assert.ok(result.samples.every(s => s.ok && s.first === (flag === "--stats" && s.phase === "initial")));
+  }
 });
 
 test("analytics weights only successful samples with an unambiguous response", () => {

@@ -1,4 +1,4 @@
-import { statsInputs } from "./stats.js";
+import { selectInputs } from "./stats.js";
 import { readFileSync } from "node:fs";
 import { inputs } from "./client.js";
 import { sampledCpu } from "./sampled.js";
@@ -10,8 +10,8 @@ function percentiles(rows, key) {
   return [0.5, 0.95].map(p => values[Math.ceil(values.length * p) - 1]);
 }
 
-const fixtures = process.argv.includes("--stats") ? statsInputs : inputs;
-for (const path of process.argv.slice(2).filter(arg => arg !== "--stats")) {
+const fixtures = selectInputs(process.argv, inputs);
+for (const path of process.argv.slice(2).filter(arg => arg !== "--stats" && arg !== "--nested")) {
   const data = JSON.parse(readFileSync(path));
   if (Array.isArray(data)) {
     for (const variant of ["hono", "wasm"]) {
