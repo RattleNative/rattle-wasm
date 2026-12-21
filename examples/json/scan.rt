@@ -159,6 +159,27 @@ pub(crate) fn fields<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
     indexed(&padded, out)
 }
 
+// Handle common booleans and unsigned integer atoms directly.
+// A non-digit may introduce a fraction or exponent and still needs Akashi.
+fn atom(bytes: &[u8]) -> bool {
+    let first = bytes[0];
+    if first == b't' {
+        return bytes.len() == 4 && bytes[1] == b'r' && bytes[2] == b'u' && bytes[3] == b'e';
+    }
+    if first == b'f' {
+        return bytes.len() == 5 && bytes[1] == b'a' && bytes[2] == b'l' && bytes[3] == b's' && bytes[4] == b'e';
+    }
+    if first >= b'1' && first <= b'9' {
+        let mut i = 1;
+        while i < bytes.len() {
+            if bytes[i] < b'0' || bytes[i] > b'9' { return crate::grammar::atom(bytes); }
+            i += 1;
+        }
+        return true;
+    }
+    crate::grammar::atom(bytes)
+}
+
 // Keep the index for only the current block. A string selects a different
 // mask, so structural characters in its contents do not affect the stack.
 fn indexed<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
@@ -209,7 +230,7 @@ fn indexed<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
                 continue;
             }
             if start < pos {
-                if !crate::grammar::atom(&bytes[start..pos]) { return false; }
+                if !atom(&bytes[start..pos]) { return false; }
                 let Some((next, control)) = crate::grammar::step(&mut stack, depth, state, 0)
                     else { return false; };
                 depth = next;
@@ -256,7 +277,7 @@ fn indexed<F: Fields>(bytes: &[u8], out: &mut F) -> bool {
     }
     if quoted || depth != 0 { return false; }
     if high != 0 && std::str::from_utf8(bytes).is_err() { return false; }
-    if start < pos { return state == 0 && crate::grammar::atom(&bytes[start..pos]); }
+    if start < pos { return state == 0 && atom(&bytes[start..pos]); }
     state == 5
 }
 
