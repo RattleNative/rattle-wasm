@@ -149,6 +149,25 @@ test("numeric masks match the original grammar for every byte and tail alignment
   }
 });
 
+test("whitespace across block boundaries separates values but never splits a number", () => {
+  for (let i = 0; i < 32; ++i) {
+    const first = "9".repeat(32 + i);
+    for (const ws of [" ", "\t", "\r", "\n", " \t\n\r".repeat(24)]) {
+      for (const [token, valid] of [
+        [ws + "-0.05E-07" + ws, true], ["0" + ws + ", " + ws + "4", true],
+        ["1" + ws + "2", false], ["1" + ws + ".2", false], ["1" + ws + "e3", false],
+        ["1." + ws + "0", false], ["1e" + ws + "+2", false], ["1e+" + ws + "2", false],
+        ["-" + ws + "3", false], [ws + "03", false], [ws, false],
+      ]) {
+        const bytes = Buffer.from("[" + first + ws + "," + token + "]");
+        assert.equal(original.valid(bytes), valid);
+        assert.equal(json.valid(bytes), valid, bytes.toString());
+      }
+      assert.equal(json.valid(Buffer.from("[" + ws.repeat(32 + i) + "]")), true);
+    }
+  }
+});
+
 test("all five-character numeric fragments agree across SIMD boundaries", () => {
   // A representative of each numeric token class, with zero separate from
   // other digits. Place the same fragments across the first and second blocks.

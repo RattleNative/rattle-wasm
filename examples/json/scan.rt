@@ -12,11 +12,13 @@ fn seen(run: u64, markers: u64, carry: u64) -> u64 {
 }
 
 // Scan the interior of a flat array. Every accepted byte is ASCII. Hand
-// whitespace, nested values, and other tokens back to the full validator.
+// nested values and other tokens back to the structural scanner.
 fn numbers(bytes: &[u8]) -> Option<bool> {
     let mut offset = 0;
     let mut prev_digit = 0;
+    let mut any_digit = 0;
     let mut prev_comma = 1;
+    let mut prev_space = 0;
     let mut prev_exp = 0;
     let mut prev_minus = 0;
     let mut prev_leading_zero = 0;
@@ -33,11 +35,11 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
         let comma = v.simd_eq(u8x32::splat(b',')).to_bitmask() >> shift;
         let minus = v.simd_eq(u8x32::splat(b'-')).to_bitmask() >> shift;
         let zero = v.simd_eq(u8x32::splat(b'0')).to_bitmask() >> shift;
-        let after_digit = digit << 1 | prev_digit;
-        let after_comma = comma << 1 | prev_comma;
-        let start = after_comma | (minus << 1) | prev_minus;
-        let mut leading = zero & start;
-        if (digit | comma | minus) == full && in_fraction_or_exp == 0 {
+        any_digit |= digit;
+        let mut after_digit = digit << 1 | prev_digit;
+        let mut after_comma = comma << 1 | prev_comma;
+        let mut leading = zero & (after_comma | (minus << 1) | prev_minus);
+        if (digit | comma | minus) == full && in_fraction_or_exp == 0 && prev_space == 0 {
             if comma & after_digit != comma || minus & after_comma != minus {
                 return Some(false);
             }
@@ -46,7 +48,25 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
             let dot = v.simd_eq(u8x32::splat(b'.')).to_bitmask() >> shift;
             let plus = v.simd_eq(u8x32::splat(b'+')).to_bitmask() >> shift;
             let exp = (v | u8x32::splat(32)).simd_eq(u8x32::splat(b'e')).to_bitmask() >> shift;
-            if (digit | comma | minus | dot | plus | exp) != full { return None; }
+            let known = digit | comma | minus | dot | plus | exp;
+            if known != full || prev_space != 0 {
+                let space = (v.simd_eq(u8x32::splat(32)).to_bitmask()
+                    | v.simd_eq(u8x32::splat(9)).to_bitmask()
+                    | v.simd_eq(u8x32::splat(10)).to_bitmask()
+                    | v.simd_eq(u8x32::splat(13)).to_bitmask()) >> shift;
+                if known | space != full { return None; }
+                // Carry the last digit or comma across whitespace. A space
+                // after a digit ends the number, so only a comma may follow.
+                let after_space = space << 1 | prev_space;
+                after_digit = seen(space | digit, digit, prev_digit);
+                after_comma = seen(space | comma, comma, prev_comma);
+                if space & (after_digit | after_comma) != space
+                    || after_space & after_digit & (digit | dot | exp) != 0 {
+                    return Some(false);
+                }
+                leading = zero & (after_comma | (minus << 1) | prev_minus);
+                prev_space = space >> (n - 1);
+            }
             let after_exp = exp << 1 | prev_exp;
             let need_digit = comma | dot | exp;
             if need_digit & after_digit != need_digit || plus & after_exp != plus
@@ -65,12 +85,13 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
         }
         if digit & ((leading << 1) | prev_leading_zero) != 0 { return Some(false); }
         prev_leading_zero = leading >> (n - 1);
-        prev_digit = digit >> (n - 1);
-        prev_comma = comma >> (n - 1);
+        prev_digit = after_digit >> n;
+        prev_comma = after_comma >> n;
         prev_minus = minus >> (n - 1);
         offset += n;
     }
-    Some(prev_digit != 0)
+    // The virtual initial comma also admits an empty, whitespace-only array.
+    Some(prev_digit != 0 || (any_digit == 0 && prev_comma != 0))
 }
 
 // Delegate escapes, quotes, control bytes, and non-ASCII input to Akashi.
