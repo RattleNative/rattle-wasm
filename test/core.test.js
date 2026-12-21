@@ -317,9 +317,13 @@ test("five and six words stay in locals while seven retain the memory ABI", t =>
       const last = view.byteLength - words * 8;
       const bytes = new Uint8Array(view.buffer, last);
       bytes.fill(173);
+      // A wrapping i32.add could write earlier lanes at the start of memory.
+      const low = new Uint8Array(view.buffer, 0, words * 8);
+      const original = low.slice();
       for (const invalid of [last + 1, 0xfffffff8]) {
         assert.throws(() => api["groups::" + fn](invalid, base, base + arg), WebAssembly.RuntimeError);
         assert.ok(bytes.every(b => b === 173));
+        assert.deepEqual(low, original);
       }
       api["groups::" + fn](last, base, base + arg);
       assert.ok(bytes.some(b => b !== 173));
