@@ -80,9 +80,9 @@ func main() {
 		Path, Body, Expected, Label string
 		Status                      int
 	}
-	if len(os.Args) > 5 && os.Args[5] == "json" {
+	if len(os.Args) > 5 && (os.Args[5] == "json" || os.Args[5] == "events") {
 		if len(os.Args) != 7 {
-			panic("json requires a fixture file")
+			panic("expected a fixture file")
 		}
 		data, err := os.ReadFile(os.Args[6])
 		if err != nil {
@@ -126,7 +126,7 @@ func main() {
 						if err != nil {
 							panic(err)
 						}
-						if c.path == "/batch" {
+						if c.path == "/batch" || c.path == "/events" {
 							req.Header.Set("Content-Type", "application/x-ndjson")
 						} else if method == "POST" {
 							req.Header.Set("Content-Type", "application/json")

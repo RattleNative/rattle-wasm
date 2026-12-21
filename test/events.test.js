@@ -152,3 +152,18 @@ test("workerd isolates concurrent selections and sums fragmented event batches",
     assert.deepEqual(await batch.json(), { records: 1, matched: 1, sum: i });
   }));
 });
+
+test("Hono, plain JS, and Wasm return identical statuses and bytes on the benchmark corpus", async () => {
+  const { cases } = await import("../bench/events/cases.js");
+  const { default: hono } = await import("../bench/events/hono.js");
+  const { default: plain } = await import("../bench/events/plain.js");
+  const { createWorker } = await import("../examples/events/fetch.js");
+  const workers = [hono, plain, createWorker(events)];
+  for (const { path, body, status, expected, label } of cases) {
+    for (const worker of workers) {
+      const result = await worker.fetch(new Request("https://example.org" + path, { method: "POST", body }));
+      assert.equal(result.status, status, label);
+      assert.deepEqual(Buffer.from(await result.arrayBuffer()), Buffer.from(expected), label);
+    }
+  }
+});
