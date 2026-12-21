@@ -40,7 +40,7 @@ for (const [variant, entry] of [["hono", "bench/events/hono.js"], ["wasm", "exam
   writeFileSync(config, JSON.stringify(worker));
   execFileSync("cf", ["deploy", "--prebuilt", "--dry-run"], { cwd: dir, stdio: "inherit" });
 }
-for (const file of ["run", "collect"]) {
+for (const file of ["run", "collect", "metrics"]) {
   buildSync({
     entryPoints: [`bench/staging/${file}.js`],
     bundle: true, platform: "node", format: "esm", outfile: resolve(root, file + ".mjs"),

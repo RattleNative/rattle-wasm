@@ -1,13 +1,31 @@
 import { readFileSync } from "node:fs";
 
 function percentiles(rows, key) {
+  if (!rows.length) return ["n/a", "n/a"];
   const values = rows.map(r => r[key]).sort((a, b) => a - b);
   if (values.some(n => !Number.isFinite(n))) throw new Error("Incomplete measurement");
   return [0.5, 0.95].map(p => values[Math.ceil(values.length * p) - 1]);
 }
 
 for (const path of process.argv.slice(2)) {
-  const { clients, rounds, samples } = JSON.parse(readFileSync(path));
+  const data = JSON.parse(readFileSync(path));
+  if (Array.isArray(data)) {
+    for (const variant of ["hono", "wasm"]) {
+      const rows = data.filter(r => r.variant === variant);
+      const starts = rows.filter(r => r.startupCpuTimeUs > 0);
+      const sorted = rows.sort((a, b) => a.memoryUsageBytes - b.memoryUsageBytes);
+      const total = rows.reduce((n, r) => n + Number(r.sampleInterval), 0);
+      const memory = [0.5, 0.95].map(p => {
+        let n = 0;
+        const row = sorted.find(r => (n += Number(r.sampleInterval)) >= total * p);
+        return (row.memoryUsageBytes / 2 ** 20).toFixed(3);
+      });
+      console.log(variant, rows.length, "memory MiB", memory.join("/"), starts.length,
+        "observed starts", "CPU us", percentiles(starts, "startupCpuTimeUs").join("/"));
+    }
+    continue;
+  }
+  const { clients, rounds, samples } = data;
   if (samples.some(r => !r.ok || r.outcome !== "ok")) throw new Error("Unexpected response or outcome");
   const timed = samples.filter(r => r.phase === "timed");
   console.log(clients, "clients", rounds, "rounds", samples.length, "requests");
