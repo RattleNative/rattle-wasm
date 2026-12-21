@@ -61,6 +61,7 @@ npm ci
 npm run sdk
 npm run build
 npm run build:router
+npm run build:response
 ROUNDS=5 COUNT=20000 CLIENTS=12 python3 bench/run.py --app --previous
 cp build/fetch-http.json build/default-http.json
 WORKERD_CPUS=4-7 ROUNDS=5 COUNT=20000 CLIENTS=12 taskset -c 8-15 python3 bench/run.py --app --previous
@@ -70,4 +71,4 @@ taskset -c 6 npm run bench:lookup
 taskset -c 6 npm run bench:examples
 ```
 
-Both HTTP invocations write `build/fetch-http.json`. The HTTP driver also builds the Rust control used by the dispatch test. The remaining commands write `build/{dispatch,stages,lookup,examples}.json`. All measurements are local. No deployment or production traffic is involved.
+The current stage driver also measures the [Rattle response variant](response.md). Both HTTP invocations write `build/fetch-http.json`. The HTTP driver also builds the Rust control used by the dispatch test. The remaining commands write `build/{dispatch,stages,lookup,examples}.json`. All measurements are local. No deployment or production traffic is involved.

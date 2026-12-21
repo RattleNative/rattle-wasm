@@ -1,6 +1,6 @@
 # Local Workers benchmarks
 
-See [Fetch and linked Wasm](fetch.md) for the current compatibility Worker, memory measurements, and stage timings. The [backend study](backend.md) compares generated code across Akashi and three standalone examples. The results below document earlier versions.
+See the [direct JSON response comparison](response.md) for Rattle serialization and the [Fetch and linked Wasm study](fetch.md) for the current compatibility Worker, memory measurements, and stage timings. The [backend study](backend.md) compares generated code across Akashi and three standalone examples. The results below document earlier versions.
 
 In the original compatibility Worker benchmark, Hono JS had higher throughput on all four routes. The hybrid Worker used about 3% less peak process memory. These results cover a specific Akashi compatibility build. They cannot predict the performance of a complete Rattle backend.
 

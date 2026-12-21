@@ -1,0 +1,586 @@
+{
+  "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "kernel": "7.3.8-4-omarchy",
+  "clients": 12,
+  "requests": 5000,
+  "rounds": 6,
+  "runs": {
+    "regexp": [
+      {
+        "initial_kib": 58952,
+        "peak_kib": 100688,
+        "end_private_kib": 97692,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.497973400000001,
+            "p50_us": 191.66,
+            "p95_us": 217.228,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 59604.28666400339
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.572191,
+            "p50_us": 225.153,
+            "p95_us": 291.096,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 49953.53521968006
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 43.4804566,
+            "p50_us": 526.848,
+            "p95_us": 648.176,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 21448.394647716123
+          }
+        ]
+      },
+      {
+        "initial_kib": 58800,
+        "peak_kib": 100400,
+        "end_private_kib": 97376,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.2588346,
+            "p50_us": 195.076,
+            "p95_us": 222.017,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 60612.2555459244
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.3294278,
+            "p50_us": 231.204,
+            "p95_us": 271.129,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50681.10745761143
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 38.9921194,
+            "p50_us": 477.946,
+            "p95_us": 585.518,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 23811.12697868739
+          }
+        ]
+      },
+      {
+        "initial_kib": 58540,
+        "peak_kib": 100740,
+        "end_private_kib": 97764,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.1850962,
+            "p50_us": 190.687,
+            "p95_us": 218.81,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 61006.28475764442
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.407837200000003,
+            "p50_us": 228.899,
+            "p95_us": 288.391,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50488.191019122205
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 38.9901678,
+            "p50_us": 477.816,
+            "p95_us": 590.788,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 23734.396082374
+          }
+        ]
+      },
+      {
+        "initial_kib": 58548,
+        "peak_kib": 101176,
+        "end_private_kib": 98128,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.1737324,
+            "p50_us": 193.393,
+            "p95_us": 220.162,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 60909.096280165766
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.8606864,
+            "p50_us": 236.573,
+            "p95_us": 282.299,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 49350.39531788716
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 39.055964599999996,
+            "p50_us": 478.627,
+            "p95_us": 590.007,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 23738.439955398888
+          }
+        ]
+      },
+      {
+        "initial_kib": 58676,
+        "peak_kib": 100800,
+        "end_private_kib": 97760,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.4931126,
+            "p50_us": 194.875,
+            "p95_us": 225.122,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 59690.10473440661
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.272803,
+            "p50_us": 229.109,
+            "p95_us": 269.826,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 51006.27057828859
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 39.5482488,
+            "p50_us": 483.207,
+            "p95_us": 596.288,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 23481.50849286948
+          }
+        ]
+      },
+      {
+        "initial_kib": 58888,
+        "peak_kib": 100856,
+        "end_private_kib": 97884,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.695223200000001,
+            "p50_us": 198.653,
+            "p95_us": 227.076,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 58959.765313720076
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.678978200000003,
+            "p50_us": 235.031,
+            "p95_us": 273.312,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 49802.91244443801
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 39.73885,
+            "p50_us": 487.254,
+            "p95_us": 605.957,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 23250.90206524743
+          }
+        ]
+      }
+    ],
+    "direct": [
+      {
+        "initial_kib": 59740,
+        "peak_kib": 103524,
+        "end_private_kib": 100504,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.229620599999997,
+            "p50_us": 205.355,
+            "p95_us": 284.684,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 51236.53432146884
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.4532072,
+            "p50_us": 224.391,
+            "p95_us": 320.04,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50244.049921241945
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 36.907428599999996,
+            "p50_us": 453.43,
+            "p95_us": 564.088,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 25013.280175777323
+          }
+        ]
+      },
+      {
+        "initial_kib": 59240,
+        "peak_kib": 102816,
+        "end_private_kib": 99864,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.7480466,
+            "p50_us": 196.158,
+            "p95_us": 229.1,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 58974.77960063318
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 18.068928,
+            "p50_us": 231.915,
+            "p95_us": 324.92,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 48937.50653988603
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 37.460936000000004,
+            "p50_us": 452.859,
+            "p95_us": 575.109,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 24891.438480212404
+          }
+        ]
+      },
+      {
+        "initial_kib": 59408,
+        "peak_kib": 103404,
+        "end_private_kib": 100360,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.783533,
+            "p50_us": 199.374,
+            "p95_us": 228.319,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 58727.56649537363
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 18.3930658,
+            "p50_us": 243.437,
+            "p95_us": 294.071,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 48028.82590230699
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 39.754644,
+            "p50_us": 489.278,
+            "p95_us": 603.962,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 23431.23587875565
+          }
+        ]
+      },
+      {
+        "initial_kib": 59164,
+        "peak_kib": 102700,
+        "end_private_kib": 99676,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.5611418,
+            "p50_us": 193.493,
+            "p95_us": 225.242,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 59774.115768379466
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.986764599999997,
+            "p50_us": 233.688,
+            "p95_us": 291.256,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 49240.998267878946
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 37.874078000000004,
+            "p50_us": 462.077,
+            "p95_us": 585.398,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 24359.893851275345
+          }
+        ]
+      },
+      {
+        "initial_kib": 59136,
+        "peak_kib": 103260,
+        "end_private_kib": 100240,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.4477366,
+            "p50_us": 193.172,
+            "p95_us": 226.525,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 59999.571843055324
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.5879156,
+            "p50_us": 231.414,
+            "p95_us": 280.016,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50179.617438826106
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 37.413458,
+            "p50_us": 452.148,
+            "p95_us": 577.102,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 24777.719204901423
+          }
+        ]
+      },
+      {
+        "initial_kib": 59112,
+        "peak_kib": 102656,
+        "end_private_kib": 99624,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.6344578,
+            "p50_us": 193.814,
+            "p95_us": 227.317,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 59388.34964729318
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.465376,
+            "p50_us": 230.352,
+            "p95_us": 273.172,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50389.9674542286
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 38.6682586,
+            "p50_us": 474.62,
+            "p95_us": 608.962,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 23855.670217993495
+          }
+        ]
+      }
+    ],
+    "response": [
+      {
+        "initial_kib": 59324,
+        "peak_kib": 104884,
+        "end_private_kib": 101784,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.2948742,
+            "p50_us": 189.665,
+            "p95_us": 222.146,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 60426.82219982831
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.851709200000002,
+            "p50_us": 220.934,
+            "p95_us": 259.166,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 51942.19718548296
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 34.055172400000004,
+            "p50_us": 414.758,
+            "p95_us": 579.327,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 26760.27725638202
+          }
+        ]
+      },
+      {
+        "initial_kib": 59216,
+        "peak_kib": 104184,
+        "end_private_kib": 101204,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.507232400000001,
+            "p50_us": 194.074,
+            "p95_us": 225.222,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 59730.67605413085
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.336184199999998,
+            "p50_us": 225.594,
+            "p95_us": 270.117,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50694.811939585335
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 37.285803,
+            "p50_us": 453.27,
+            "p95_us": 614.653,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 24698.01978192834
+          }
+        ]
+      },
+      {
+        "initial_kib": 58768,
+        "peak_kib": 104364,
+        "end_private_kib": 101340,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.4561642,
+            "p50_us": 194.094,
+            "p95_us": 225.943,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 59917.918922211815
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.4667536,
+            "p50_us": 229.992,
+            "p95_us": 267.562,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50398.79152568109
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 37.367118999999995,
+            "p50_us": 454.482,
+            "p95_us": 615.705,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 24668.826067157752
+          }
+        ]
+      },
+      {
+        "initial_kib": 59304,
+        "peak_kib": 104564,
+        "end_private_kib": 101512,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.6234852,
+            "p50_us": 195.877,
+            "p95_us": 228.839,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 59346.42870046466
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.049906999999997,
+            "p50_us": 225.834,
+            "p95_us": 267.752,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 51446.554145301474
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 37.200358,
+            "p50_us": 452.519,
+            "p95_us": 622.096,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 24683.85072099652
+          }
+        ]
+      },
+      {
+        "initial_kib": 59152,
+        "peak_kib": 104320,
+        "end_private_kib": 101272,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 14.4027838,
+            "p50_us": 190.126,
+            "p95_us": 228.589,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 60162.625593241086
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.5314616,
+            "p50_us": 229.31,
+            "p95_us": 277.901,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50217.46673971634
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 38.8605198,
+            "p50_us": 463.76,
+            "p95_us": 674.545,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 23681.88061565179
+          }
+        ]
+      },
+      {
+        "initial_kib": 59628,
+        "peak_kib": 104732,
+        "end_private_kib": 101744,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 15.092093,
+            "p50_us": 202.029,
+            "p95_us": 230.713,
+            "path": "/assets/ (64-byte capture)",
+            "rps": 57762.7811734784
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.450665400000002,
+            "p50_us": 230.903,
+            "p95_us": 267.992,
+            "path": "/assets/ (1024-byte capture)",
+            "rps": 50518.34958815118
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 35.733179799999995,
+            "p50_us": 427.982,
+            "p95_us": 603.702,
+            "path": "/assets/ (8184-byte capture)",
+            "rps": 25590.819733582677
+          }
+        ]
+      }
+    ]
+  },
+  "workerd": "workerd 2026-12-16\nv8 16.0.141.12",
+  "go": "go version go1.27.3 linux/amd64",
+  "workerd_cpus": "4-7",
+  "driver_cpus": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ]
+}
