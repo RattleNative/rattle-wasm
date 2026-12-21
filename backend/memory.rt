@@ -153,12 +153,15 @@ fn width(ty: Ty) -> Result<u64, String> {
     }
 }
 
-// Keep byte vectors and transparent wrappers such as Mask in v128 locals.
+// Keep byte vectors, matching arrays, and transparent SIMD wrappers such
+// as Mask in v128 locals. This also makes array-to-vector conversion free.
 // Other records use the word ABI or linear memory, including records that
 // mix vector and scalar fields.
 fn vector_size(types: &mut Types, ty: Concrete) -> Option<u64> {
     let inner = match types.view(ty) {
         View::Simd(_, _) => ty,
+        View::Array(element, count) if matches!(count, 16 | 32 | 64)
+            && matches!(types.view(element), View::Scalar(Ty::Int(IntTy::U8))) => return Some(count),
         View::Instance(_) => {
             types.layout(ty).ok()?;
             let shape = types.try_shape(ty)?;
@@ -483,6 +486,13 @@ impl<'a, 'b> Frame<'a, 'b> {
                     return Err("only repeated bytes are supported".into());
                 }
                 let byte = self.scalar(args.next().ok_or("missing repeated byte")?)?;
+                if slot.vector {
+                    for _ in 0..slot.lanes() {
+                        self.wat.push_str(&format!("(i8x16.splat (i32.wrap_i64 {byte}))\n"));
+                    }
+                    slot.receive(&mut self.wat);
+                    return Ok(());
+                }
                 if slot.local.is_some() {
                     // Multiplication broadcasts the byte to all eight lanes.
                     format!("(i64.mul {byte} (i64.const 72340172838076673))")
@@ -523,6 +533,10 @@ impl<'a, 'b> Frame<'a, 'b> {
                 let src = self.slots[n as usize];
                 let (off, _) = self.field(src.ty, v, i)?;
                 if src.local.is_none() { return self.read_at(slot, &add(&src.addr(), off)); }
+                if src.vector && slot.size == 1 {
+                    let value = format!("(i8x16.extract_lane_u {} {})", off % 16, src.get(off / 16));
+                    return self.set(slot, &format!("(i64.extend_i32_u {value})"), 255);
+                }
                 if slot.size < 8 && slot.local.is_some() {
                     let shift = (off % 8) * 8;
                     let value = format!("(i64.shr_u {} (i64.const {shift}))", src.get(off / 8));
@@ -541,6 +555,22 @@ impl<'a, 'b> Frame<'a, 'b> {
             }
             Rvalue::Construct(_, v, fields) if slot.local.is_some() => {
                 if matches!(self.module.types.view(slot.ty), View::Array(_, _)) {
+                    if slot.vector {
+                        let mut block = String::new();
+                        let mut i = 0;
+                        for byte in fields {
+                            if i == 0 { block = String::from("(v128.const i64x2 0 0)"); }
+                            let b = self.scalar(byte)?;
+                            block = format!("(i8x16.replace_lane {i} {block} (i32.wrap_i64 {b}))");
+                            i += 1;
+                            if i == 16 {
+                                self.wat.push_str(&format!("{block}\n"));
+                                i = 0;
+                            }
+                        }
+                        slot.receive(&mut self.wat);
+                        return Ok(());
+                    }
                     let mut word = String::from("(i64.const 0)");
                     let mut shift = 0;
                     for byte in fields {
@@ -688,6 +718,11 @@ impl<'a, 'b> Frame<'a, 'b> {
         if let VectorOp::FromArray(Operand::Copy(n)) = op {
             let src = self.slots[n as usize];
             if src.size != count { return Err("array size differs from vector".into()); }
+            if src.vector {
+                for i in 0..src.lanes() { self.wat.push_str(&format!("{}\n", src.get(i))); }
+                dst.receive(&mut self.wat);
+                return Ok(());
+            }
             return self.read_at(dst, &src.addr());
         }
         for i in 0..count / 16 {

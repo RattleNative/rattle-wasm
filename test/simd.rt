@@ -21,3 +21,12 @@ pub fn update(value: &mut (u8x32, u8), mask: u8) {
     value.0 = value.0 | u8x32::splat(mask);
     value.1 = mask;
 }
+
+pub fn reverse(bytes: [u8; 16]) -> [u8; 16] {
+    let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = bytes;
+    [p, o, n, m, l, k, j, i, h, g, f, e, d, c, b, a]
+}
+
+pub fn fill(byte: u8) -> [u8; 64] {
+    [byte; 64]
+}

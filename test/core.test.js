@@ -389,7 +389,7 @@ test("SIMD calls use v128 internally and preserve address-based inputs and resul
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const flags of [[], ["--optimize"]]) {
     const out = join(dir, "simd.wasm");
-    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "merge", "update"]);
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "merge", "update", "reverse", "fill"]);
     const wat = readFileSync(join(dir, "simd.wat"), "utf8");
     assert.match(wat, /\(param \$v0_0 v128\)/);
     assert.match(wat, /\(result v128\)/);
@@ -409,5 +409,10 @@ test("SIMD calls use v128 internally and preserve address-based inputs and resul
     assert.deepEqual(data.slice(0, 32), expected.slice(0, 32).map(v => v | 0x55));
     assert.equal(data[32], 0x55);
     assert.deepEqual(data.slice(33, 64), expected.slice(33, 64));
+    const reversed = data.slice(33, 49).reverse();
+    api["vectors::reverse"](base + 33, base + 33);
+    assert.deepEqual(data.slice(33, 49), reversed);
+    api["vectors::fill"](base + 11, base + 104);
+    assert.deepEqual(data.slice(11, 75), new Uint8Array(64).fill(0x55));
   }
 });
