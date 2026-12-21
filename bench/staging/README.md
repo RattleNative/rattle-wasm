@@ -1,6 +1,6 @@
 # Cloudflare staging measurements
 
-These measurements predate event specialization. See the [specialized matcher results](../events/schema.md), [one-pass statistics comparison](../events/stats.md), and [nested upload results](../events/nested.md) for later trials.
+These measurements predate event specialization. See the [specialized matcher results](../events/schema.md), [one-pass statistics comparison](../events/stats.md), [nested upload results](../events/nested.md), and [fixed versus adaptive stream windows](../events/boundary.md#cloudflare-workers) for later trials.
 
 On December 20, 2026 (US Central time), two temporary Workers served **984 verified requests** through DFW. Both used the [same streaming reader](../../examples/events/stream.js). For 1 MiB JSON Lines uploads, the mean CPU time reported by Workers Logs was 14.7% lower in Wasm at four concurrent requests and 19.5% lower at eight. The smaller workloads often took less than the reporting resolution. Memory usage varied with the percentile.
 
