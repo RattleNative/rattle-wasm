@@ -1,0 +1,57 @@
+# Akashi lookup from Rattle MIR
+
+This Worker compiles [Akashi's lookup](https://github.com/relationalproof/akashi/blob/74d79b03fa2d20912eece099c9df1e67c092145b/src/router.rt) directly. It includes the reachable slice, iterator, and comparison functions from the SDK's matching core MIR. JavaScript handles Fetch and returns the matched handler ID and raw capture as JSON. There are no Wasm imports, Rust compilation steps, or edits to Akashi.
+
+Run the [SDK setup](../../README.md#quick-start) first. Set `AKASHI` to the Akashi checkout if it is outside `../hono`. Run these commands from the project root.
+
+```sh
+npm run build:router
+npm run bundle:router
+npm run dev:router
+```
+
+In another shell, try these requests.
+
+```sh
+curl http://localhost:8787/health
+curl 'http://localhost:8787/users/a%2Fb?x=1'
+curl http://localhost:8787/assets/css/app.css
+curl http://localhost:8787/org/a/items/42
+```
+
+The last request returns `{"id":9,"capture":"a/items/42"}`. The Worker matches the URL pathname with percent encoding intact. It ignores the query string. It returns 404 for a miss, 405 for methods other than GET, and 414 for a pathname longer than 8,192 characters.
+
+Review the account and [Worker name](../../wrangler.router.jsonc) before publishing. To deploy this example after building, run `npx wrangler deploy --config wrangler.router.jsonc`. The root `npm run deploy` targets the separate compatibility example.
+
+## Memory ABI
+
+The SDK command behind the build is equivalent to the following invocation with the default checkout path.
+
+```sh
+build/sdk/rattle-wasm --memory ../hono/src/lib.rt akashi build/router.wasm router::lookup
+```
+
+The [memory backend](../../backend/memory.rt) preserves the Rattle compiler's x86-64 layouts in wasm32 memory. Each exported function takes an i32 address for the result followed by one i32 address per argument. Each address points to storage for the entire value. All stored integers and pointers use little-endian byte order. The raw ABI assumes trusted callers, valid Rattle values, aligned and in-bounds storage, and valid source lifetimes. It does not validate arbitrary descriptors.
+
+| Byte range | Use |
+| --- | --- |
+| 0–1,023 | Reserved |
+| 1,024–16,383 | Fixed-size read-only scalar arrays |
+| 16,384–65,535 | Downward-growing stack. Each internal call receives the current stack pointer by value. |
+| 65,536–131,071 | Host storage for arguments, result, route table, patterns, and the current path |
+
+The module declares two initial pages and a maximum of 256. The example uses the initial pages only. The compiler rejects frames larger than 48 KiB and limits the module to 512 function instances. Runtime stack exhaustion traps. The frontend's proofs and x86-64 backend theorem do not establish correctness of this Wasm implementation.
+
+## Adapter layout
+
+The [adapter](router.js) passes `lookup(result, routes, path)`. These layouts depend on the compiler version and Akashi source. Recheck the offsets and rerun `npm run test:router` after upgrading either dependency.
+
+| Value | Size | Fields and byte offsets |
+| --- | ---: | --- |
+| Slice | 16 | Pointer at 0, element count at 8 |
+| Route | 48 | Prefix slice at 0, kind at 16, optional pattern slice at 24, handler ID at 40 |
+| Lookup result | 24 | Handler ID at 0, capture pointer at 8, byte length at 16. A zero pointer indicates a miss. |
+
+The four kind tags are 0 for exact, 1 for a single parameter, 2 for wildcard, and 3 for a segment pattern. The first matching entry wins. The capture borrows the request bytes. The adapter decodes it synchronously before the next call reuses the input buffer. The JS interface accepts nonnegative safe integers for handler IDs.
+
+See [native differential tests](../../test/router.test.js) and [local HTTP results](../../bench/README.md#direct-mir-routing).
