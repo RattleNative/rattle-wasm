@@ -1,6 +1,6 @@
 # Generated report matchers
 
-The [reports Worker](../../examples/reports/README.md) compiles three rules into one Wasm module. At 50% selectivity, the generated kernels ran **4.60× as fast for cache misses** and **5.03× as fast for server errors** as the general scanner. The original event case ran close to the hand-written implementation. These measurements cover local synchronous calls, including the input copy and result reads. They exclude HTTP, stream reads, and routing.
+See the [six-rule comparison with JavaScript](reductions.md) for the current Worker. This earlier experiment used the [three-rule Worker at fdbf26b](https://github.com/RattleNative/rattle-wasm/tree/fdbf26b/examples/reports). At 50% selectivity, the generated kernels ran **4.60× as fast for cache misses** and **5.03× as fast for server errors** as the general scanner. The original event case ran close to the hand-written implementation. These measurements cover local synchronous calls, including the input copy and result reads. They exclude HTTP, stream reads, and routing.
 
 ## Comparing the two three-rule modules
 
@@ -32,7 +32,7 @@ The [earlier Cloudflare experiment](schema.md) ran the hand-written version. Thi
 
 ## Reproduce
 
-Use the [report setup](../../examples/reports/README.md#run-locally) and a Git checkout that includes the baseline commit. The [driver](reports.js) checks results before timing and verifies a checksum during timing. It rotates the execution order for each round. After four warm-up rounds, each implementation gets twenty samples of 256 calls each. The [raw samples](../results/reports-bench.json) include batch sizes, expected outputs, module sizes, and nanoseconds per call. The command below ran on a shared AMD Ryzen AI Max+ 395 with Node.js 26.13.1. CPU affinity limits scheduling but does not eliminate contention.
+Check out [fdbf26b](https://github.com/RattleNative/rattle-wasm/tree/fdbf26b) to run this version. Use the [report setup](../../examples/reports/README.md#run-locally) and a Git checkout that includes the baseline commit. The [driver](reports.js) checks results before timing and verifies a checksum during timing. It rotates the execution order for each round. After four warm-up rounds, each implementation gets twenty samples of 256 calls each. The [raw samples](../results/reports-bench.json) include batch sizes, expected outputs, module sizes, and nanoseconds per call. The command below ran on a shared AMD Ryzen AI Max+ 395 with Node.js 26.13.1. CPU affinity limits scheduling but does not eliminate contention.
 
 ```sh
 taskset -c 6 npm run bench:reports
