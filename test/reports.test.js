@@ -27,6 +27,9 @@ test("the compiler rejects ambiguous keys, bad ranges, and module collisions", (
     'b"" == true, sum b"x"', 'b"x" == false, sum b"x"', 'b"ok" == true, sum b"x\\n"',
     'b"ok" == true, sum b"\\\\x"', 'b"s" in 501..=500, sum b"x"',
     'b"s" in 0..=4294967296, sum b"x"',
+    'b"a" == true && b"a" in 1..=9, sum b"x"',
+    'b"a" == true && b"x" == false, sum b"x"',
+    'b"a" == true && b"s" in 2..=1, sum b"x"',
   ]) {
     assert.throws(() => compile("", declare("invalid", expression)), /invalid\.rt/);
   }
@@ -61,6 +64,27 @@ test("custom short keys and colliding eight-byte prefixes preserve first-field s
   ]) {
     const result = api.schema(schema).aggregate(Buffer.from(text));
     assert.deepEqual(result, { records: 1, matched: Number(value !== null), sum: value ?? 0 }, text);
+  }
+});
+
+test("all predicates must match their first decoded root fields in any order", () => {
+  const rule = declare("compound",
+    'b"on" == true && b"request_id" in 0..=9 && b"request_ms" in 5..=4294967295, sum b"x"');
+  const kernels = ["", "-generic", "-raw"].map(mode => bindEvents(compile(mode, rule)).schema("compound"));
+  for (const [row, matched] of [
+    ['{"on":true,"request_id":0,"request_ms":5,"x":7}', 1],
+    ['{"request_ms":4294967295,"x":7,"request_id":9,"on":true}', 1],
+    ['{"x":7,"request_id":9,"on":true,"on":false,"request_ms":5}', 1],
+    ['{"on":true,"request_\\u0069d":0,"request_id":10,"request_ms":5,"x":7}', 1],
+    ['{"on":true,"request_id":9,"nested":{"request_ms":5},"x":7}', 0],
+    ['{"on":true,"request_id":9,"request_ms":4,"request_ms":5,"x":7}', 0],
+    ['{"on":true,"request_id":10,"request_\\u0069d":0,"request_ms":5,"x":7}', 0],
+    ['{"on":false,"on":true,"request_id":0,"request_ms":5,"x":7}', 0],
+    ['{"on":true,"request_id":0,"request_ms":5,"x":7}!', 0],
+  ]) {
+    for (const kernel of kernels) {
+      assert.deepEqual(kernel.aggregate(Buffer.from(row)), { records: 1, matched, sum: matched * 7 }, row);
+    }
   }
 });
 

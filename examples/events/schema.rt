@@ -25,25 +25,32 @@ pub(crate) fn spaces(bytes: &[u8], mut pos: usize) -> usize {
 // byte patterns and lengths are evaluated by the Rattle frontend.
 #[macro_export]
 macro_rules! event_schema {
-    ($key:literal == $expected:literal, sum $amount:literal) => {
-        crate::event_schema!(@rule $key, $amount, true, $expected, 0, 0);
+    // Assign one bit per predicate in declaration order. Reserve the high
+    // bit for a permanent rejection by the general scanner.
+    (@parse [$($rules:tt)*] $bit:tt $key:literal == $expected:literal $($rest:tt)*) => {
+        crate::event_schema!(@next [$($rules)* ($bit $key true $expected 0 0)] $bit $($rest)*);
     };
-    ($key:literal in $lo:literal ..= $hi:literal, sum $amount:literal) => {
-        crate::event_schema!(@rule $key, $amount, false, false, $lo, $hi);
+    (@parse [$($rules:tt)*] $bit:tt $key:literal in $lo:literal ..= $hi:literal $($rest:tt)*) => {
+        crate::event_schema!(@next [$($rules)* ($bit $key false false $lo $hi)] $bit $($rest)*);
     };
-    (@rule $key:literal, $amount:literal, $boolean:literal, $expected:literal, $lo:literal, $hi:literal) => {
-        const FILTER: &[u8] = $key;
+    (@next $rules:tt $bit:tt && $($rest:tt)+) => {
+        crate::event_schema!(@parse $rules ($bit << 1) $($rest)+);
+    };
+    (@next $rules:tt $bit:tt, sum $amount:literal) => {
+        crate::event_schema!(@rule $rules $amount);
+    };
+    (@rule [$(($bit:tt $key:literal $boolean:literal $expected:literal $lo:literal $hi:literal))+] $amount:literal) => {
+        const REQUIRED: u32 = 0 $(| $bit)+;
+        const REJECTED: u32 = 1u32 << 31;
         const AMOUNT: &[u8] = $amount;
-        const MIN: usize = crate::schema::minimum(FILTER, AMOUNT, $boolean, $expected, $lo, $hi);
-        const FILTER_WORD: u64 = crate::schema::tag(FILTER);
+        const MIN: usize = crate::schema::minimum(&[$($key as &[u8],)+ AMOUNT], REQUIRED)
+            $(+ crate::schema::token_size($boolean, $expected, $lo, $hi))+;
         const AMOUNT_WORD: u64 = crate::schema::tag(AMOUNT);
-        const REJECT: u64 = crate::schema::opposite(FILTER, $expected);
-        const FILTER_MASK: u64 = crate::schema::mask(FILTER);
         const AMOUNT_MASK: u64 = crate::schema::mask(AMOUNT);
 
         #[derive(Copy, Clone)]
         struct Row {
-            decision: u8,
+            decision: u32,
             value: u64,
         }
 
@@ -51,17 +58,21 @@ macro_rules! event_schema {
             fn enabled() -> bool { true }
 
             fn field(&mut self, bytes: &[u8], name: &[u8], begin: usize, end: usize) {
-                if self.decision == 2 { return; }
-                if self.decision == 0 && crate::events::same(name, FILTER) {
-                    // The scanner has validated the entire token.
-                    let accept = if $boolean {
-                        bytes[begin] == if $expected { b't' } else { b'f' }
-                    } else {
-                        let n = crate::events::reading(&bytes[begin..end]);
-                        n >= $lo && n <= $hi
-                    };
-                    self.decision = if accept { 1 } else { 2 };
-                } else if self.value == crate::events::MISSING && crate::events::same(name, AMOUNT) {
+                if self.decision == REJECTED { return; }
+                $(
+                    if self.decision & $bit == 0 && crate::events::same(name, $key) {
+                        // The scanner has validated the entire token.
+                        let accept = if $boolean {
+                            bytes[begin] == if $expected { b't' } else { b'f' }
+                        } else {
+                            let n = crate::events::reading(&bytes[begin..end]);
+                            n >= $lo && n <= $hi
+                        };
+                        if accept { self.decision |= $bit; } else { self.decision = REJECTED; }
+                        return;
+                    }
+                )+
+                if self.value == crate::events::MISSING && crate::events::same(name, AMOUNT) {
                     self.value = crate::events::reading(&bytes[begin..end]);
                 }
             }
@@ -70,13 +81,26 @@ macro_rules! event_schema {
         impl crate::schema::Rule for Row {
             fn minimum() -> usize { MIN }
 
-            fn rejects(word: u64) -> bool {
-                $boolean && FILTER.len() < 5 && word == REJECT
-            }
+            fn required() -> u32 { REQUIRED }
 
-            fn filter(bytes: &[u8], pos: usize, word: u64) -> bool {
-                word & FILTER_MASK == FILTER_WORD && (FILTER.len() <= 5
-                    || crate::schema::tail(bytes, pos, FILTER))
+            fn filter(bytes: &[u8], pos: usize, word: u64, seen: &mut u32) -> usize {
+                $(
+                    if *seen & $bit == 0 {
+                        const KEY: &[u8] = $key;
+                        const MASK: u64 = crate::schema::mask(KEY);
+                        const TAG: u64 = crate::schema::tag(KEY);
+                        const REJECT: u64 = crate::schema::opposite(KEY, $expected);
+                        if $boolean && KEY.len() < 5 && word == REJECT { return 0; }
+                        if word & MASK == TAG && (KEY.len() <= 5 || crate::schema::tail(bytes, pos, KEY)) {
+                            *seen |= $bit;
+                            let start = crate::schema::spaces(bytes, pos + KEY.len() + 3);
+                            if $boolean { return crate::schema::boolean(bytes, start, $expected); }
+                            let (n, end) = crate::schema::unsigned(bytes, start);
+                            return if n >= $lo && n <= $hi { end } else { 0 };
+                        }
+                    }
+                )+
+                pos
             }
 
             fn amount(bytes: &[u8], pos: usize, word: u64) -> bool {
@@ -84,20 +108,11 @@ macro_rules! event_schema {
                     || crate::schema::tail(bytes, pos, AMOUNT))
             }
 
-            fn accept(bytes: &[u8], pos: usize) -> usize {
-                let start = crate::schema::spaces(bytes, pos + FILTER.len() + 3);
-                if $boolean {
-                    return crate::schema::boolean(bytes, start, $expected);
-                }
-                let (n, end) = crate::schema::unsigned(bytes, start);
-                if n >= $lo && n <= $hi { end } else { 0 }
-            }
-
             fn amount_start(pos: usize) -> usize { pos + AMOUNT.len() + 3 }
 
             fn generic(bytes: &[u8]) -> u64 {
                 let mut row = Row { decision: 0, value: crate::events::MISSING };
-                if crate::scan::fields(bytes, &mut row) && row.decision == 1 { return row.value; }
+                if crate::scan::fields(bytes, &mut row) && row.decision == REQUIRED { return row.value; }
                 crate::events::MISSING
             }
         }
@@ -111,25 +126,45 @@ macro_rules! event_schema {
             (records, matched, sum)
         }
     };
+    ($key:literal $($rest:tt)+) => {
+        crate::event_schema!(@parse [] (1u32) $key $($rest)+);
+    };
 }
 
 pub(crate) trait Rule {
     fn minimum() -> usize;
-    fn rejects(word: u64) -> bool;
-    fn filter(bytes: &[u8], pos: usize, word: u64) -> bool;
+    fn required() -> u32;
+    // Return zero on rejection, the token end on acceptance, or pos for another key.
+    fn filter(bytes: &[u8], pos: usize, word: u64, seen: &mut u32) -> usize;
     fn amount(bytes: &[u8], pos: usize, word: u64) -> bool;
-    fn accept(bytes: &[u8], pos: usize) -> usize;
     fn amount_start(pos: usize) -> usize;
     fn generic(bytes: &[u8]) -> u64;
 }
 
-pub(crate) const fn minimum(key: &[u8], amount: &[u8], boolean: bool, expected: bool, lo: u32, hi: u32) -> usize {
+pub(crate) const fn token_size(boolean: bool, expected: bool, lo: u32, hi: u32) -> usize {
     assert!(lo <= hi);
+    if boolean { if expected { 4 } else { 5 } } else { 1 }
+}
+
+pub(crate) const fn minimum(keys: &[&[u8]], required: u32) -> usize {
+    assert!(required < (1u32 << 31));
+    // Braces, a digit for the amount, and one fewer comma than keys.
+    let mut size = 2;
     let mut i = 0;
-    while i < key.len() && i < amount.len() && key[i] == amount[i] { i += 1; }
-    assert!(i < key.len() || i < amount.len());
-    // Braces, comma, two quoted keys and colons, and at least one sum digit.
-    10 + key.len() + amount.len() + if boolean { if expected { 4 } else { 5 } } else { 1 }
+    while i < keys.len() {
+        let key = keys[i];
+        size += key.len() + 4;
+        let mut j = 0;
+        while j < i {
+            let other = keys[j];
+            let mut k = 0;
+            while k < key.len() && k < other.len() && key[k] == other[k] { k += 1; }
+            assert!(k < key.len() || k < other.len());
+            j += 1;
+        }
+        i += 1;
+    }
+    size
 }
 
 // Pack the first eight bytes of a quoted key followed by a colon. For short
@@ -204,18 +239,17 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
     if bytes.len() < R::minimum() { return MISSING; }
     let mut pos = spaces(bytes, 0);
     if pos == bytes.len() || bytes[pos] != b'{' { return MISSING; }
-    let mut ok = false;
+    let mut seen = 0u32;
     let mut value = MISSING;
     loop {
         pos = spaces(bytes, pos + 1);
         // A short final member may still be a one-byte sum key.
         let Some((chunk, _)) = bytes[pos..].split_first_chunk::<8>() else { return R::generic(bytes); };
         let word = u64::from_le_bytes(*chunk);
-        if !ok && R::rejects(word) { return MISSING; }
-        if !ok && R::filter(bytes, pos, word) {
-            pos = R::accept(bytes, pos);
-            if pos == 0 { return MISSING; }
-            ok = true;
+        let next = R::filter(bytes, pos, word, &mut seen);
+        if next == 0 { return MISSING; }
+        if next != pos {
+            pos = next;
         } else if value == MISSING && R::amount(bytes, pos, word) {
             let (n, end) = unsigned(bytes, spaces(bytes, R::amount_start(pos)));
             if end == 0 { return MISSING; }
@@ -245,7 +279,7 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
         if pos < bytes.len() && bytes[pos] <= 32 { pos = spaces(bytes, pos); }
         if pos == bytes.len() { return MISSING; }
         if bytes[pos] == b'}' {
-            if ok && (pos + 1 == bytes.len() || spaces(bytes, pos + 1) == bytes.len()) { return value; }
+            if seen == R::required() && (pos + 1 == bytes.len() || spaces(bytes, pos + 1) == bytes.len()) { return value; }
             return MISSING;
         }
         if bytes[pos] != b',' { return R::generic(bytes); }
