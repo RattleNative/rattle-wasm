@@ -125,10 +125,17 @@ impl crate::scan::Fields for Event {
     fn enabled() -> bool { true }
 
     fn field(&mut self, bytes: &[u8], name: &[u8], begin: usize, end: usize) {
-        // Track missing fields separately so duplicates never override them.
-        if self.decision == 0 && same(name, &b"ok"[..]) {
-            self.decision = if &bytes[begin..end] == &b"true"[..] { 1 } else { 2 };
-        } else if self.value == MISSING && same(name, &b"value"[..]) {
+        // "ok" and "value" contain no short JSON escapes. Each escaped
+        // letter adds five bytes, so the common ASCII keys need no decoder.
+        if self.decision == 2 { return; }
+        let len = name.len();
+        if self.decision == 0 && ((len == 2 && name[0] == b'o' && name[1] == b'k')
+            || (len >= 7 && same(name, &b"ok"[..]))) {
+            // The validated token starting with 't' can only be true.
+            self.decision = if bytes[begin] == b't' { 1 } else { 2 };
+        } else if self.value == MISSING && ((len == 5 && name[0] == b'v' && name[1] == b'a'
+            && name[2] == b'l' && name[3] == b'u' && name[4] == b'e')
+            || (len >= 10 && same(name, &b"value"[..]))) {
             self.value = reading(&bytes[begin..end]);
         }
     }
