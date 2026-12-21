@@ -31,6 +31,7 @@ if "--previous" in sys.argv[2:]:
 ROUNDS = int(os.getenv("ROUNDS", "3"))
 COUNT = int(os.getenv("COUNT", "20000"))
 CLIENTS = int(os.getenv("CLIENTS", "12"))
+WORKERD_CPUS = os.getenv("WORKERD_CPUS")
 
 
 def config(name):
@@ -83,7 +84,10 @@ def memory(pid):
 
 
 def measure(path):
-    proc = sp.Popen([BIN / "workerd", "serve", "--control-fd=1", path], stdout=sp.PIPE)
+    command = [BIN / "workerd", "serve", "--control-fd=1", path]
+    if WORKERD_CPUS:
+        command = ["taskset", "-c", WORKERD_CPUS, *command]
+    proc = sp.Popen(command, stdout=sp.PIPE)
     try:
         port = json.loads(proc.stdout.readline())["port"]
         start = memory(proc.pid)
@@ -121,6 +125,9 @@ def main():
                   rounds=ROUNDS, runs=results,
                   workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                   go=sp.check_output([go, "version"], text=True).strip())
+    if WORKERD_CPUS:
+        report["workerd_cpus"] = WORKERD_CPUS
+        report["driver_cpus"] = sorted(os.sched_getaffinity(0))
     filename = "http.json" if SUITE == "app" else f"{SUITE}-http.json"
     if "baseline" in VARIANTS:
         report["baseline"] = (OUT / "baseline/revision").read_text().strip()
