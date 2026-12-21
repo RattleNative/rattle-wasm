@@ -103,19 +103,22 @@ curl -i -H 'X-Trace: demo' 'http://localhost:8787/info/42?q=A+B%26C'
 
 The responses contain `ok`, `{"id":"42"}`, `3`, `valid`, and `{"id":"42","q":"A B&C"}`, respectively. The last route also returns `X-Trace: demo`. Posting `[01]` to `/valid-json` returns 400.
 
-The [Worker](worker/index.js) loads two precompiled modules using [Wrangler's Wasm support](https://developers.cloudflare.com/workers/wrangler/bundling/).
+The [Worker](worker/index.js) loads a single linked module using [Wrangler's Wasm support](https://developers.cloudflare.com/workers/wrangler/bundling/).
 
-| Module | Build and responsibilities |
+| Build artifact | Responsibilities |
 | --- | --- |
 | `grammar.wasm` | Rattle MIR from unmodified Akashi sources. Exports four JSON state transitions, with no imports or linear memory. |
 | `akashi.wasm` | The [Rust compatibility build](tools/build.py) handles routing, middleware, query strings, and responses. It imports the four grammar functions. |
+| `linked.wasm` | Binaryen resolves the imports and optimizes across both modules. This is the only Wasm file in the deployed bundle. |
+
+[Local workerd tests](bench/fetch.md) measured 33–41% higher throughput for a numeric JSON array than the earlier two-module Worker. Hono JS remained faster across the four workloads. Peak process memory varied with scheduling.
 
 The compatibility build edits generated copies under `build/compat/`. It removes contracts, ghost declarations, and Model implementations, and retains Akashi's eight-byte and scalar JSON scanning paths. Checksums guard the four source files with custom rewrites. This approach is specific to Akashi. A full Rattle application still requires more backend support.
 
-The Worker calls `Service::request_parts` directly. Fetch handles transport, so the adapter needs no listener, threads, or WASI. The service builds its route table once per application instance.
+The [Fetch adapter](worker/fetch.js) calls the Wasm application, which uses `Service::request_parts` directly. Fetch handles transport, so the adapter needs no listener, threads, or WASI. The service builds its route table once per application instance.
 
 1. Read the bounded request body before accessing shared Wasm buffers.
-2. Call [prepare](worker/abi.rs) and write the path, raw query, CRLF-delimited headers, and body. The path retains percent encoding.
+2. Call [prepare](worker/abi.rs), encode the path, raw query, and CRLF-delimited headers directly into Wasm, and copy the body. The path retains percent encoding.
 3. Call `dispatch` synchronously. Its result points to three little-endian u32 values for status, header size, and body size, followed by NUL-delimited header pairs and the UTF-8 body. Reacquire memory after growth and copy the response. Discard the application instance on a trap.
 
 The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 405. Limits are 8 KiB for path plus query, 32 KiB for headers, 64 KiB for the body, 128 KiB for the stack, and 16 MiB for linear memory. Fetch may combine headers or normalize URLs. Streaming responses, asynchronous handlers, Workers bindings, and OS-dependent middleware are outside the example's scope.
@@ -134,14 +137,14 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:router` | Direct lookup vs. native Rattle on 201 paths, adapter limits, and workerd requests. Requires the Rattle build tree and Akashi. |
 | `npm run test:worker` | [Native Rattle comparison](test/native.rt) of 131,584 input combinations and eight HTTP responses, plus [Worker tests](test/worker.test.js) for headers, UTF-8, JSON, concurrency, and request limits. Requires the Rattle build tree and Akashi. |
 | `npm test` | All four suites. |
-| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, router Fetch adapter, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
+| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, both Fetch adapters, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
 | `npm run bench:lookup` | [Lookup costs and retained heap](bench/lookup/README.md) with Hono, direct MIR, and a rustc Wasm control. Requires the compatibility build prerequisites. |
 | `npm run bench:large` | Rotating HTTP requests across 256 routes with both Hono routers and indexed Wasm. Requires Go and Linux procfs. |
 | `npm run bench:router` | Direct Akashi and Hono routing with the same Fetch adapter. Requires Go and Linux procfs. |
 | `bazel build //examples/status` | Separate source verification with Bazel 9.3.1 and the checkout at `../rattle/rattle`. |
-| `npm run bench` | [Local throughput, latency, CPU, and memory](bench/README.md) with Go and Linux procfs. |
+| `npm run bench` | [Local throughput, latency, CPU, and memory](bench/fetch.md) with Go and Linux procfs. |
 
-The native comparison exposes private functions in a test copy, keeps the original contracts and bodies, and links the baseline build with `--unproved`. The [compatibility Worker benchmark](bench/README.md#compatibility-worker-http-results) favors Hono JS on the measured routes. Use a representative workload before choosing a deployment architecture.
+The native comparison exposes private functions in a test copy, keeps the original contracts and bodies, and links the baseline build with `--unproved`. The [compatibility Worker benchmark](bench/fetch.md#local-http) favors Hono JS on the measured routes. Use a representative workload before choosing a deployment architecture.
 
 ## License
 

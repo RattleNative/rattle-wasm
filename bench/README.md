@@ -1,8 +1,8 @@
 # Local Workers benchmarks
 
-Start with the [current backend results](backend.md) for paired measurements of Akashi, Hono, and three standalone examples. The standalone and direct routing measurements below document earlier versions.
+See [Fetch and linked Wasm](fetch.md) for the current compatibility Worker, memory measurements, and stage timings. The [backend study](backend.md) compares generated code across Akashi and three standalone examples. The results below document earlier versions.
 
-In the compatibility Worker benchmark, Hono JS had higher throughput on all four routes. The hybrid Worker used about 3% less peak process memory. These results cover a specific Akashi compatibility build. They cannot predict the performance of a complete Rattle backend.
+In the original compatibility Worker benchmark, Hono JS had higher throughput on all four routes. The hybrid Worker used about 3% less peak process memory. These results cover a specific Akashi compatibility build. They cannot predict the performance of a complete Rattle backend.
 
 ## Standalone Worker kernels
 
@@ -87,7 +87,7 @@ Reducing the example stack from 1 MiB to 128 KiB brought initial Wasm memory fro
 
 ## Reproduce
 
-The reference runs used x86-64 Linux, Ryzen AI MAX+ 395, workerd 2026-12-16, Node.js 26.13.1, rustc 1.99.1, and Go 1.27.3. The load generator used local HTTP/1.1 keep-alive without TLS, CPU pinning, or the Wrangler proxy. These tests do not measure production traffic, edge latency, or cold starts.
+Check out `776267e` for the earlier two-module build. The current command also measures a linked Worker. The reference runs used x86-64 Linux, Ryzen AI MAX+ 395, workerd 2026-12-16, Node.js 26.13.1, rustc 1.99.1, and Go 1.27.3. The load generator used local HTTP/1.1 keep-alive without TLS, CPU pinning, or the Wrangler proxy. These tests do not measure production traffic, edge latency, or cold starts.
 
 ```sh
 npm run bench
