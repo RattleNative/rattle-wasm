@@ -1,0 +1,81 @@
+#![dialect(Rattle)]
+
+use crate::router::{Route, lookup};
+
+// A reply is (HTTP status, media type, initialized body length).
+// Type 0 has no body. Type 1 is application/json.
+pub type Reply = (usize, usize, usize);
+
+fn digits(mut n: usize) -> usize {
+    let mut count = 1;
+    while n >= 10 {
+        count += 1;
+        n /= 10;
+    }
+    count
+}
+
+fn escape(byte: u8) -> u8 {
+    match byte {
+        8 => b'b',
+        9 => b't',
+        10 => b'n',
+        12 => b'f',
+        13 => b'r',
+        b'"' => b'"',
+        b'\\' => b'\\',
+        _ => b'u',
+    }
+}
+
+// The caller supplies UTF-8. Copy runs of ordinary bytes in bulk and use
+// the same short escapes and lowercase hex digits as JSON.stringify.
+fn capture_json(bytes: &[u8], out: &mut [u8], mut pos: usize) -> usize {
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if byte < 32 || byte == b'"' || byte == b'\\' {
+            let code = escape(byte);
+            let end = pos + (i - start);
+            if end + (if code == b'u' { 6 } else { 2 }) > out.len() { return 0; }
+            out[pos..end].copy_from_slice(&bytes[start..i]);
+            out[end] = b'\\';
+            out[end + 1] = code;
+            pos = end + 2;
+            if code == b'u' {
+                out[pos] = b'0';
+                out[pos + 1] = b'0';
+                out[pos + 2] = b'0' + byte / 16;
+                out[pos + 3] = b"0123456789abcdef"[(byte % 16) as usize];
+                pos += 4;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    let end = pos + (bytes.len() - start);
+    if end + 2 > out.len() { return 0; }
+    out[pos..end].copy_from_slice(&bytes[start..]);
+    out[end] = b'"';
+    out[end + 1] = b'}';
+    end + 2
+}
+
+// Never expose partial or stale bytes on a miss or a short output buffer.
+pub fn respond(routes: &[Route<'_>], path: &[u8], out: &mut [u8]) -> Reply {
+    let Some((mut id, capture)) = lookup(routes, path) else { return (404, 0, 0); };
+    let count = digits(id);
+    if out.len() < 20 + count + capture.len() { return (507, 0, 0); }
+    out[..6].copy_from_slice(b"{\"id\":");
+    let mut pos = 6 + count;
+    while pos > 6 {
+        pos -= 1;
+        out[pos] = b'0' + (id % 10) as u8;
+        id /= 10;
+    }
+    out[6 + count..18 + count].copy_from_slice(b",\"capture\":\"");
+    let size = capture_json(capture, out, 18 + count);
+    if size == 0 { return (507, 0, 0); }
+    (200, 1, size)
+}
