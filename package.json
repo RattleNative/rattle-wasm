@@ -18,6 +18,7 @@
     "bundle:reports": "npm run build:reports && wrangler deploy --config examples/reports/wrangler.jsonc --dry-run --outdir ../../dist/reports",
     "build:events": "bash tools/json.sh --events",
     "bundle:staging": "npm run build:events && node bench/staging/build.js",
+    "bench:reports": "npm run build:events && npm run build:reports && bash tools/json.sh --events-hand && bash tools/json.sh --schemas-generic build/reports-generic.wasm examples/reports/*.rt && node bench/events/reports.js",
     "bench:schema": "npm run build:events && bash tools/json.sh --events-generic && node bench/events/schema.js && python3 bench/stream.py --schema",
     "bench:stream": "npm run build:events && python3 bench/stream.py",
     "bench:events": "npm run build:events && node bench/events/kernels.js && python3 bench/run.py --events",

@@ -45,6 +45,16 @@ case ${1:-} in
             flags=(--memory)
             out=${2:?missing output file}
         fi ;;
+    --events-hand)
+        # Preserve the last hand-written matcher as a paired benchmark control.
+        revision=5f6f10e51142ef8be57932402c6ead79dac06e36
+        cp examples/json/scan.rt "$src/"
+        for file in events schema; do
+            git show "$revision:examples/events/$file.rt" >"$src/$file.rt"
+        done
+        printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
+        items=(events::field events::aggregate events::prefix)
+        out=build/events-hand.wasm ;;
     --baseline)
         revision=29364f55d9d560aa2f7f0ef93fb97e544f00e053
         git show "$revision:examples/json/scan.rt" >"$src/scan.rt"
@@ -58,7 +68,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--events | --events-generic | --events-raw OUTPUT.wasm | --schemas[-generic|-raw] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-generic|-raw] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
     "${items[@]}"
