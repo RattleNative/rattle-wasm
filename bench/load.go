@@ -42,12 +42,22 @@ func main() {
 		}
 		return ns
 	}
-	for _, c := range []struct{ path, body, expected string }{
+	type requestCase struct{ path, body, expected string }
+	cases := []requestCase{
 		{"/health", "", "ok"},
 		{"/api/42?tab=info", "", `{"id":"42"}`},
 		{"/size", strings.Repeat("a", 1024), "1024"},
 		{"/valid-json", "[" + strings.Repeat("1,", 2047) + "1]", "valid"},
-	} {
+	}
+	if len(os.Args) > 5 && os.Args[5] == "router" {
+		cases = []requestCase{
+			{"/health", "", `{"id":0,"capture":""}`},
+			{"/users/42?tab=info", "", `{"id":7,"capture":"42"}`},
+			{"/assets/css/app.css", "", `{"id":8,"capture":"css/app.css"}`},
+			{"/org/a/items/42", "", `{"id":9,"capture":"a/items/42"}`},
+		}
+	}
+	for _, c := range cases {
 		method := "GET"
 		if c.body != "" {
 			method = "POST"

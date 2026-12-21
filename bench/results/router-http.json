@@ -1,0 +1,483 @@
+{
+  "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+  "kernel": "7.3.8-4-omarchy",
+  "clients": 12,
+  "requests": 20000,
+  "rounds": 6,
+  "runs": {
+    "regexp": [
+      {
+        "initial_kib": 58116,
+        "peak_kib": 172540,
+        "end_private_kib": 169504,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 18.13587585,
+            "p50_us": 192.611,
+            "p95_us": 289.263,
+            "path": "/health",
+            "rps": 51332.63749034366
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 19.36700595,
+            "p50_us": 201.528,
+            "p95_us": 326.602,
+            "path": "/users/42?tab=info",
+            "rps": 48289.02425826175
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 21.39684525,
+            "p50_us": 213.701,
+            "p95_us": 334.648,
+            "path": "/assets/css/app.css",
+            "rps": 43978.90844555939
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 22.220656599999998,
+            "p50_us": 216.086,
+            "p95_us": 334.217,
+            "path": "/org/a/items/42",
+            "rps": 42224.01682738542
+          }
+        ]
+      },
+      {
+        "initial_kib": 58780,
+        "peak_kib": 177944,
+        "end_private_kib": 174844,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 22.58897815,
+            "p50_us": 225.012,
+            "p95_us": 453.321,
+            "path": "/health",
+            "rps": 40761.47439682322
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 23.5956746,
+            "p50_us": 222.497,
+            "p95_us": 405.58,
+            "path": "/users/42?tab=info",
+            "rps": 39171.363799564
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 24.569505850000002,
+            "p50_us": 235.853,
+            "p95_us": 431.679,
+            "path": "/assets/css/app.css",
+            "rps": 37013.24814265439
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 23.07539135,
+            "p50_us": 214.802,
+            "p95_us": 378.84,
+            "path": "/org/a/items/42",
+            "rps": 40283.14985751699
+          }
+        ]
+      },
+      {
+        "initial_kib": 58512,
+        "peak_kib": 178628,
+        "end_private_kib": 175608,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 21.81326255,
+            "p50_us": 213.691,
+            "p95_us": 419.998,
+            "path": "/health",
+            "rps": 41015.17445792151
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 22.7202334,
+            "p50_us": 204.634,
+            "p95_us": 508.363,
+            "path": "/users/42?tab=info",
+            "rps": 37654.21315946897
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 23.0301132,
+            "p50_us": 214.252,
+            "p95_us": 433.553,
+            "path": "/assets/css/app.css",
+            "rps": 38820.68979020148
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 23.9711125,
+            "p50_us": 227.757,
+            "p95_us": 398.307,
+            "path": "/org/a/items/42",
+            "rps": 38134.92645700407
+          }
+        ]
+      },
+      {
+        "initial_kib": 58192,
+        "peak_kib": 173036,
+        "end_private_kib": 170036,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.0360908,
+            "p50_us": 183.124,
+            "p95_us": 263.044,
+            "path": "/health",
+            "rps": 54517.55954576177
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.67638895,
+            "p50_us": 185.277,
+            "p95_us": 269.686,
+            "path": "/users/42?tab=info",
+            "rps": 52727.07100308581
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.734373599999998,
+            "p50_us": 207.839,
+            "p95_us": 302.117,
+            "path": "/assets/css/app.css",
+            "rps": 45359.91765614564
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.258444899999997,
+            "p50_us": 203.632,
+            "p95_us": 287.799,
+            "path": "/org/a/items/42",
+            "rps": 46357.640868835
+          }
+        ]
+      },
+      {
+        "initial_kib": 58164,
+        "peak_kib": 174716,
+        "end_private_kib": 171804,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.58376345,
+            "p50_us": 181.05,
+            "p95_us": 279.764,
+            "path": "/health",
+            "rps": 55747.379345661175
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 19.79457475,
+            "p50_us": 204.082,
+            "p95_us": 292.629,
+            "path": "/users/42?tab=info",
+            "rps": 47364.46945987321
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 18.99426945,
+            "p50_us": 199.294,
+            "p95_us": 278.402,
+            "path": "/assets/css/app.css",
+            "rps": 49216.2960658656
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 19.57627565,
+            "p50_us": 198.172,
+            "p95_us": 272.141,
+            "path": "/org/a/items/42",
+            "rps": 47843.43583921829
+          }
+        ]
+      },
+      {
+        "initial_kib": 58580,
+        "peak_kib": 173336,
+        "end_private_kib": 170308,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 16.392194,
+            "p50_us": 181.3,
+            "p95_us": 262.974,
+            "path": "/health",
+            "rps": 56569.50724630073
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 18.76481565,
+            "p50_us": 195.066,
+            "p95_us": 290.495,
+            "path": "/users/42?tab=info",
+            "rps": 49829.48623871287
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 19.5359602,
+            "p50_us": 197.08,
+            "p95_us": 276.389,
+            "path": "/assets/css/app.css",
+            "rps": 48141.23455870804
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 19.75551145,
+            "p50_us": 199.504,
+            "p95_us": 279.033,
+            "path": "/org/a/items/42",
+            "rps": 47601.05657304414
+          }
+        ]
+      }
+    ],
+    "direct": [
+      {
+        "initial_kib": 59412,
+        "peak_kib": 175808,
+        "end_private_kib": 172784,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 21.96530435,
+            "p50_us": 222.928,
+            "p95_us": 391.805,
+            "path": "/health",
+            "rps": 42129.06288548553
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 21.052624950000002,
+            "p50_us": 217.719,
+            "p95_us": 354.425,
+            "path": "/users/42?tab=info",
+            "rps": 44403.5389176482
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.65022045,
+            "p50_us": 213.34,
+            "p95_us": 312.516,
+            "path": "/assets/css/app.css",
+            "rps": 45455.213439568404
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 24.58035905,
+            "p50_us": 249.979,
+            "p95_us": 412.664,
+            "path": "/org/a/items/42",
+            "rps": 38024.12725554441
+          }
+        ]
+      },
+      {
+        "initial_kib": 59504,
+        "peak_kib": 179884,
+        "end_private_kib": 176784,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 22.3214263,
+            "p50_us": 220.774,
+            "p95_us": 468.308,
+            "path": "/health",
+            "rps": 40128.259709326376
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 23.732864850000002,
+            "p50_us": 236.213,
+            "p95_us": 424.376,
+            "path": "/users/42?tab=info",
+            "rps": 37883.25717040227
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 24.7690758,
+            "p50_us": 244.589,
+            "p95_us": 469.601,
+            "path": "/assets/css/app.css",
+            "rps": 37215.117854156364
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 26.3639783,
+            "p50_us": 270.678,
+            "p95_us": 466.635,
+            "path": "/org/a/items/42",
+            "rps": 35062.600389813015
+          }
+        ]
+      },
+      {
+        "initial_kib": 59480,
+        "peak_kib": 178328,
+        "end_private_kib": 175276,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 23.3518154,
+            "p50_us": 231.324,
+            "p95_us": 460.193,
+            "path": "/health",
+            "rps": 39513.191084699545
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 19.3563364,
+            "p50_us": 206.718,
+            "p95_us": 293.821,
+            "path": "/users/42?tab=info",
+            "rps": 48423.682975454794
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.321939999999998,
+            "p50_us": 210.174,
+            "p95_us": 294.352,
+            "path": "/assets/css/app.css",
+            "rps": 46427.34349166085
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 22.382856349999997,
+            "p50_us": 230.352,
+            "p95_us": 337.213,
+            "path": "/org/a/items/42",
+            "rps": 42252.81318385122
+          }
+        ]
+      },
+      {
+        "initial_kib": 59384,
+        "peak_kib": 173560,
+        "end_private_kib": 170508,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.357331549999998,
+            "p50_us": 192.01,
+            "p95_us": 284.493,
+            "path": "/health",
+            "rps": 53415.950002670805
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.99363465,
+            "p50_us": 194.805,
+            "p95_us": 293.25,
+            "path": "/users/42?tab=info",
+            "rps": 51909.3270507544
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.06420795,
+            "p50_us": 209.653,
+            "p95_us": 284.554,
+            "path": "/assets/css/app.css",
+            "rps": 46876.137954870836
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 22.366860499999998,
+            "p50_us": 233.488,
+            "p95_us": 313.939,
+            "path": "/org/a/items/42",
+            "rps": 42361.673282875185
+          }
+        ]
+      },
+      {
+        "initial_kib": 59668,
+        "peak_kib": 172536,
+        "end_private_kib": 169516,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.15929365,
+            "p50_us": 205.205,
+            "p95_us": 352.07,
+            "path": "/health",
+            "rps": 46143.60443886063
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.83708155,
+            "p50_us": 218.74,
+            "p95_us": 316.444,
+            "path": "/users/42?tab=info",
+            "rps": 45016.28308734508
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.62514255,
+            "p50_us": 213.611,
+            "p95_us": 287.84,
+            "path": "/assets/css/app.css",
+            "rps": 45720.92397442693
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 21.541644,
+            "p50_us": 232.156,
+            "p95_us": 306.194,
+            "path": "/org/a/items/42",
+            "rps": 43903.679892299006
+          }
+        ]
+      },
+      {
+        "initial_kib": 58992,
+        "peak_kib": 172540,
+        "end_private_kib": 169508,
+        "cases": [
+          {
+            "bytes": 0,
+            "main_cpu_us": 17.1558904,
+            "p50_us": 191.74,
+            "p95_us": 286.527,
+            "path": "/health",
+            "rps": 53709.57376724088
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 19.15084775,
+            "p50_us": 201.538,
+            "p95_us": 301.375,
+            "path": "/users/42?tab=info",
+            "rps": 48716.49607322997
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 20.12821245,
+            "p50_us": 209.202,
+            "p95_us": 283.451,
+            "path": "/assets/css/app.css",
+            "rps": 46630.19874257006
+          },
+          {
+            "bytes": 0,
+            "main_cpu_us": 21.991398949999997,
+            "p50_us": 231.715,
+            "p95_us": 311.995,
+            "path": "/org/a/items/42",
+            "rps": 42960.78661406502
+          }
+        ]
+      }
+    ]
+  },
+  "workerd": "workerd 2026-12-16\nv8 16.0.141.12",
+  "go": "go version go1.27.3 linux/amd64"
+}

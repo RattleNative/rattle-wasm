@@ -1,8 +1,29 @@
 # Local Workers benchmarks
 
-Hono JS had higher throughput on all four routes. The hybrid Worker used about 3% less peak process memory. These results cover a specific Akashi compatibility build. They cannot predict the performance of a complete Rattle backend.
+In the compatibility Worker benchmark, Hono JS had higher throughput on all four routes. The hybrid Worker used about 3% less peak process memory. These results cover a specific Akashi compatibility build. They cannot predict the performance of a complete Rattle backend.
 
-## HTTP results
+## Direct MIR routing
+
+The [router Worker](../examples/router/worker.js) runs Akashi's unmodified lookup through the memory backend. The [JS control](regexp.js) uses Hono 5.0.3's RegExpRouter. Both use the same [Fetch adapter](../examples/router/fetch.js), raw URL path, and JSON serialization. Each has four routes. The tests cover successful GETs with identical handler IDs and capture strings. The Wasm measurements include the cost of encoding each path and decoding its borrowed capture.
+
+These are medians from [six rounds](results/router-http.json) with alternating launch order. Each process served 2,000 warm-up requests and 20,000 measured requests per route across 12 clients. Each request was checked for the expected HTTP status and body.
+
+| Path | Hono req/s | MIR req/s | MIR vs. Hono | p95 µs, Hono / MIR | Main-thread CPU µs, Hono / MIR |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| /health | 52,925 | 44,136 | −16.6% | 285 / 372 | 17.59 / 21.06 |
+| /users/42?tab=info | 47,827 | 46,720 | −2.3% | 310 / 309 | 19.58 / 20.10 |
+| /assets/css/app.css | 44,669 | 46,074 | +3.1% | 318 / 291 | 21.07 / 20.47 |
+| /org/a/items/42 | 44,291 | 42,307 | −4.5% | 311 / 326 | 21.24 / 22.37 |
+
+The direct module used two 64 KiB pages throughout. Median peak workerd RSS was 170.59 MiB for MIR and 169.95 MiB for JS. Process memory includes V8 and the HTTP runtime. Throughput varied substantially between rounds. For example, the JS wildcard route ranged from 37,013 to 49,216 req/s. These measurements show no consistent speed or memory advantage for MIR. Prefer JS for simple routing unless sharing Rattle logic is a goal.
+
+Reproduce this comparison with the SDK, Akashi, Go, and Linux procfs.
+
+```sh
+ROUNDS=6 npm run bench:router
+```
+
+## Compatibility Worker HTTP results
 
 Each cell reports the median of three rounds. We started a fresh workerd process for each implementation in each round and rotated the order. For each route, 12 concurrent clients sent 2,000 warm-up requests followed by 20,000 measured requests. Each client read the response and checked its status and body before sending another request.
 

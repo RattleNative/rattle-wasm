@@ -1,3 +1,4 @@
+import { createWorker } from "./fetch.js";
 import router from "../../build/router.wasm";
 import { createRouter } from "./router.js";
 
@@ -8,14 +9,4 @@ const match = createRouter(router, [
   ["/org", "segments", 9, ":user/items/:item"],
 ]);
 
-export default {
-  fetch(request) {
-    if (request.method !== "GET") {
-      return new Response(null, { status: 405, headers: { Allow: "GET" } });
-    }
-    const path = new URL(request.url).pathname;
-    if (path.length > 8192) return new Response(null, { status: 414 });
-    const hit = match(path);
-    return hit ? Response.json(hit) : new Response(null, { status: 404 });
-  },
-};
+export default createWorker(match);
