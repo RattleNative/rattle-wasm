@@ -1,0 +1,113 @@
+"""Measure local HTTP transport with the same fixed-size records as staging."""
+from http.client import HTTPConnection
+from pathlib import Path
+import json
+import os
+import platform
+import statistics
+import subprocess as sp
+import time
+
+from run import BIN, OUT, ROOT, ROUNDS, WORKERD_CPUS, config, memory
+
+BASE = "a6b0ecb59c35766162106ddc747a03fdea412f54"
+VARIANTS = ["read", "copy", "before", "full"]
+WARMUP = 48
+
+
+def workers():
+    target = OUT / "boundary"
+    target.mkdir(exist_ok=True)
+    for file in ["fetch.js", "stream.js"]:
+        (target / file).write_bytes(sp.check_output(
+            ["git", "show", f"{BASE}:examples/events/{file}"], cwd=ROOT))
+    configs = {}
+    for name in VARIANTS:
+        path = "./fetch.js" if name == "before" else "../../examples/events/fetch.js"
+        (target / f"{name}.js").write_text(f'''
+import {{ createWorker }} from "{path}";
+import {{ transport }} from "../../bench/events/transport.js";
+export default transport(createWorker, "{name}");
+''')
+        configs[name] = config(name, "boundary")
+    return configs
+
+
+def fixtures():
+    script = """
+import { statsInputs, nestedInputs } from "./bench/staging/stats.js";
+console.log(JSON.stringify([statsInputs[0].body, nestedInputs[0].body]));
+"""
+    blocks = json.loads(sp.check_output(["node", "--input-type=module", "-e", script], cwd=ROOT))
+    for label, block in zip(["flat", "nested"], blocks):
+        assert len(block) == 16384
+        for size in [64, 1024, 16384, 1048576]:
+            if label == "nested" and size < 16384:
+                continue
+            body = block[:size].encode() * max(1, size // len(block))
+            rows = [json.loads(line) for line in body.splitlines()]
+            values = [r["duration_ms"] for r in rows if not r["cached"] and 200 <= r["status"] < 300]
+            result = dict(records=len(rows), matched=len(values), count=len(values),
+                          sum=sum(values), min=min(values), max=max(values))
+            yield label, body, result
+
+
+def measure(path, body, expected, requests):
+    command = [BIN / "workerd", "serve", "--control-fd=1", path]
+    if WORKERD_CPUS:
+        command = ["taskset", "-c", WORKERD_CPUS, *command]
+    proc = sp.Popen(command, stdout=sp.PIPE)
+    try:
+        port = json.loads(proc.stdout.readline())["port"]
+        conn = HTTPConnection("127.0.0.1", port, timeout=30)
+        answer = json.dumps(expected, separators=(",", ":")).encode()
+
+        def post():
+            conn.request("POST", "/http/latency", body=body)
+            response = conn.getresponse()
+            contents = response.read()
+            if response.status != 200 or contents != answer:
+                raise ValueError((response.status, contents[:200], answer))
+
+        for _ in range(WARMUP):
+            post()
+        sched = Path(f"/proc/{proc.pid}/schedstat")
+        cpu = int(sched.read_text().split()[0])
+        start = time.perf_counter_ns()
+        for _ in range(requests):
+            post()
+        elapsed = time.perf_counter_ns() - start
+        cpu = int(sched.read_text().split()[0]) - cpu
+        conn.close()
+        return dict(main_cpu_us=round(cpu / requests / 1000, 3),
+                    wall_us=round(elapsed / requests / 1000, 3), peak_kib=memory(proc.pid)["VmHWM"])
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def main():
+    if ROUNDS < 1:
+        raise ValueError("ROUNDS must be positive")
+    configs = workers()
+    cases = []
+    for label, body, expected in fixtures():
+        requests = 32 if len(body) > 16384 else 512
+        framed = dict(records=expected["records"], matched=0, count=0, sum=0, min=None, max=None)
+        runs = {name: [] for name in VARIANTS}
+        for i in range(ROUNDS):
+            start = i % len(VARIANTS)
+            for name in VARIANTS[start:] + VARIANTS[:start]:
+                check = framed if name in ("read", "copy") else expected
+                runs[name].append(measure(configs[name], body, check, requests))
+        cases.append(dict(label=label, size=len(body), requests=requests, runs=runs))
+        print(label, len(body), {name: round(statistics.median(r["main_cpu_us"] for r in samples), 2)
+                                 for name, samples in runs.items()}, flush=True)
+    report = dict(baseline=BASE, kernel=platform.release(), workerd_cpus=WORKERD_CPUS,
+                  driver_cpus=sorted(os.sched_getaffinity(0)), rounds=ROUNDS, warmup=WARMUP,
+                  workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(), cases=cases)
+    (OUT / "boundary-http.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

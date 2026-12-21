@@ -51,6 +51,8 @@ def config(name, suite=SUITE):
         name = {"router": "direct", "large": "indexed", "json": "wasm"}[suite]
     if suite in ("json", "events"):
         entry = ROOT / (f"examples/{suite}/worker.js" if name in ("reference", "wasm") else f"bench/{suite}/{name}.js")
+    elif suite == "boundary":
+        entry = OUT / "boundary" / f"{name}.js"
     elif suite == "large":
         entry = ROOT / f"bench/lookup/{name}.js"
     elif name == "response":
@@ -84,6 +86,10 @@ def config(name, suite=SUITE):
         main = f"examples/{suite}/worker.js"
         if name in ("reference", "wasm"):
             wasm = [suite]
+
+    if suite == "boundary":
+        main = "bench/events/transport.js"
+        wasm = ["reports"]
 
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     folder = "baseline/" if variant == "baseline" and suite != "json" else ""
