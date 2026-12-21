@@ -8,7 +8,7 @@
 [![Benchmarks](https://img.shields.io/badge/benchmarks-Hono%20%7C%20Wasm-b45309)](bench/README.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb)](LICENSE)
 
-Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), and WABT. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Two [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker) runs directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
+Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Two [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker) runs directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
 
 ## Quick start
 
@@ -32,15 +32,23 @@ console.log([200, 404, 503].map(classify)); // [1, 0, 2]
 JS
 ```
 
+```text
+rattle-wasm [--optimize] [--memory|--compact] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]
+```
+
 The arguments are the crate root, crate name, output path, and one or more item paths. Use `module::function` for nested items. Export names include the crate prefix. The compiler leaves the corresponding `.mir` and `.wat` beside the output.
 
-[SDK setup](tools/setup.sh) packages the frontend, core MIR, core and std interfaces, MIR backend, and WABT in `build/sdk/`. Copy the whole directory to a compatible Linux host with Bash, GNU tools, and Node.js. Running the SDK requires no Rattle checkout, node_modules, Akashi, Rust, or Bazel. Set `RATTLE_WASM_SDK` to reuse an existing SDK with [the wrapper](tools/rt2wasm.sh). Run `npm run sdk` again after switching Rattle versions.
+Place `--optimize` first to run Binaryen on the assembled module. This adds build time and can reduce both module size and lookup time. The retained WAT shows the backend output before this step. The direct router enables it by default. The three standalone examples use the backend output directly.
+
+[SDK setup](tools/setup.sh) packages the frontend, core MIR, core and std interfaces, MIR backend, WABT, and Binaryen in `build/sdk/`. Copy the whole directory to a compatible Linux host with Bash, GNU tools, and Node.js. Running the SDK requires no Rattle checkout, node_modules, Akashi, Rust, or Bazel. Set `RATTLE_WASM_SDK` to reuse an existing SDK with [the wrapper](tools/rt2wasm.sh). Run `npm run sdk` again after switching Rattle versions.
 
 ## Scope
 
 This repository maintains the Wasm backend, SDK packaging, Worker adapter, and tests independently of the Rattle frontend. The frontend and backend must agree on Rattle's internal MIR format. Only use trusted input from the same compiler build. We tested Rattle checkout `5584ef6` with compiler ID `178810e5606b0129`, Node.js 26.13.1, rustc 1.99.1, and Wrangler 4.176.0.
 
 The scalar backend supports `bool`, `u8`, `u16`, and `u32` as Wasm i32 values. Use 0 or 1 for booleans. Narrow parameters keep the low bits. The backend lowers comparisons, unsigned arithmetic including division and remainder, selected bit operations, casts, branches, blocks, loops, and direct calls within a crate. It follows reachable functions and rejects unsupported operations. Strict arithmetic assumes the source's overflow obligations hold. Wasm addition, subtraction, and multiplication wrap. Division or remainder by zero traps.
+
+Use [the memory ABI](examples/router/README.md#memory-abi) for functions that work with slices or return multiple fields. The public ABI passes addresses. Internally, the compiler keeps scalars in Wasm locals and passes eligible aggregates of up to four aligned 64-bit words as multiple Wasm values. Other layouts and addressable storage still use linear memory. The backend omits redundant masks when it can bound an unsigned result within a straight-line sequence.
 
 **Proof boundary.** The MIR emitted by `rattle mir` has no attached proof. Rattle's [backend theorem](https://github.com/relationalproof/rattle/blob/5584ef617bb750a2ec46247d2822e75f1314264c/rattle/compiler/backend/refinement/README.md) covers its x86-64 Linux model. It does not cover this backend, the Rust compatibility build, or the JavaScript ABI. The status example has separate source contracts and an [AnTT proof script](examples/status/proofs/Lib.antt).
 

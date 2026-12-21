@@ -28,12 +28,12 @@ Review the account and [Worker name](../../wrangler.router.jsonc) before publish
 The SDK command behind the build is equivalent to the following invocation with the default checkout path.
 
 ```sh
-build/sdk/rattle-wasm --compact ../hono/src/lib.rt akashi build/router.wasm router::lookup
+build/sdk/rattle-wasm --optimize --compact ../hono/src/lib.rt akashi build/router.wasm router::lookup
 ```
 
 The [memory backend](../../backend/memory.rt) preserves the Rattle compiler's x86-64 layouts in wasm32 memory. Each exported function takes an i32 address for the result followed by one i32 address per argument. Each address points to storage for the entire value. All stored integers and pointers use little-endian byte order. The raw ABI assumes trusted callers, valid Rattle values, aligned and in-bounds storage, and valid source lifetimes. It does not validate arbitrary descriptors.
 
-The example uses the compact profile. Both profiles reserve bytes 0–1,023 and use bytes 1,024–16,383 for static data. Internal calls pass a downward-growing stack pointer by value.
+The example uses the compact profile. Both profiles reserve bytes 0–1,023 and use bytes 1,024–16,383 for static data. Internal calls pass a downward-growing stack pointer by value. Scalars and small word-aligned aggregates can cross internal calls as Wasm values. This keeps the exported address convention stable while avoiding most stack copies. The build runs Binaryen after WAT assembly.
 
 | Option | Initial pages | Stack | Host storage | First host byte |
 | --- | ---: | ---: | ---: | ---: |
@@ -55,6 +55,8 @@ The [adapter](router.js) passes `lookup(result, routes, path)`. These layouts de
 | Lookup result | 24 | Handler ID at 0, capture pointer at 8, byte length at 16. A zero pointer indicates a miss. |
 
 The four kind tags are 0 for exact, 1 for a single parameter, 2 for wildcard, and 3 for a segment pattern. The first matching entry wins. The capture borrows the request bytes. The adapter decodes it synchronously before the next call reuses the input buffer. The JS interface accepts nonnegative safe integers for handler IDs.
+
+The adapter writes ASCII paths up to 64 code units directly into the input buffer. It uses `TextEncoder.encodeInto` for longer paths or non-ASCII input and checks that the entire string fits. Result fields use two little-endian 32-bit reads to avoid allocating temporary BigInts. Handler IDs must remain within the JS safe integer range.
 
 ## Optional route index
 
