@@ -1,16 +1,22 @@
 import { readBody } from "../../worker/body.js";
 import { aggregateStream } from "./stream.js";
 
-export function createWorker(kernel) {
+export function createWorker(kernel, schemas = {}) {
+  const routes = new Map([["/events", kernel]]);
+  for (const [path, name] of Object.entries(schemas)) {
+    if (path === "/field" || routes.has(path)) throw new Error("Reserved path: " + path);
+    routes.set(path, kernel.schema(name));
+  }
   return {
     async fetch(request) {
       const url = new URL(request.url);
       const field = url.pathname === "/field";
-      if (!field && url.pathname !== "/events") return new Response(null, { status: 404 });
+      const report = routes.get(url.pathname);
+      if (!field && !report) return new Response(null, { status: 404 });
       if (request.method !== "POST") {
         return new Response(null, { status: 405, headers: { Allow: "POST" } });
       }
-      if (!field) return aggregateStream(request.body, kernel);
+      if (report) return aggregateStream(request.body, report);
       const key = url.searchParams.get("key");
       if (key === null) return new Response(null, { status: 400 });
       // Finish all asynchronous reads before touching the shared Wasm instance.

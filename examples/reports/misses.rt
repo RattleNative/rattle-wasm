@@ -1,0 +1,4 @@
+#![dialect(Rattle)]
+
+// Sum the response bytes for cache misses.
+crate::event_schema!(b"cached" == false, sum b"response_bytes");

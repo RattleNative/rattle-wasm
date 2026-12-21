@@ -1,0 +1,4 @@
+#![dialect(Rattle)]
+
+// Sum the request time spent on server errors.
+crate::event_schema!(b"status" in 500..=599, sum b"duration_ms");
