@@ -35,3 +35,17 @@ for (const [name, symbol, other, size] of [
     }
   });
 }
+
+test("byte kernels reuse equal-length views without carrying over input or length", () => {
+  const words = kernel("build/words.wasm", "words::count");
+  const first = words.run(Uint8Array.of(1, 2, 3));
+  const next = words.run(Uint8Array.of(4, 5, 6));
+  assert.equal(first.bytes, next.bytes);
+  assert.deepEqual([...next.bytes], [4, 5, 6]);
+  assert.throws(() => words.run(new Uint8Array(words.capacity + 1)), RangeError);
+  for (const size of [3, 0, 0, words.capacity, 1, 0]) {
+    const { bytes, result } = words.run(new Uint8Array(size));
+    assert.equal(bytes.length, size);
+    assert.equal(result.getBigUint64(16, true), BigInt(size));
+  }
+});
