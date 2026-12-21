@@ -220,7 +220,19 @@ fn indexed(bytes: &[u8]) -> bool {
 }
 
 pub fn valid_json(bytes: &[u8]) -> bool {
-    if bytes.len() < 32 { return crate::valid_json(bytes); }
+    if bytes.len() < 32 {
+        // Avoid building a parser stack for short, unescaped ASCII strings.
+        if bytes.len() >= 2 && bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"' {
+            let mut i = 1;
+            while i < bytes.len() - 1 {
+                let b = bytes[i];
+                if b < 32 || b >= 128 || b == 34 || b == 92 { return crate::valid_json(bytes); }
+                i += 1;
+            }
+            return true;
+        }
+        return crate::valid_json(bytes);
+    }
     let end = bytes.len() - 1;
     if end >= 33 && bytes[0] == b'[' && bytes[end] == b']' {
         if let Some(valid) = numbers(&bytes[1..end]) { return valid; }

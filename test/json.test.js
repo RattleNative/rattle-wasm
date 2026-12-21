@@ -208,6 +208,17 @@ test("all five-character numeric fragments agree across SIMD boundaries", () => 
   }
 });
 
+test("short ASCII string shortcut falls back on quotes, escapes, controls, and UTF-8", () => {
+  for (let n = 0; n <= 32; n++) {
+    for (const tail of ["", '"', "\n", "\0", '\\"', "\\uD800", "\\uDC00", "雪", "😀", "\\"]) {
+      const bytes = Buffer.from('"' + "x".repeat(n) + tail + '"');
+      assert.equal(json.valid(bytes), original.valid(bytes), bytes.toString("hex"));
+    }
+    const invalid = Buffer.concat([Buffer.from('"' + "x".repeat(n)), Buffer.from([255, 34])]);
+    assert.equal(json.valid(invalid), false);
+  }
+});
+
 test("string scans check the full interior, escapes, and UTF-8", () => {
   for (let i = 0; i < 64; i++) {
     const prefix = '"' + "a".repeat(i);
