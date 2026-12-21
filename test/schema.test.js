@@ -76,6 +76,28 @@ test("nested members preserve root boundaries and UTF-8 across SIMD blocks", t =
   t.diagnostic("Nested field inputs: " + checks);
 });
 
+test("compact containers agree with the scanner for every one-byte edit", t => {
+  let checks = 0;
+  for (const value of [
+    '[0,1,23,"a,]b",""]', '{"ok":0,"value":"}","":9}', '[123456789012345678901234567890]',
+    '["a]b","' + "x".repeat(32) + '"]', '{"a":"\\u0061","b":[true]}',
+  ]) {
+    const prefix = '{"ok":true,"x":';
+    const row = Buffer.from(prefix + value + ',"value":42}');
+    const end = prefix.length + value.length;
+    for (let i = prefix.length; i <= end; i++) {
+      const original = row[i];
+      for (let b = 0; b < 256; b++) {
+        row[i] = b;
+        assert.deepEqual(candidate.aggregate(row), generic.aggregate(row), value + " at " + i + " = " + b);
+        checks++;
+      }
+      row[i] = original;
+    }
+  }
+  t.diagnostic("Compact container edits: " + checks);
+});
+
 test("specialized and generic windows agree on partial lines, rejected rows, and fallback syntax", () => {
   const rows = [
     '  { "ok" : true, "value" : 5 } ', '{"ok": true,"value": 42}', '{"ok":0,"ok":true,"value":3}',
