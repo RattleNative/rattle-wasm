@@ -30,7 +30,8 @@ const report = {
 };
 
 function load(name, folder) {
-  const file = `build/${folder}${name}`;
+  const source = name === "words" && !folder ? baseline + "/control/" : folder;
+  const file = `build/${source}${name}`;
   const unoptimized = plain && !folder && name === "router";
   const code = readFileSync(file + (unoptimized ? "-plain.wasm" : ".wasm"));
   const wat = readFileSync(file + ".wat", "utf8");

@@ -12,7 +12,7 @@ fi
 mkdir -p "$out"
 tmp=$(mktemp -d "$root/build/baseline.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-git archive "$revision" backend tools/setup.sh tools/compile.sh examples/status | tar -x -C "$tmp"
+git archive "$revision" backend tools/setup.sh tools/compile.sh examples/status examples/words | tar -x -C "$tmp"
 ln -s "$root/node_modules" "$tmp/node_modules"
 RATTLE=$(realpath "${RATTLE:-$root/../rattle/rattle}") bash "$tmp/tools/setup.sh"
 sdk="$tmp/build/sdk"
@@ -25,7 +25,12 @@ compile() {
     node "$sdk/wat2wasm.cjs" "$out/$name.wat" -o "$out/$name.wasm"
 }
 compile pagination scalar pagination::pages pagination::offset pagination::count
-compile words --compact words::count
+# Both archived backends predate popcnt. Keep the scalar source and MIR
+# identical on both sides of this compiler comparison.
+words="$tmp/examples/words/src/lib.rt"
+"$sdk/rattle-wasm" --compact "$words" words "$out/words.wasm" count
+tools/rt2wasm.sh --compact "$words" words "$out/control/words.wasm" count
+cmp "$out/words.mir" "$out/control/words.mir"
 compile grayscale --memory grayscale::convert
 if [[ ${1:-} == --lowering ]]; then
     # Both versions run the same optimization pass on the Worker modules.
