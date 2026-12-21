@@ -20,7 +20,7 @@
     "bench:events": "npm run build:events && node bench/events/kernels.js && python3 bench/run.py --events",
     "dev:events": "npm run build:events && wrangler dev --config examples/events/wrangler.jsonc --local",
     "bundle:events": "npm run build:events && wrangler deploy --config examples/events/wrangler.jsonc --dry-run --outdir ../../dist/events",
-    "test:events": "npm run build:events && bash tools/native.sh && node --test test/events.test.js test/schema.test.js test/staging.test.js",
+    "test:events": "npm run build:events && bash tools/native.sh && node --test test/events.test.js test/schema.test.js test/reports.test.js test/staging.test.js",
     "build:json": "bash tools/json.sh",
     "dev:json": "npm run build:json && wrangler dev --config examples/json/wrangler.jsonc --local",
     "bundle:json": "npm run build:json && wrangler deploy --config examples/json/wrangler.jsonc --dry-run --outdir ../../dist/json",

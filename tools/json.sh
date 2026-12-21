@@ -14,18 +14,34 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --events|--events-generic|--events-raw)
+    --events|--events-generic|--events-raw|--schemas|--schemas-generic|--schemas-raw)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
         out=build/events.wasm
-        if [[ $1 == --events-generic ]]; then
-            printf '%s\n' '#![dialect(Rattle)]' 'pub(crate) use crate::events::generic as reading;' >"$src/schema.rt"
+        cp examples/events/schema.rt "$src/"
+        specialize=true
+        if [[ $1 == *-generic ]]; then
+            specialize=false
             out=build/events-generic.wasm
-        else
-            cp examples/events/schema.rt "$src/"
         fi
-        if [[ $1 == --events-raw ]]; then
+        printf 'const SPECIALIZE: bool = %s;\n' "$specialize" >>"$src/lib.rt"
+        if [[ $1 == --schemas* ]]; then
+            out=${2:?missing output file}
+            (( $# >= 3 )) || { echo 'Expected at least one schema file' >&2; exit 2; }
+            for file in "${@:3}"; do
+                name=${file##*/}
+                name=${name%.rt}
+                if [[ $file != *.rt || ! $name =~ ^[a-z][a-z0-9_]*$ || -e $src/$name.rt ]]; then
+                    echo "Invalid or conflicting schema module: $file" >&2
+                    exit 2
+                fi
+                cp -- "$file" "$src/$name.rt"
+                printf 'pub mod %s;\n' "$name" >>"$src/lib.rt"
+                items+=("$name::aggregate" "$name::prefix")
+            done
+        fi
+        if [[ $1 == *-raw ]]; then
             flags=(--memory)
             out=${2:?missing output file}
         fi ;;
@@ -42,7 +58,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--events | --events-generic | --events-raw OUTPUT.wasm | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--events | --events-generic | --events-raw OUTPUT.wasm | --schemas[-generic|-raw] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
     "${items[@]}"

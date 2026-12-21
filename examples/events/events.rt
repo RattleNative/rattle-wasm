@@ -29,7 +29,7 @@ fn unit(bytes: &[u8], pos: usize) -> Option<u32> {
 }
 
 // The scanner has already validated the escape syntax of every key.
-fn same(raw: &[u8], key: &[u8]) -> bool {
+pub(crate) fn same(raw: &[u8], key: &[u8]) -> bool {
     if raw.len() < key.len() { return false; }
     // Every escape shortens the key. A literal backslash in the query
     // must not match the undecoded spelling of a JSON escape.
@@ -105,7 +105,7 @@ pub(crate) const MISSING: u64 = 10000000000;
 
 // Only canonical unsigned integer tokens in the u32 range qualify.
 // Ten decimal digits fit in u64 even before checking the result.
-fn reading(bytes: &[u8]) -> u64 {
+pub(crate) fn reading(bytes: &[u8]) -> u64 {
     if bytes.len() > 10 { return 4294967296; }
     let mut value = 0u64;
     for &b in bytes {
@@ -115,71 +115,4 @@ fn reading(bytes: &[u8]) -> u64 {
     value
 }
 
-#[derive(Copy, Clone)]
-struct Event {
-    decision: u8,
-    value: u64,
-}
-
-impl crate::scan::Fields for Event {
-    fn enabled() -> bool { true }
-
-    fn field(&mut self, bytes: &[u8], name: &[u8], begin: usize, end: usize) {
-        // "ok" and "value" contain no short JSON escapes. Each escaped
-        // letter adds five bytes, so the common ASCII keys need no decoder.
-        if self.decision == 2 { return; }
-        let len = name.len();
-        if self.decision == 0 && ((len == 2 && name[0] == b'o' && name[1] == b'k')
-            || (len >= 7 && same(name, &b"ok"[..]))) {
-            // The validated token starting with 't' can only be true.
-            self.decision = if bytes[begin] == b't' { 1 } else { 2 };
-        } else if self.value == MISSING && ((len == 5 && name[0] == b'v' && name[1] == b'a'
-            && name[2] == b'l' && name[3] == b'u' && name[4] == b'e')
-            || (len >= 10 && same(name, &b"value"[..]))) {
-            self.value = reading(&bytes[begin..end]);
-        }
-    }
-}
-
-// A rejected record and a malformed record have the same contribution.
-pub(crate) fn generic(bytes: &[u8]) -> u64 {
-    let mut event = Event { decision: 0, value: MISSING };
-    if crate::scan::fields(bytes, &mut event) && event.decision == 1 {
-        return event.value;
-    }
-    MISSING
-}
-
-fn process(bytes: &[u8], final_block: bool) -> (usize, usize, u64, usize) {
-    let mut records = 0;
-    let mut matched = 0;
-    let mut sum = 0u64;
-    let mut start = 0;
-    let mut offset = 0;
-    let mut mask = 0u64;
-    while start < bytes.len() {
-        let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
-        // Leave an unfinished record with the caller until LF or EOF.
-        if !final_block && end == bytes.len() { break; }
-        offset = next;
-        mask = remaining;
-        let value = crate::schema::reading(&bytes[start..end]);
-        if value <= 4294967295 {
-            matched += 1;
-            sum += value;
-        }
-        records += 1;
-        start = end + 1;
-    }
-    (records, matched, sum, start)
-}
-
-// The fourth word is the byte offset immediately after the last LF.
-pub fn prefix(bytes: &[u8]) -> (usize, usize, u64, usize) {
-    process(bytes, false)
-}
-
-pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64) {
-    let (records, matched, sum, _) = process(bytes, true);
-    (records, matched, sum)
-}
+crate::event_schema!(b"ok" == true, sum b"value");
