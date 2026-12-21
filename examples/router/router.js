@@ -1,5 +1,8 @@
 // These offsets describe the Rattle x86-64 layout used by the memory backend.
 const stride = 48;
+// Eleven bits cover the largest group in either initial memory profile.
+const countBits = 11;
+const groupLimit = 1 << countBits;
 const kinds = ["exact", "param", "wildcard", "segments"];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -26,8 +29,9 @@ export function bindRouter(api, entries, { indexed = false } = {}) {
   // A match must consume the entire first segment of an absolute prefix.
   // Keep overlapping prefixes in registration order. An empty prefix could
   // match every path, so fall back to one unfiltered table in that case.
-  const ranges = new Map();
-  if (indexed && entries.every(([prefix]) => typeof prefix === "string" && /^\/[\x00-\x7f]*$/.test(prefix))) {
+  let ranges;
+  if (indexed && entries.length < groupLimit &&
+      entries.every(([prefix]) => typeof prefix === "string" && /^\/[\x00-\x7f]*$/.test(prefix))) {
     const groups = new Map();
     for (const entry of entries) {
       const key = firstSegment(entry[0]);
@@ -35,9 +39,11 @@ export function bindRouter(api, entries, { indexed = false } = {}) {
       groups.get(key).push(entry);
     }
     if (groups.size > 1) {
+      ranges = new Map();
       entries = [];
       for (const [key, group] of groups) {
-        ranges.set(key, { start: table + entries.length * stride, count: group.length });
+        // Keep a single integer per group instead of a JS object per prefix.
+        ranges.set(key, (entries.length << countBits) | group.length);
         entries.push(...group);
       }
     }
@@ -73,11 +79,11 @@ export function bindRouter(api, entries, { indexed = false } = {}) {
     if (text.length > input.length) throw new RangeError("Input exceeds the input page");
     const size = encodePath(text, input);
     view.setUint32(path + 8, size, true);
-    if (ranges.size) {
+    if (ranges) {
       const range = ranges.get(firstSegment(text));
       if (!range) return null;
-      view.setUint32(routes, range.start, true);
-      view.setUint32(routes + 8, range.count, true);
+      view.setUint32(routes, table + (range >>> countBits) * stride, true);
+      view.setUint32(routes + 8, range & (groupLimit - 1), true);
     }
     lookup(result, routes, path);
     // The null pointer niche encodes None. Other fields are undefined on a miss.

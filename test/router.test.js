@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createWorker } from "../examples/router/fetch.js";
-import { createRouter } from "../examples/router/router.js";
+import { bindRouter, createRouter } from "../examples/router/router.js";
 
 const mod = new WebAssembly.Module(readFileSync("build/router.wasm"));
 const routes = [
@@ -162,4 +162,22 @@ test("short ASCII and UTF-8 paths share the same capture and capacity rules", ()
   }
   assert.throws(() => match("/a/" + "雪".repeat(12000)), RangeError);
   assert.equal(match("/a/recovered").capture, "recovered");
+});
+
+test("indexed ranges retain wide groups and handle expanded host memory", () => {
+  const entries = Array.from({ length: 512 }, (_, i) => ["/a/" + i, "exact", i]);
+  entries.splice(1, 0, ["/b", "param", 512]);
+  const match = createRouter(mod, entries, { indexed: true });
+  assert.deepEqual(match("/a/511"), { id: 511, capture: "" });
+  assert.deepEqual(match("/b/ok"), { id: 512, capture: "ok" });
+  assert.equal(match("/a/512"), null);
+
+  // A caller can grow memory before binding. Keep oversized groups linear.
+  const api = new WebAssembly.Instance(mod).exports;
+  api.memory.grow(2);
+  const large = Array.from({ length: 2048 }, (_, i) => ["/a/" + i, "exact", i]);
+  large.push(["/b", "param", 2048]);
+  const expanded = bindRouter(api, large, { indexed: true });
+  assert.deepEqual(expanded("/a/2047"), { id: 2047, capture: "" });
+  assert.deepEqual(expanded("/b/ok"), { id: 2048, capture: "ok" });
 });
