@@ -4,7 +4,12 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 revision=ba63840690938691048d1fcf344e9c4c91a6f98f
-mkdir -p build/baseline
+out=build/baseline
+if [[ ${1:-} == --lowering ]]; then
+    revision=f569cd34713ac5c5631b9b2f05ab8a21bb7db30d
+    out=build/lowering-baseline
+fi
+mkdir -p "$out"
 tmp=$(mktemp -d "$root/build/baseline.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 git archive "$revision" backend tools/setup.sh tools/compile.sh examples/status | tar -x -C "$tmp"
@@ -16,11 +21,20 @@ compile() {
     shift 2
     local flags=()
     if [[ $mode != scalar ]]; then flags=("$mode" "$sdk/core.mir"); fi
-    "$sdk/mir2wat" "${flags[@]}" "build/$name.mir" "$@" >"build/baseline/$name.wat"
-    node "$sdk/wat2wasm.cjs" "build/baseline/$name.wat" -o "build/baseline/$name.wasm"
+    "$sdk/mir2wat" "${flags[@]}" "build/$name.mir" "$@" >"$out/$name.wat"
+    node "$sdk/wat2wasm.cjs" "$out/$name.wat" -o "$out/$name.wasm"
 }
 compile pagination scalar pagination::pages pagination::offset pagination::count
 compile words --compact words::count
 compile grayscale --memory grayscale::convert
-compile router --compact akashi::router::lookup
-printf '%s\n' "$revision" >build/baseline/revision
+if [[ ${1:-} == --lowering ]]; then
+    # Both versions run the same optimization pass on the Worker modules.
+    "$sdk/rattle-wasm" --optimize --compact "${AKASHI:-../hono}/src/lib.rt" akashi "$out/router.wasm" router::lookup
+    RATTLE_WASM_SDK="$sdk" bash tools/json.sh --schemas "$out/reports.wasm" examples/reports/*.rt
+    for name in router reports; do
+        cmp "build/$name.mir" "$out/$name.mir"
+    done
+else
+    compile router --compact akashi::router::lookup
+fi
+printf '%s\n' "$revision" >"$out/revision"

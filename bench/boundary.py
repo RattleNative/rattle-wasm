@@ -1,6 +1,7 @@
 """Measure local HTTP transport with the same fixed-size records as staging."""
 from http.client import HTTPConnection
 from pathlib import Path
+import argparse
 import json
 import os
 import platform
@@ -89,24 +90,35 @@ def measure(path, body, expected, requests):
 def main():
     if ROUNDS < 1:
         raise ValueError("ROUNDS must be positive")
-    configs = workers()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lowering", action="store_true", help="Compare Wasm backends with Hono JS")
+    if parser.parse_args().lowering:
+        variants = ["reports-before", "reports", "hono-stats"]
+        configs = {name: config(name, "lowering") for name in variants}
+        baseline = (OUT / "lowering-baseline/revision").read_text().strip()
+        output = OUT / "lowering-http.json"
+    else:
+        variants = VARIANTS
+        configs = workers()
+        baseline = BASE
+        output = OUT / "boundary-http.json"
     cases = []
     for label, body, expected in fixtures():
         requests = 32 if len(body) > 16384 else 512
         framed = dict(records=expected["records"], matched=0, count=0, sum=0, min=None, max=None)
-        runs = {name: [] for name in VARIANTS}
+        runs = {name: [] for name in variants}
         for i in range(ROUNDS):
-            start = i % len(VARIANTS)
-            for name in VARIANTS[start:] + VARIANTS[:start]:
+            start = i % len(variants)
+            for name in variants[start:] + variants[:start]:
                 check = framed if name in ("read", "copy") else expected
                 runs[name].append(measure(configs[name], body, check, requests))
         cases.append(dict(label=label, size=len(body), requests=requests, runs=runs))
         print(label, len(body), {name: round(statistics.median(r["main_cpu_us"] for r in samples), 2)
                                  for name, samples in runs.items()}, flush=True)
-    report = dict(baseline=BASE, kernel=platform.release(), workerd_cpus=WORKERD_CPUS,
+    report = dict(baseline=baseline, kernel=platform.release(), workerd_cpus=WORKERD_CPUS,
                   driver_cpus=sorted(os.sched_getaffinity(0)), rounds=ROUNDS, warmup=WARMUP,
                   workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(), cases=cases)
-    (OUT / "boundary-http.json").write_text(json.dumps(report, indent=2) + "\n")
+    output.write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

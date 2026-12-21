@@ -56,6 +56,9 @@
     "test:examples:wasm": "npm run build:examples && node --test test/examples-profiles.test.js test/examples.test.js",
     "dev:example": "bash tools/examples.sh dev",
     "bench:examples": "npm run build:examples && node bench/examples.js",
+    "build:lowering": "npm run build:examples && npm run build:router && npm run build:reports && bash bench/baseline.sh --lowering",
+    "bench:lowering": "npm run build:lowering && node bench/backend.js --lowering",
+    "bench:lowering:http": "npm run build:lowering && python3 bench/boundary.py --lowering",
     "bench:backend": "npm run build:examples && npm run build:router && bash bench/baseline.sh && node bench/backend.js"
   },
   "devDependencies": {

@@ -4,13 +4,18 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
+import { bindEvents } from "../examples/events/binding.js";
+import { bufferInputs, nestedInputs } from "./staging/stats.js";
 import { bindBytes } from "../examples/bytes.js";
 import { bindPagination } from "../examples/pagination/pagination.js";
 import { bindRouter, createRouter } from "../examples/router/router.js";
 import { routes } from "./lookup/large.js";
 
 const plain = process.argv.includes("--without-binaryen");
-const output = plain ? "build/backend-plain.json" : "build/backend.json";
+const lowering = process.argv.includes("--lowering");
+if (lowering && plain) throw new Error("The lowering comparison uses optimized Worker builds");
+const baseline = lowering ? "lowering-baseline" : "baseline";
+const output = lowering ? "build/lowering.json" : plain ? "build/backend-plain.json" : "build/backend.json";
 if (plain) {
   // Assemble the same WAT without the final optimization pass. Leave the
   // Worker artifact intact for the HTTP comparison.
@@ -20,7 +25,7 @@ if (plain) {
 const report = {
   cpu: cpus()[0].model,
   node: process.version,
-  baseline: readFileSync("build/baseline/revision", "utf8").trim(),
+  baseline: readFileSync(`build/${baseline}/revision`, "utf8").trim(),
   modules: {}, cases: [],
 };
 
@@ -33,16 +38,28 @@ function load(name, folder) {
   const memory = new WebAssembly.Instance(module).exports.memory;
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   report.modules[name] ??= {};
-  report.modules[name][folder ? "before" : "after"] = {
+  const details = {
     wasmBytes: code.length,
     linearBytes: memory?.buffer.byteLength ?? 0,
     copies: wat.match(/\(memory\.copy /g)?.length ?? 0,
   };
+  report.modules[name][folder ? "before" : "after"] = details;
+  if (lowering) {
+    const disassembly = execFileSync("node_modules/.bin/wasm2wat", [file + ".wasm"],
+      { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+    const ops = [...disassembly.matchAll(/^ +([\w.]+)/gm)].map(m => m[1]);
+    const count = pattern => ops.filter(op => pattern.test(op)).length;
+    details.addressChecksBeforeOptimization = wat.match(/\(call \$addr /g)?.length ?? 0;
+    details.instructions = {
+      calls: count(/^call$/), copies: count(/^memory\.copy$/),
+      loads: count(/\.load/), stores: count(/\.store/), traps: count(/^unreachable$/),
+    };
+  }
   return module;
 }
 
 function pair(name) {
-  return [load(name, "baseline/"), load(name, "")];
+  return [load(name, baseline + "/"), load(name, "")];
 }
 
 function batch(fn, count) {
@@ -77,7 +94,7 @@ function compare(label, count, variants, score) {
   report.cases.push({ label, count, beforeNs: samples[0], afterNs: samples[1], speedup });
 }
 
-assert.deepEqual(readFileSync("build/baseline/pagination.wasm"), readFileSync("build/pagination.wasm"));
+assert.deepEqual(readFileSync(`build/${baseline}/pagination.wasm`), readFileSync("build/pagination.wasm"));
 compare("pagination", 500000, pair("pagination").map(module => {
   const page = bindPagination(module);
   return i => page(100000 + i, 1 + i % 200, 1 + i % 1000);
@@ -95,7 +112,8 @@ for (const size of [64, 16384]) {
     };
   }), x => x[0] + x[1] + x[2]);
   const pixels = Uint8Array.from({ length: size }, (_, i) => (i * 73 + (i >> 3)) & 255);
-  compare(`grayscale ${size}`, count, pair("grayscale").map(module => {
+  const grayscale = pair("grayscale");
+  compare(`grayscale ${size}`, count, grayscale.map(module => {
     const gray = bindBytes(module, "grayscale::convert");
     return () => {
       const { result, bytes } = gray.run(pixels);
@@ -103,6 +121,17 @@ for (const size of [64, 16384]) {
       return bytes.slice();
     };
   }), x => x[0] + x[size - 2]);
+  if (lowering) {
+    // Consume each result before the next call to isolate output allocation.
+    compare(`grayscale borrowed ${size}`, count, grayscale.map(module => {
+      const gray = bindBytes(module, "grayscale::convert");
+      return () => {
+        const { result, bytes } = gray.run(pixels);
+        if (!result.getUint8(0)) throw new Error("Incomplete pixel");
+        return bytes;
+      };
+    }), x => x[0] + x[size - 2]);
+  }
 }
 
 const routers = pair("router");
@@ -138,5 +167,23 @@ for (const indexed of [false, true]) {
     const match = createRouter(module, entries, { indexed });
     return i => match(paths[i % 256]);
   }), hit);
+}
+if (lowering) {
+  const schemas = pair("reports").map(module => bindEvents(module).schema("latency"));
+  for (const { label, body, expected } of [...bufferInputs, nestedInputs[0]]) {
+    const bytes = new TextEncoder().encode(body);
+    for (const method of ["aggregate", "prefix"]) {
+      const answer = JSON.parse(expected);
+      if (method === "prefix") answer.consumed = bytes.length;
+      const jobs = schemas.map(schema => {
+        const run = schema[method];
+        assert.deepEqual(run(bytes), answer);
+        return () => run(bytes);
+      });
+      // Process 4 MiB per batch, including the small single-record case.
+      compare(`${method} ${label}`, (4 << 20) / bytes.length, jobs,
+        x => x.records + x.matched + x.count + x.sum + x.min + x.max + (x.consumed ?? 0));
+    }
+  }
 }
 writeFileSync(output, JSON.stringify(report, null, 2) + "\n");

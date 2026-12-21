@@ -51,6 +51,8 @@ def config(name, suite=SUITE):
         name = {"router": "direct", "large": "indexed", "json": "wasm"}[suite]
     if suite in ("json", "events"):
         entry = ROOT / (f"examples/{suite}/worker.js" if name in ("reference", "wasm") else f"bench/{suite}/{name}.js")
+    elif suite == "lowering":
+        entry = ROOT / ("bench/events/hono-stats.js" if name == "hono-stats" else "examples/reports/worker.js")
     elif suite == "boundary":
         entry = OUT / "boundary" / f"{name}.js"
     elif suite == "large":
@@ -91,8 +93,15 @@ def config(name, suite=SUITE):
         main = "bench/events/transport.js"
         wasm = ["reports"]
 
+    if suite == "lowering":
+        main = str(entry.relative_to(ROOT))
+        if name != "hono-stats":
+            wasm = ["reports"]
+
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     folder = "baseline/" if variant == "baseline" and suite != "json" else ""
+    if suite == "lowering" and variant == "reports-before":
+        folder = "lowering-baseline/"
     for mod in wasm:
         # Both JSON builds use the same Fetch adapter and module specifier.
         file = f"json-{variant}" if suite == "json" and variant != "wasm" else mod
