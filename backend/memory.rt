@@ -4,7 +4,7 @@ use base::ItemId;
 use codegen::Unit;
 use layout::{Concrete, Environment, ItemMap, Types, View};
 use limits::CompilationConfig;
-use mir::{BinaryOp, Body, Declaration, Entry, Function, FunctionRef, GenericArg, IntTy,
+use mir::{BinaryOp, Body, BulkOp, Declaration, Entry, Function, FunctionRef, GenericArg, IntTy,
     Constant, Intrinsic, Place, Projection, Term, Operand, Rvalue, Statement, Ty, UnaryOp};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -83,6 +83,7 @@ struct Frame<'a, 'b> {
     env: Environment,
     slots: Vec<Slot>,
     size: u64,
+    peak: u64,
     wat: String,
 }
 
@@ -118,6 +119,7 @@ impl<'a, 'b> Frame<'a, 'b> {
         let size = layout.size();
         if size > 49152 || offset > 49152 - size { return Err("frame exceeds stack".into()); }
         self.size = offset + size;
+        self.peak = self.peak.max(self.size);
         Ok(Slot { ty, offset, size })
     }
 
@@ -269,6 +271,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                 return Ok(());
             }
             Rvalue::Operand(op) => return self.write(&dst, op),
+            Rvalue::Cast(Ty::Bool, Ty::Int(IntTy::U64), op) => self.scalar(op)?,
             Rvalue::Unary(UnaryOp::Not, Ty::Bool, op) => {
                 format!("(i64.extend_i32_u (i64.eqz {}))", self.scalar(op)?)
             }
@@ -277,7 +280,16 @@ impl<'a, 'b> Frame<'a, 'b> {
                 if matches!(ty, Ty::Int(IntTy::I8)) && !matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     return Err("only equality is supported for i8".into());
                 }
-                let code = crate::binary(op)?;
+                if matches!(op, BinaryOp::Min(mir::Mode::Strict)) {
+                    let x = self.scalar(a)?;
+                    let y = self.scalar(b)?;
+                    let expr = format!("(select {x} {y} (i64.lt_u {x} {y}))");
+                    return self.store(slot.size, &dst, &expr);
+                }
+                let code = match op {
+                    BinaryOp::Div(mir::Mode::Strict) => "div_u",
+                    _ => crate::binary(op)?,
+                };
                 let expr = format!("(i64.{code} {} {})", self.scalar(a)?, self.scalar(b)?);
                 match op {
                     BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge =>
@@ -331,6 +343,15 @@ impl<'a, 'b> Frame<'a, 'b> {
                         call.push_str(&format!(" {}", slot.addr()));
                     }
                     self.wat.push_str(&format!("{call})\n"));
+                }
+                Statement::Bulk(n, BulkOp::CompareBytes, mut args) => {
+                    let mut call = String::from("(call $compare");
+                    for _ in 0..3 {
+                        let arg = self.scalar(args.next().ok_or("missing byte comparison argument")?)?;
+                        call.push_str(&format!(" (call $addr {arg})"));
+                    }
+                    call.push(')');
+                    self.store(1, &self.slots[n as usize].addr(), &call)?;
                 }
                 Statement::WithStorage(n, ty, inner) => {
                     let tmp = self.alloc(ty)?;
@@ -403,7 +424,7 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     if !matches!(f.entry, Entry::Start) { return Err("unsupported entry".into()); }
     let env = module.types.instantiate(&f.generics, &module.queue[index].args)
         .map_err(|_| "cannot instantiate generics")?;
-    let mut frame = Frame { module, env, slots: Vec::new(), size: 0, wat: String::new() };
+    let mut frame = Frame { module, env, slots: Vec::new(), size: 0, peak: 0, wat: String::new() };
     let mut head = format!("(func $f{index} (param $sp i32) (param $out i32)");
     for ty in f.parameters {
         let i = frame.slots.len();
@@ -418,7 +439,7 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     }
     frame.body(f.body, 0)?;
     // Pass the stack pointer by value so a trap cannot leak stack space.
-    let size = (frame.size + 15) & !15;
+    let size = (frame.peak + 15) & !15;
     frame.module.wat.push_str(&format!("{head} (local $base i32)\n\
         (if (i32.lt_u (local.get $sp) (i32.const {})) (then unreachable))\n\
         (local.set $base (i32.sub (local.get $sp) (i32.const {size})))\n", 16384 + size));
@@ -444,6 +465,23 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String]) -> R
             (if (i64.gt_u (local.get 0) (i64.const 4294967295)) (then unreachable))\n\
             (i32.wrap_i64 (local.get 0)))\n"),
     };
+    // Compare unsigned bytes in order and return the sign as an i8.
+    module.wat.push_str(r#"
+(func $compare (param $a i32) (param $b i32) (param $n i32) (result i64)
+  (local $x i32) (local $y i32)
+  (loop $next
+    (if (i32.eqz (local.get $n)) (then (return (i64.const 0))))
+    (local.set $x (i32.load8_u (local.get $a)))
+    (local.set $y (i32.load8_u (local.get $b)))
+    (if (i32.ne (local.get $x) (local.get $y))
+      (then (return (select (i64.const -1) (i64.const 1)
+        (i32.lt_u (local.get $x) (local.get $y))))))
+    (local.set $a (i32.add (local.get $a) (i32.const 1)))
+    (local.set $b (i32.add (local.get $b) (i32.const 1)))
+    (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+    (br $next))
+  unreachable)
+"#);
     for name in names {
         let id = crate::item(name)?;
         let f = find(units, id)?;

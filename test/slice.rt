@@ -7,3 +7,7 @@ pub fn segment(bytes: &[u8]) -> bool {
     }
     true
 }
+
+pub fn equal(left: &[u8], right: &[u8]) -> bool {
+    left == right
+}

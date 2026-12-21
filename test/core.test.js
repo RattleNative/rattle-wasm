@@ -81,3 +81,38 @@ test("the memory ABI walks a slice and checks pointer narrowing", t => {
     }
   }
 });
+
+test("slice equality handles short and block comparisons at the end of memory", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-equal-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, "equal.wasm");
+  execFileSync("tools/rt2wasm.sh", ["--memory", "test/slice.rt", "sample", out, "equal"]);
+  const mod = new WebAssembly.Module(readFileSync(out));
+  const api = new WebAssembly.Instance(mod).exports;
+  const view = new DataView(api.memory.buffer);
+  const equal = () => {
+    api["sample::equal"](65568, 65536, 65552);
+    return view.getUint8(65568);
+  };
+  for (const size of [0, 1, 7, 8, 16, 255, 256, 257, 511, 1024]) {
+    const end = view.byteLength;
+    const right = new Uint8Array(view.buffer, end - size, size);
+    const left = new Uint8Array(view.buffer, end - size * 2, size);
+    right.fill(255);
+    left.fill(255);
+    view.setBigUint64(65536, BigInt(left.byteOffset), true);
+    view.setBigUint64(65552, BigInt(right.byteOffset), true);
+    view.setBigUint64(65544, BigInt(size), true);
+    view.setBigUint64(65560, BigInt(size), true);
+    assert.equal(equal(), 1, `equal at ${size}`);
+    for (let i = 0; i < size; i++) {
+      right[i] = 1;
+      assert.equal(equal(), 0, `mismatch at ${i} of ${size}`);
+      right[i] = 255;
+    }
+    if (size) {
+      view.setBigUint64(65560, BigInt(size - 1), true);
+      assert.equal(equal(), 0);
+    }
+  }
+});
