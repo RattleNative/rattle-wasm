@@ -34,9 +34,10 @@ impl<'a> Module<'a> {
             for named in unit.declarations() {
                 if named.id() != id { continue; }
                 let Declaration::Static(mut st) = named.item().get() else { break; };
-                if st.writable || st.terms.len() != 1 { break; }
-                let Some(Term::FixedArray(ty, len)) = st.terms.next() else { break; };
-                let Constant::Aggregate(_, 0, fields) = st.initial else { break; };
+                if st.writable { break; }
+                // The initializer can refer to a later term in the static's type table.
+                let Constant::Aggregate(Ty::Term(index), 0, fields) = st.initial else { break; };
+                let Some(Term::FixedArray(ty, len)) = st.terms.nth(index as usize) else { break; };
                 let size = width(ty)?;
                 if size == 0 || len > (16384 - self.next_data) / size {
                     return Err("static data exceeds reserved space".into());
@@ -417,6 +418,23 @@ impl<'a, 'b> Frame<'a, 'b> {
                 let View::Const(n) = self.module.types.view(ty) else { return Err("expected constant".into()); };
                 format!("(i64.const {n})")
             }
+            Rvalue::Intrinsic(Intrinsic::Repeat(_), mut args) => {
+                let View::Array(element, len) = self.module.types.view(slot.ty)
+                    else { return Err("expected byte array".into()); };
+                if !matches!(self.module.types.view(element), View::Scalar(Ty::Int(IntTy::U8))) {
+                    return Err("only repeated bytes are supported".into());
+                }
+                let byte = self.scalar(args.next().ok_or("missing repeated byte")?)?;
+                if slot.local.is_some() {
+                    // Multiplication broadcasts the byte to all eight lanes.
+                    format!("(i64.mul {byte} (i64.const 72340172838076673))")
+                } else {
+                    self.wat.push_str(&format!(
+                        "(memory.fill {} (i32.wrap_i64 {byte}) (i32.const {len}))\n", slot.addr()
+                    ));
+                    return Ok(());
+                }
+            }
             Rvalue::Intrinsic(Intrinsic::Transmute(_, to), mut args) if unsigned(to) => {
                 // A fixed byte array has the same bit order as a Wasm
                 // little-endian load of the matching unsigned width.
@@ -538,11 +556,21 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let expr = format!("(select {x} {y} (i64.lt_u {x} {y}))");
                     return self.set(slot, &expr, upper);
                 }
-                if let (BinaryOp::Shl(mir::Mode::Strict), Operand::Constant(_, shift)) = (op, b) {
-                    if unsigned(ty) && shift < width(ty)? * 8 {
-                        let expr = format!("(i64.shl {} (i64.const {shift}))", self.scalar(a)?);
-                        return self.set(slot, &expr, upper);
-                    }
+                if matches!(op, BinaryOp::Shl(mir::Mode::Strict) | BinaryOp::Shr(mir::Mode::Strict)) && unsigned(ty) {
+                    let bits = width(ty)? * 8;
+                    let amount = match b {
+                        Operand::Constant(_, n) if n < bits => format!("(i64.const {n})"),
+                        Operand::Constant(_, _) => return Err("shift count out of range".into()),
+                        _ => {
+                            // Wasm masks the shift count. Strict MIR requires it to fit.
+                            let count = self.scalar(b)?;
+                            self.wat.push_str(&format!("(if (i64.ge_u {count} (i64.const {bits})) (then unreachable))\n"));
+                            count
+                        }
+                    };
+                    let code = if matches!(op, BinaryOp::Shl(_)) { "shl" } else { "shr_u" };
+                    let expr = format!("(i64.{code} {} {amount})", self.scalar(a)?);
+                    return self.set(slot, &expr, upper);
                 }
                 let code = crate::binary(op)?;
                 let expr = format!("(i64.{code} {} {})", self.scalar(a)?, self.scalar(b)?);

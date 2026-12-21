@@ -326,3 +326,35 @@ test("small byte arrays round-trip across Wasm words and ignore tuple padding", 
     }
   }
 });
+
+test("byte repeats and unsigned shifts preserve widths and enforce strict counts", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-fill-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "words.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/words.rt", "words", out, "repeat", "extract"]);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const base = api.__input_base.value;
+    const view = new DataView(api.memory.buffer, base);
+    const filled = new Uint8Array(view.buffer, base + 16, 74);
+    for (let byte = 0; byte <= 255; byte++) {
+      view.setUint8(0, byte);
+      api["words::repeat"](base + 16, base);
+      assert.ok(filled.every(n => n === byte));
+    }
+    const value = 0xfedcba9876543210n;
+    view.setBigUint64(0, value, true);
+    for (let n = 0n; n <= 64n; n++) {
+      view.setBigUint64(8, n, true);
+      const run = () => api["words::extract"](base + 16, base, base + 8);
+      if (n === 64n) {
+        assert.throws(run, WebAssembly.RuntimeError);
+      } else {
+        run();
+        assert.equal(view.getBigUint64(16, true), value >> n);
+        assert.equal(view.getBigUint64(24, true), BigInt.asUintN(64, value << n));
+        assert.equal(view.getBigUint64(32, true), value >> 57n);
+      }
+    }
+  }
+});

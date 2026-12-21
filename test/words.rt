@@ -12,3 +12,11 @@ pub fn unpack(bytes: [u8; 8], pair: (u64, u16)) -> (u64, u64, u64, u64) {
 pub fn shifted(byte: u8) -> u8 {
     byte << 3
 }
+
+pub fn repeat(byte: u8) -> ([u8; 2], [u8; 8], [u8; 64]) {
+    ([byte; 2], [byte; 8], [byte; 64])
+}
+
+pub fn extract(word: u64, shift: u64) -> (u64, u64, u64) {
+    (word >> shift, word << shift, word >> 57)
+}
