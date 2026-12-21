@@ -41,7 +41,7 @@ The compact module starts with one 64 KiB page. Its upper half holds 24 bytes of
 
 The [scanner](scan.rt) keeps two 32-bit masks for the block it is processing. It never allocates a list of offsets for the whole document. Inputs shorter than 32 bytes use the original Akashi validator, except for short unescaped ASCII strings that the scanner can validate directly.
 
-- **Outside a string**, the mask marks braces, brackets, commas, colons, quotes, backslashes, spaces, and control bytes. Counting trailing zeros locates the next boundary. Akashi's atom validator checks the intervening bytes. Its structural state machine checks punctuation and maintains a stack of up to 64 closing delimiters. A raw NUL is invalid even though Akashi internally uses token zero to represent a validated atom.
+- **Outside a string**, the mask marks braces, brackets, commas, colons, quotes, backslashes, spaces, and control bytes. Counting trailing zeros locates the next boundary. The scanner checks simple integers and booleans directly and delegates other atoms to Akashi. Its structural state machine checks punctuation and maintains a stack of up to 64 closing delimiters. A raw NUL is invalid even though Akashi internally uses token zero to represent a validated atom.
 - **Inside a string**, only quotes, backslashes, and control bytes matter. This mask ignores punctuation in the string. For an escape, the scanner advances through Akashi's string states until it returns to ordinary text or rejects the input. This includes escaped quotes, Unicode escapes, and required surrogate pairs. A complete block of ordinary string bytes needs no further processing.
 - **At an array opener**, the scanner can validate an entire numeric array at once. At the root it tries the full interior directly. In a larger document, it first looks for a closing bracket before any quote or nested opener. The opening bracket must already have passed Akashi's depth and grammar checks. The scanner skips to the following token only after validating the entire array. For mixed contents it continues with the structural index.
 - **At the end of a block**, the next load can overlap the last one to keep all reads in bounds. Shifting the mask discards previously consumed lanes. If the scanner sees a non-ASCII byte, it checks the complete document with Rattle's UTF-8 validator. An escape or numeric leaf can jump over blocks only after confirming that the skipped bytes are ASCII.
@@ -57,6 +57,8 @@ To detect repeated decimal points or points after an exponent, the scanner adds 
 The same operation carries a preceding digit or comma across spaces, tabs, CR, and LF. Whitespace after a digit ends that number. For example, `[1 , -2]` is valid, while `[1 2]`, `[- 2]`, and `[1e +2]` are invalid. An empty array may contain only whitespace.
 
 These checks validate syntax without converting digits to numbers or building a syntax tree. The scanner has no formal equivalence proof.
+
+The [event Worker](../events/README.md) uses the same scanner with a receiver for root field ranges. The validator disables those callbacks.
 
 ### Verification
 

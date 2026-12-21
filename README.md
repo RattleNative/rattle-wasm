@@ -8,7 +8,7 @@
 [![Benchmarks](https://img.shields.io/badge/benchmarks-Hono%20%7C%20Wasm-b45309)](bench/README.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb)](LICENSE)
 
-Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Four [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), and [JSON validator](examples/json/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
+Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Five [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), [JSON validator](examples/json/README.md), and [event processor](examples/events/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
 
 ## Quick start
 
@@ -97,6 +97,17 @@ printf '%s\n' 'true' '[01]' '{}' | curl -i --data-binary @- http://localhost:878
 
 The batch returns `{"records":3,"valid":2,"firstInvalid":2}`. See the [performance study](bench/json/README.md) for comparisons against Akashi, Hono, and plain JS, including nested sensor data and escaped UTF-8.
 
+## Field selection and event aggregation
+
+The [event Worker](examples/events/README.md) reuses the SIMD scanner to return the original JSON bytes of a root field or aggregate JSON Lines in one Wasm call. It checks the entire document even when the requested field appears first. Run `npm run dev:events` with the same SDK and Akashi setup as the validator.
+
+```sh
+curl -i 'http://localhost:8787/field?key=id' --data-binary '{"id":18446744073709551616}'
+printf '%s\n' '{"ok":true,"value":42}' '{"ok":false,"value":5}' | curl -i --data-binary @- http://localhost:8787/events
+```
+
+The first response preserves the integer exactly. The second returns `{"records":2,"matched":1,"sum":42}`. See the [API contract](examples/events/README.md#api-contract) and [measurements](bench/events/README.md).
+
 ## Akashi Worker
 
 Set `AKASHI` to a checkout of [Akashi](https://github.com/relationalproof/akashi/tree/74d79b03fa2d20912eece099c9df1e67c092145b) or use the default `../hono`. Building the Worker also requires Python 3, rustc, and the Wasm Rust standard library. The build checks `RUSTC`, then `~/.cargo/bin/rustc`, then PATH.
@@ -157,8 +168,10 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:worker` | [Native Rattle comparison](test/native.rt) of 131,584 input combinations and eight HTTP responses, plus [Worker tests](test/worker.test.js) for headers, UTF-8, JSON, concurrency, and request limits. Requires the Rattle build tree and Akashi. |
 | `npm run test:json` | [Document and batch validation](test/json.test.js) against native Rattle, two Wasm memory profiles, and workerd. Requires the Rattle build tree and Akashi. |
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
-| `npm test` | All five suites. |
-| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response and JSON bindings, Fetch adapters, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
+| `npm run test:events` | [Raw field selection, filtered sums, native comparison, and workerd](test/events.test.js). Requires the Rattle build tree and Akashi. |
+| `npm run bench:events` | [Field and aggregation performance](bench/events/README.md) against Hono and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
+| `npm test` | All six suites. |
+| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response, JSON, and event bindings, Fetch adapters, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
 | `npm run bench:json:paired` | Adds the earlier scanner from Git revision `29364f5` to the JSON comparison. |
 | `npm run bench:lookup` | [Lookup costs and retained heap](bench/lookup/README.md) with Hono, direct MIR, and a rustc Wasm control. Requires the compatibility build prerequisites. |
 | `npm run bench:large` | Rotating HTTP requests across 256 routes with both Hono routers and indexed Wasm. Requires Go and Linux procfs. |
