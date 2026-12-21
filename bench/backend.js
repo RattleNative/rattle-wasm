@@ -1,12 +1,21 @@
 // Compare both backends in one V8 process with identical MIR, inputs, and JS.
 // The scalar pagination module is an unchanged control for timing noise.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { bindBytes } from "../examples/bytes.js";
 import { bindPagination } from "../examples/pagination/pagination.js";
 import { bindRouter, createRouter } from "../examples/router/router.js";
 import { routes } from "./lookup/large.js";
+
+const plain = process.argv.includes("--without-binaryen");
+const output = plain ? "build/backend-plain.json" : "build/backend.json";
+if (plain) {
+  // Assemble the same WAT without the final optimization pass. Leave the
+  // Worker artifact intact for the HTTP comparison.
+  execFileSync("node_modules/.bin/wat2wasm", ["build/router.wat", "-o", "build/router-plain.wasm"]);
+}
 
 const report = {
   cpu: cpus()[0].model,
@@ -17,7 +26,8 @@ const report = {
 
 function load(name, folder) {
   const file = `build/${folder}${name}`;
-  const code = readFileSync(file + ".wasm");
+  const unoptimized = plain && !folder && name === "router";
+  const code = readFileSync(file + (unoptimized ? "-plain.wasm" : ".wasm"));
   const wat = readFileSync(file + ".wat", "utf8");
   const module = new WebAssembly.Module(code);
   const memory = new WebAssembly.Instance(module).exports.memory;
@@ -129,4 +139,4 @@ for (const indexed of [false, true]) {
     return i => match(paths[i % 256]);
   }), hit);
 }
-writeFileSync("build/backend.json", JSON.stringify(report, null, 2) + "\n");
+writeFileSync(output, JSON.stringify(report, null, 2) + "\n");
