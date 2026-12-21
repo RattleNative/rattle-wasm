@@ -249,15 +249,25 @@ test("workerd shares one module across concurrent streaming routes", async t => 
   assert.equal((await post("/errors", "{}")).status, 404);
   assert.equal((await fetch(new URL("/http/errors", url))).status, 405);
   assert.equal((await post("/cache/misses", "x".repeat(bodyLimit + 1))).status, 413);
-  const routes = ["/events", "/cache/misses", "/http/errors"];
+  assert.equal((await post("/http/uncached-errors", '{"status":500,"cached":false}\n' + "x".repeat(bodyLimit + 1))).status, 413);
+  assert.deepEqual(await (await post("/http/fastest", "{}")).json(), { records: 1, matched: 0, min: null });
+  const routes = [
+    ["/events", "sum"], ["/cache/misses", "sum"], ["/http/errors", "sum"],
+    ["/http/uncached-errors", "count"], ["/http/fastest", "min"], ["/http/slowest-uncached", "max"],
+  ];
   await Promise.all(Array.from({ length: 12 }, async (_, i) => {
     const count = 1024 + i;
+    const index = i % routes.length;
+    const [path, operation] = routes[index];
+    const status = index >= 4 ? 201 : 501;
     const row = JSON.stringify({
-      ok: true, value: i, cached: false, response_bytes: i + 1, status: 501, duration_ms: i + 2,
+      ok: true, value: i, cached: false, response_bytes: i + 1, status, duration_ms: i + 2,
     });
-    const body = (row + "\r\n").repeat(count - 1) + row;
-    const response = await post(routes[i % 3], body);
-    assert.deepEqual(await response.json(), { records: count, matched: count, sum: count * (i + i % 3) });
-    assert.equal(await (await post("/field?key=status", row)).text(), "501");
+    const last = JSON.stringify({ cached: false, status, duration_ms: i });
+    const body = (row + "\r\n").repeat(count - 1) + (index >= 4 ? last : row);
+    const response = await post(path, body);
+    const expected = [count * i, count * (i + 1), count * (i + 2), count, i, i + 2];
+    assert.deepEqual(await response.json(), { records: count, matched: count, [operation]: expected[index] });
+    assert.equal(await (await post("/field?key=status", row)).text(), String(status));
   }));
 });
