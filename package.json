@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "python3 tools/build.py",
-    "test": "npm run test:core && npm run test:router && npm run test:worker",
+    "test": "npm run test:core && npm run test:examples && npm run test:router && npm run test:worker",
     "dev": "npm run build && wrangler dev --local",
     "bundle": "npm run build && wrangler deploy --dry-run --outdir dist",
     "deploy": "npm run build && wrangler deploy",
@@ -18,11 +18,14 @@
     "bundle:router": "npm run build:router && wrangler deploy --config wrangler.router.jsonc --dry-run --outdir dist/router",
     "dev:router": "npm run build:router && wrangler dev --config wrangler.router.jsonc --local",
     "bench:router": "npm run build:router && python3 bench/run.py --router",
-    "coverage": "npm run build:core && npm run build:router && npm run build && bash tools/native.sh && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 --test-coverage-include=examples/router/router.js --test-coverage-include=examples/router/fetch.js --test-coverage-include=worker/body.js test/*.test.js",
+    "coverage": "npm run build:core && npm run build:examples && bash tools/examples-native.sh && npm run build:router && npm run build && bash tools/native.sh && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 --test-coverage-include=examples/router/router.js --test-coverage-include=examples/router/fetch.js --test-coverage-include=worker/body.js --test-coverage-include=examples/bytes.js --test-coverage-include=examples/pagination/pagination.js test/*.test.js",
     "bench:lookup": "npm run build:router && python3 bench/lookup/build.py && node --expose-gc bench/lookup/run.js",
     "bench:large": "npm run build:router && python3 bench/run.py --large",
     "build:examples": "bash tools/examples.sh build",
-    "test:examples": "npm run build:examples && bash tools/examples-native.sh && node --test test/examples-native.test.js"
+    "test:examples": "npm run build:examples && bash tools/examples-native.sh && node --test test/examples-native.test.js test/examples.test.js",
+    "bundle:examples": "bash tools/examples.sh bundle",
+    "test:examples:wasm": "npm run build:examples && node --test test/examples.test.js",
+    "dev:example": "bash tools/examples.sh dev"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
