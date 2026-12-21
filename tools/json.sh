@@ -10,9 +10,19 @@ printf '\npub mod batch;\npub mod scan;\n' >>"$src/lib.rt"
 # Expose the grammar primitives only in the temporary crate.
 sed -E -i 's/^fn (string_step|step|atom|space)\(/pub(crate) fn \1(/' "$src/grammar.rt"
 flags=(--optimize --compact)
+items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
+    --events|--events-raw)
+        cp examples/json/scan.rt examples/events/events.rt "$src/"
+        printf '\npub mod events;\n' >>"$src/lib.rt"
+        items=(events::field events::aggregate)
+        out=build/events.wasm
+        if [[ $1 == --events-raw ]]; then
+            flags=(--memory)
+            out=${2:?missing output file}
+        fi ;;
     --baseline)
         revision=29364f55d9d560aa2f7f0ef93fb97e544f00e053
         git show "$revision:examples/json/scan.rt" >"$src/scan.rt"
@@ -26,10 +36,10 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--events | --events-raw OUTPUT.wasm | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
-    batch::summarize scan::valid_json
+    "${items[@]}"
 if [[ $out == build/json-baseline.wasm ]]; then
     printf '%s\n' "$revision" >build/json-baseline.revision
 fi

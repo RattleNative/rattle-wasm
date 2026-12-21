@@ -25,24 +25,43 @@ fn check_router(response: bool) {
     }
 }
 
+// Use the original allocation-based Akashi selector as the independent
+// reference. Print the exact numeric token, including signs and exponents.
+fn check_event(bytes: &[u8]) {
+    let ok = matches!(body::select(bytes, "ok"), Ok(Some(Json::Bool(true))));
+    match body::select(bytes, "value") {
+        Err(_) => println!("400 false -"),
+        Ok(None) => println!("404 {} -", ok),
+        Ok(Some(Json::Number(number))) => {
+            let text: &str = number.as_ref();
+            println!("200 {} {}", ok, text);
+        }
+        Ok(Some(_)) => println!("200 {} -", ok),
+    }
+}
+
 // Length framing keeps invalid UTF-8 and NUL bytes intact.
-fn check_json() {
+fn check_json(events: bool) {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).unwrap();
     let mut data = input.as_slice();
     while !data.is_empty() {
         let n = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
         let (bytes, rest) = data[4..].split_at(n);
-        let (records, valid, first) = batch::summarize(bytes);
-        println!("{} {} {} {}", valid_json(bytes), records, valid, first);
+        if events {
+            check_event(bytes);
+        } else {
+            let (records, valid, first) = batch::summarize(bytes);
+            println!("{} {} {} {}", valid_json(bytes), records, valid, first);
+        }
         data = rest;
     }
 }
 
 fn main() {
     let mode = std::env::try_args().unwrap().nth(1);
-    if mode.as_deref() == Some("json") {
-        check_json();
+    if mode.as_deref() == Some("json") || mode.as_deref() == Some("events") {
+        check_json(mode.as_deref() == Some("events"));
         return;
     }
     if mode.as_deref() == Some("router") || mode.as_deref() == Some("response") {
