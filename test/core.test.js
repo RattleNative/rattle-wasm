@@ -284,6 +284,49 @@ test("multi-value calls preserve field order, packed tuples, and large memory re
   assert.deepEqual(read(2), [0xab98765412345678n, values[1]]);
 });
 
+test("five and six words stay in locals while seven retain the memory ABI", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-wide-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "wide.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/aggregates.rt", "groups", out,
+      "wide", "cycle_six", "seven"]);
+    const wat = readFileSync(join(dir, "wide.wat"), "utf8");
+    assert.match(wat, /(?:\(result i64\) ){5}\(result i64\)/);
+    assert.match(wat, /i64\.store offset=40/);
+    assert.match(wat, /memory\.copy .*i32.const 56/);
+    assert.doesNotMatch(wat, /memory\.copy .*i32.const (40|48)\)\)/);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const base = api.__input_base.value;
+    const view = new DataView(api.memory.buffer);
+    const values = [0n, 1n << 63n, 2n ** 64n - 1n, 3n, 4n, 5n, 6n];
+    const reset = () => values.forEach((v, i) => view.setBigUint64(base + 8 * i, v, true));
+    const read = (at, n) => Array.from({ length: n }, (_, i) => view.getBigUint64(at + 8 * i, true));
+    const six = values.slice(0, 6);
+    for (const n of [0, 1, 5, 6, 255]) {
+      reset();
+      view.setUint8(base + 64, n);
+      api["groups::cycle_six"](base + 8, base, base + 64);
+      assert.deepEqual(read(base + 8, 6), six.slice(n % 6).concat(six.slice(0, n % 6)));
+    }
+    reset();
+    api["groups::seven"](base, base, base + 48);
+    assert.deepEqual(read(base, 7), [...six.slice(1), 0n, 6n]);
+    for (const [fn, words, arg] of [["wide", 5, 32], ["cycle_six", 6, 64], ["seven", 7, 48]]) {
+      reset();
+      const last = view.byteLength - words * 8;
+      const bytes = new Uint8Array(view.buffer, last);
+      bytes.fill(173);
+      for (const invalid of [last + 1, 0xfffffff8]) {
+        assert.throws(() => api["groups::" + fn](invalid, base, base + arg), WebAssembly.RuntimeError);
+        assert.ok(bytes.every(b => b === 173));
+      }
+      api["groups::" + fn](last, base, base + arg);
+      assert.ok(bytes.some(b => b !== 173));
+    }
+  }
+});
+
 test("bounded arithmetic omits redundant masks without changing any pair of input bytes", t => {
   const dir = mkdtempSync(join(tmpdir(), "rattle-bounds-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

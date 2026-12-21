@@ -92,15 +92,17 @@ impl Slot {
     }
 
     fn load_lane(self, ptr: &str, i: u64) -> Result<String, String> {
-        let addr = add(ptr, self.stride() * i);
-        if self.vector { return Ok(format!("(v128.load {addr})")); }
-        load(self.size.min(8), &addr)
+        let offset = self.stride() * i;
+        if self.vector { return Ok(format!("(v128.load offset={offset} {ptr})")); }
+        if self.size < 8 { return load(self.size, ptr); }
+        Ok(format!("(i64.load offset={offset} {ptr})"))
     }
 
     fn store_lane(self, ptr: &str, i: u64, value: &str) -> Result<String, String> {
-        let addr = add(ptr, self.stride() * i);
-        if self.vector { return Ok(format!("(v128.store {addr} {value})\n")); }
-        store(self.size.min(8), &addr, value)
+        let offset = self.stride() * i;
+        if self.vector { return Ok(format!("(v128.store offset={offset} {ptr} {value})\n")); }
+        if self.size < 8 { return store(self.size, ptr, value); }
+        Ok(format!("(i64.store offset={offset} {ptr} {value})\n"))
     }
 
     fn mask(self) -> u64 {
@@ -202,7 +204,9 @@ fn direct_width(types: &mut Types, ty: Concrete) -> Option<u64> {
             && matches!(types.view(element), View::Scalar(Ty::Int(IntTy::U8))) => Some(size),
         View::Instance(_) => {
             let size = types.layout(ty).ok()?.size();
-            if size == 0 || size > 32 || size % 8 != 0 { return None; }
+            // Six words cover the largest streaming summary. Keep larger
+            // records in memory to bound parameter and result counts.
+            if size == 0 || size > 48 || size % 8 != 0 { return None; }
             let shape = types.try_shape(ty)?;
             let tag = shape.tag();
             if tag.size() != 0 && (tag.size() != 8 || tag.offset() % 8 != 0) { return None; }
@@ -358,8 +362,12 @@ impl<'a, 'b> Frame<'a, 'b> {
             Operand::Copy(n) => {
                 let slot = self.slots[n as usize];
                 if slot.local.is_some() {
-                    for i in 0..slot.lanes() {
-                        self.wat.push_str(&slot.store_lane(dst, i, &slot.get(i))?);
+                    // The highest lane checks the entire range before any
+                    // write. Wasm adds the immediate offset without wrapping.
+                    let mut lane = slot.lanes();
+                    while lane > 0 {
+                        lane -= 1;
+                        self.wat.push_str(&slot.store_lane(dst, lane, &slot.get(lane))?);
                     }
                     return Ok(());
                 }
@@ -1006,7 +1014,10 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
                     call.push_str(&format!("\nlocal.set $r{lane}"));
                 }
                 call.push('\n');
-                for i in 0..slot.lanes() {
+                // Match memory.copy's all-or-trap behavior for short output buffers.
+                let mut i = slot.lanes();
+                while i > 0 {
+                    i -= 1;
                     call.push_str(&slot.store_lane("(local.get 0)", i, &format!("(local.get $r{i})"))?);
                 }
             }
