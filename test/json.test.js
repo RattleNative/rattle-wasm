@@ -12,12 +12,13 @@ import { bindJson } from "../examples/json/binding.js";
 const code = readFileSync("build/json.wasm");
 const module = new WebAssembly.Module(code);
 const json = bindJson(module);
+const original = bindJson(new WebAssembly.Module(readFileSync("build/json-reference.wasm")));
 
 test("benchmark controls agree on every fixture and document their policy differences", () => {
   assert.equal(js.capacity, json.capacity);
   for (const { label, path, body, expected, status } of cases) {
     const bytes = Buffer.from(body);
-    for (const kernel of [js, json]) {
+    for (const kernel of [js, original, json]) {
       if (path === "/batch") {
         assert.deepEqual(kernel.summarize(bytes), JSON.parse(expected), label);
         assert.equal(status, 200);
@@ -27,13 +28,14 @@ test("benchmark controls agree on every fixture and document their policy differ
       }
     }
   }
-  for (const kernel of [js, json]) {
+  for (const kernel of [js, original, json]) {
     const badUtf8 = Buffer.from([48, 10, 34, 255, 34, 10, 49]);
     assert.deepEqual(kernel.summarize(badUtf8), { records: 3, valid: 2, firstInvalid: 2 });
     assert.equal(kernel.valid(Buffer.from("\uFEFF{}")), false);
   }
   for (const value of ['"\\uD800"', "[".repeat(65) + "]".repeat(65)]) {
     assert.equal(js.valid(Buffer.from(value)), true);
+    assert.equal(original.valid(Buffer.from(value)), false);
     assert.equal(json.valid(Buffer.from(value)), false);
   }
 });
@@ -118,7 +120,6 @@ test("both memory profiles and compact line summaries agree with native Akashi",
 });
 
 test("numeric masks match the original grammar for every byte and tail alignment", () => {
-  const original = bindJson(new WebAssembly.Module(readFileSync("build/json-reference.wasm")));
   const compare = bytes => {
     const expected = original.valid(bytes);
     assert.equal(json.valid(bytes), expected, bytes.toString("hex"));
@@ -144,7 +145,6 @@ test("numeric masks match the original grammar for every byte and tail alignment
 });
 
 test("string scans check the full interior and defer escapes and non-ASCII bytes to Akashi", () => {
-  const original = bindJson(new WebAssembly.Module(readFileSync("build/json-reference.wasm")));
   for (let i = 0; i < 64; i++) {
     const prefix = '"' + "a".repeat(i);
     const suffix = "x".repeat(32) + '"';

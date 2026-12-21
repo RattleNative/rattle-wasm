@@ -11,11 +11,19 @@ function batch(label, line, invalid = 0, firstInvalid = 0) {
 
 const numbers = "[" + "1,".repeat(2047) + "1";
 const event = i => JSON.stringify({ id: i, ok: i % 3 !== 0, tag: "sensor-" + (i % 7) });
+const readings = Array.from({ length: 768 }, (_, i) => (i * 1789) % 20001 - 10000);
+const scientific = Array.from({ length: 384 }, (_, i) => ((i - 192) / 17).toExponential(4));
 export const cases = [
   document("small object", event(1)),
   document("numeric array", numbers + "]"),
   document("late syntax error", numbers + ",]", false),
   document("long string", JSON.stringify("x".repeat(16382))),
+  document("signed readings", JSON.stringify(readings)),
+  document("scientific notation", "[" + scientific.join(",") + "]"),
+  document("spaced readings", "[" + readings.join(", ") + "]"),
+  document("nested readings", JSON.stringify([readings])),
+  document("late escape", JSON.stringify("x".repeat(16380) + "\n")),
+  batch("reading arrays", i => JSON.stringify(readings.slice(i, i + 16))),
   batch("string IDs", i => JSON.stringify("user-" + (1000 + i))),
   batch("events", event),
   // Keep the same byte count and force each failed parse to reach the last byte.

@@ -14,7 +14,7 @@ from tools.build import OUT, build_app
 BIN = ROOT / "node_modules/.bin"
 SUITES = {
     "app": ["hono", "rust", "mixed", "linked"],
-    "json": ["hono", "plain", "wasm"],
+    "json": ["hono", "plain", "reference", "wasm"],
     "router": ["regexp", "direct"],
     "large": ["regexp256", "trie256", "indexed"],
     "captures": ["regexp", "direct", "response"],
@@ -46,7 +46,7 @@ def config(name):
     if name == "baseline":
         name = "direct" if SUITE == "router" else "indexed"
     if SUITE == "json":
-        entry = ROOT / ("examples/json/worker.js" if name == "wasm" else f"bench/json/{name}.js")
+        entry = ROOT / ("examples/json/worker.js" if name in ("reference", "wasm") else f"bench/json/{name}.js")
     elif SUITE == "large":
         entry = ROOT / f"bench/lookup/{name}.js"
     elif name == "response":
@@ -78,12 +78,15 @@ def config(name):
     main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
     if SUITE == "json":
         main = "examples/json/worker.js"
-        if name == "wasm":
+        if name in ("reference", "wasm"):
             wasm = ["json"]
 
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
     folder = "baseline/" if variant == "baseline" else ""
-    modules += [f'(name = "build/{mod}.wasm", wasm = embed "{folder}{mod}.wasm")' for mod in wasm]
+    for mod in wasm:
+        # Both JSON builds use the same Fetch adapter and module specifier.
+        file = "json-reference" if name == "reference" else mod
+        modules.append(f'(name = "build/{mod}.wasm", wasm = embed "{folder}{file}.wasm")')
     path = OUT / f"{variant}.capnp"
     path.write_text(f'''using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
