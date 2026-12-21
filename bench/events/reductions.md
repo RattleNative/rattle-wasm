@@ -1,6 +1,6 @@
 # Compound filters and streaming reductions
 
-The [six-rule reports Worker](../../examples/reports/README.md) uses one Wasm instance. At 50% selectivity, the three new kernels took **6.60 to 7.56 µs per 256 records**. JavaScript took 5.02× to 6.36× as long for the same batches. These local measurements include the input copy and result reads for Wasm and UTF-8 decoding for JavaScript. They exclude HTTP, stream handling, Hono routing, and cold starts.
+The [six-rule reports Worker at 76d31ce](https://github.com/RattleNative/rattle-wasm/tree/76d31ce/examples/reports) used one Wasm instance. See the [one-pass comparison](stats.md) for the seventh report. At 50% selectivity, the three new kernels took **6.60 to 7.56 µs per 256 records**. JavaScript took 5.02× to 6.36× as long for the same batches. These local measurements include the input copy and result reads for Wasm and UTF-8 decoding for JavaScript. They exclude HTTP, stream handling, Hono routing, and cold starts.
 
 ## Median time per batch
 
@@ -30,7 +30,7 @@ All six routes share one 64 KiB linear memory. Each concurrent upload has its ow
 
 ## Reproduce
 
-Use the [report setup](../../examples/reports/README.md#run-locally) and a checkout including the historical hand-written matcher. The run used Node.js 26.13.1 on a shared AMD Ryzen AI Max+ 395. CPU affinity reduces migration but other processes can still affect the measurements.
+Check out [76d31ce](https://github.com/RattleNative/rattle-wasm/tree/76d31ce) for this experiment. Use the [report setup](../../examples/reports/README.md#run-locally) and a checkout including the historical hand-written matcher. The run used Node.js 26.13.1 on a shared AMD Ryzen AI Max+ 395. CPU affinity reduces migration but other processes can still affect the measurements.
 
 ```sh
 taskset -c 6 npm run bench:reports
