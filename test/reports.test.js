@@ -57,7 +57,7 @@ test("bindings reject unknown operation codes at registration", () => {
   const path = join(dir, "unknown.rt");
   writeFileSync(path, [
     "#![dialect(Rattle)]",
-    "pub fn operation() -> u32 { 4 }",
+    "pub fn operation() -> u32 { 5 }",
     "pub fn aggregate() -> u32 { 0 }",
     "pub fn prefix() -> u32 { 0 }",
   ].join("\n"));
@@ -119,7 +119,7 @@ test("all predicates must match their first decoded root fields in any order", (
 
 const reports = new WebAssembly.Module(readFileSync("build/reports.wasm"));
 const api = bindEvents(reports);
-const modules = ["errors", "misses", "outages", "fastest", "slowest"].map(name => "examples/reports/" + name + ".rt");
+const modules = ["errors", "misses", "outages", "fastest", "slowest", "latency"].map(name => "examples/reports/" + name + ".rt");
 
 test("Boolean and numeric rules agree with raw and general scanners across token boundaries", t => {
   assert.deepEqual(WebAssembly.Module.imports(reports), []);
@@ -160,6 +160,7 @@ test("Boolean and numeric rules agree with raw and general scanners across token
     ["errors", '{"status":500,"duration_ms":73,"tag":"ASCII"}'],
     ["outages", '{"status":599,"cached":false}'],
     ["fastest", '{"duration_ms":4294967295,"status":299}'],
+    ["latency", '{"cached":false,"duration_ms":4294967295,"status":201}'],
     ["slowest", '{"duration_ms":0,"status":200,"cached":false}'],
   ]) {
     const kernels = [api, raw, generic].map(instance => instance.schema(name));
@@ -194,6 +195,7 @@ test("counts need no measure and extrema ignore invalid or missing first values"
   for (const [name, expected] of [
     ["outages", { records: 10, matched: 2, count: 2 }],
     ["fastest", { records: 10, matched: 3, min: 0 }],
+    ["latency", { records: 10, matched: 2, count: 2, sum: 4294967302, min: 7, max: 4294967295 }],
     ["slowest", { records: 10, matched: 2, max: 4294967295 }],
   ]) {
     const kernel = api.schema(name);
@@ -201,6 +203,48 @@ test("counts need no measure and extrema ignore invalid or missing first values"
     const block = Buffer.from(rows.join("\n") + "\n");
     assert.deepEqual(kernel.prefix(Buffer.concat([block, Buffer.from("{}")])), { ...expected, consumed: block.length });
   }
+});
+
+test("stats preserves descriptors across field lookups, partial windows, and empty matches", async () => {
+  const stats = api.schema("latency");
+  const row = n => JSON.stringify({ cached: false, duration_ms: n, status: 201 });
+  const empty = { records: 0, matched: 0, count: 0, sum: 0, min: null, max: null };
+  assert.deepEqual(await (await aggregateStream(null, stats)).json(), empty);
+  assert.deepEqual(stats.aggregate(Buffer.from(row(null))), { ...empty, records: 1 });
+  assert.deepEqual(stats.prefix(Buffer.from(row(0))), { ...empty, consumed: 0 });
+  const key = "k".repeat(256);
+  const line = row(0).padEnd(bodyLimit) + "\n";
+  const expected = { records: 1, matched: 1, count: 1, sum: 0, min: 0, max: 0 };
+  assert.deepEqual(stats.prefix(Buffer.from(line)), { ...expected, consumed: line.length });
+  assert.equal(api.field(Buffer.from(JSON.stringify({ [key]: 1 })), key).status, 200);
+  assert.deepEqual(stats.aggregate(Buffer.from(row(0))), expected);
+  assert.deepEqual(api.aggregate(Buffer.from('{"ok":true,"value":3}')), { records: 1, matched: 1, sum: 3 });
+  const gap = "{}\n".repeat(bodyLimit);
+  const body = [row(7), gap + row(3), gap + row(4294967295), gap + row(4)].join("\n");
+  const result = await aggregateStream(new Response(body).body, stats);
+  assert.deepEqual(await result.json(),
+    { records: bodyLimit * 3 + 4, matched: 4, count: 4, sum: 4294967309, min: 3, max: 4294967295 });
+  const oversized = new Response(line + "x".repeat(bodyLimit + 1)).body;
+  assert.equal((await aggregateStream(oversized, stats)).status, 413);
+});
+
+test("stats streams exact sums above the JS safe integer range", async () => {
+  const line = '{"status":200,"cached":false,"duration_ms":4294967295}\n';
+  const block = Buffer.from(line.repeat(1024));
+  let remaining = 2048;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (remaining-- > 0) controller.enqueue(block);
+      else {
+        controller.enqueue(Buffer.from(line));
+        controller.close();
+      }
+    },
+  });
+  const response = await aggregateStream(body, api.schema("latency"));
+  const sum = (2097153n * 4294967295n).toString();
+  assert.equal(await response.text(), '{"records":2097153,"matched":2097153,"count":2097153,"sum":' +
+    sum + ',"min":4294967295,"max":4294967295}');
 });
 
 test("streaming reductions skip empty windows and keep extrema from either end", async () => {
@@ -251,6 +295,9 @@ test("workerd shares one module across concurrent streaming routes", async t => 
   assert.equal((await post("/cache/misses", "x".repeat(bodyLimit + 1))).status, 413);
   assert.equal((await post("/http/uncached-errors", '{"status":500,"cached":false}\n' + "x".repeat(bodyLimit + 1))).status, 413);
   assert.deepEqual(await (await post("/http/fastest", "{}")).json(), { records: 1, matched: 0, min: null });
+  const latency = '{"status":200,"cached":false,"duration_ms":3}\n'.repeat(2048);
+  assert.deepEqual(await (await post("/http/latency", latency)).json(),
+    { records: 2048, matched: 2048, count: 2048, sum: 6144, min: 3, max: 3 });
   const routes = [
     ["/events", "sum"], ["/cache/misses", "sum"], ["/http/errors", "sum"],
     ["/http/uncached-errors", "count"], ["/http/fastest", "min"], ["/http/slowest-uncached", "max"],

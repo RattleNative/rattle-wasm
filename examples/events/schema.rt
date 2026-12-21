@@ -26,6 +26,7 @@ pub(crate) const SUM: u32 = 0;
 pub(crate) const COUNT: u32 = 1;
 pub(crate) const MINIMUM: u32 = 2;
 pub(crate) const MAXIMUM: u32 = 3;
+pub(crate) const STATS: u32 = 4;
 
 // A declaration becomes a distinct matcher and two streaming exports. All
 // byte patterns and lengths are evaluated by the Rattle frontend.
@@ -53,6 +54,9 @@ macro_rules! event_schema {
     };
     (@next $rules:tt $bit:tt, max $amount:literal) => {
         crate::event_schema!(@rule $rules MAXIMUM $amount);
+    };
+    (@next $rules:tt $bit:tt, stats $amount:literal) => {
+        crate::event_schema!(@rule $rules STATS $amount);
     };
     (@rule [$(($bit:tt $key:literal $boolean:literal $expected:literal $lo:literal $hi:literal))+] $op:ident $amount:literal) => {
         const OP: u32 = crate::schema::$op;
@@ -137,12 +141,28 @@ macro_rules! event_schema {
 
         pub fn operation() -> u32 { OP }
 
-        pub fn prefix(bytes: &[u8]) -> (usize, usize, u64, usize) {
+        crate::event_schema!(@exports $op);
+    };
+    // Stats uses the match count as the count of valid measurements.
+    (@exports STATS) => {
+        pub fn prefix(bytes: &[u8]) -> (usize, usize, u64, u64, u64, usize) {
             crate::schema::process::<Row>(bytes, false)
         }
 
+        pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64, u64, u64) {
+            let (records, matched, sum, min, max, _) = crate::schema::process::<Row>(bytes, true);
+            (records, matched, sum, min, max)
+        }
+    };
+    // Preserve the original scalar result layout for existing callers.
+    (@exports $op:ident) => {
+        pub fn prefix(bytes: &[u8]) -> (usize, usize, u64, usize) {
+            let (records, matched, result, _, _, consumed) = crate::schema::process::<Row>(bytes, false);
+            (records, matched, result, consumed)
+        }
+
         pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64) {
-            let (records, matched, result, _) = crate::schema::process::<Row>(bytes, true);
+            let (records, matched, result, _, _, _) = crate::schema::process::<Row>(bytes, true);
             (records, matched, result)
         }
     };
@@ -314,10 +334,12 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
     }
 }
 
-pub(crate) fn process<R: Rule>(bytes: &[u8], final_block: bool) -> (usize, usize, u64, usize) {
+pub(crate) fn process<R: Rule>(bytes: &[u8], final_block: bool) -> (usize, usize, u64, u64, u64, usize) {
     let mut records = 0;
     let mut matched = 0;
-    let mut result = 0u64;
+    let mut sum = 0u64;
+    let mut min = 0u64;
+    let mut max = 0u64;
     let mut start = 0;
     let mut offset = 0;
     let mut mask = 0u64;
@@ -330,17 +352,20 @@ pub(crate) fn process<R: Rule>(bytes: &[u8], final_block: bool) -> (usize, usize
         let row = &bytes[start..end];
         let value = if crate::SPECIALIZE { reading::<R>(row) } else { R::generic(row) };
         if value <= 4294967295 {
-            if R::operation() == MINIMUM {
-                if matched == 0 || value < result { result = value; }
-            } else if R::operation() == MAXIMUM {
-                if value > result { result = value; }
-            } else {
-                result += value;
+            // Specialization removes unused accumulators for scalar reports.
+            if R::operation() == MINIMUM || R::operation() == STATS {
+                if matched == 0 || value < min { min = value; }
             }
+            if R::operation() == MAXIMUM || R::operation() == STATS {
+                if value > max { max = value; }
+            }
+            if R::operation() != MINIMUM && R::operation() != MAXIMUM { sum += value; }
             matched += 1;
         }
         records += 1;
         start = end + 1;
     }
-    (records, matched, result, start)
+    let result = if R::operation() == MINIMUM { min }
+        else if R::operation() == MAXIMUM { max } else { sum };
+    (records, matched, result, min, max, start)
 }
