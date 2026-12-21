@@ -19,9 +19,10 @@ cd "$source_tree"
 source bootstrap/steps.sh
 lib=core,os,access,heap,global,alloc,std
 interfaces=()
-for dep in core std base mir file_header codegen encoding mir_library compiler_source; do
+for dep in core std base mir layout limits file_header codegen encoding mir_library compiler_source; do
     interfaces+=(--interface "build/stage5/$dep.interface" --codegen-interface "build/stage5/$dep.codegen-interface")
 done
+build/rattle mir --library-crates "$lib" --crate-name core --output "$sdk/core.mir" library/core/src/lib.rt
 build/rattle object --baseline --library-crates "$lib" --crate-name wasm --output "$sdk/wasm.object" "${interfaces[@]}" "$project/backend/main.rt"
 objects=(build/stage5/compiler_source.object)
 for crate_path in $({ crates compiler/backend/bodies:mir_library; crates compiler/cli/header:file_header; } | sort -u); do
