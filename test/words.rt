@@ -1,0 +1,14 @@
+#![dialect(Rattle)]
+
+// Exercise core's little-endian conversions and a padded, word-aligned tuple.
+pub fn unpack(bytes: [u8; 8], pair: (u64, u16)) -> (u64, u64, u64, u64) {
+    let [a, b, c, d, e, f, g, h] = bytes;
+    let low = u16::from_le_bytes([a, b]);
+    let high = u32::from_le_bytes([e, f, g, h]);
+    let reverse = u64::from_le_bytes([h, g, f, e, d, c, b, a]);
+    (low as u64, high as u64, reverse, pair.1 as u64)
+}
+
+pub fn shifted(byte: u8) -> u8 {
+    byte << 3
+}

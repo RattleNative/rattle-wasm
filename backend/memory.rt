@@ -132,14 +132,17 @@ fn lanes(size: u64) -> u64 {
 }
 
 // WithStorage allocates addressable regions separately from MIR values.
-// Pass small aggregates as i64 words only if every field and tag can be
-// moved without packing or splitting a word. Keep all other layouts in memory.
+// Small byte arrays fit in one little-endian word. For records, keep
+// each field on its own word boundary. A narrow scalar may have trailing
+// padding, which must be discarded when extracting the field.
 fn direct_width(types: &mut Types, ty: Concrete) -> Option<u64> {
     match types.view(ty) {
         View::Scalar(scalar) => {
             let size = width(scalar).ok()?;
             if size > 0 { Some(size) } else { None }
         }
+        View::Array(element, size) if matches!(size, 1 | 2 | 4 | 8)
+            && matches!(types.view(element), View::Scalar(Ty::Int(IntTy::U8))) => Some(size),
         View::Instance(_) => {
             let size = types.layout(ty).ok()?.size();
             if size == 0 || size > 32 || size % 8 != 0 { return None; }
@@ -151,7 +154,11 @@ fn direct_width(types: &mut Types, ty: Concrete) -> Option<u64> {
                 let fields = types.try_shape(ty)?.field_count(v)?;
                 for i in 0..fields {
                     let (off, field) = types.try_shape(ty)?.field(v, i)?;
-                    if off % 8 != 0 || types.layout(field).ok()?.size() % 8 != 0 { return None; }
+                    if off % 8 != 0 { return None; }
+                    if types.layout(field).ok()?.size() % 8 != 0 {
+                        let View::Scalar(scalar) = types.view(field) else { return None; };
+                        if !unsigned(scalar) { return None; }
+                    }
                 }
             }
             Some(size)
@@ -410,6 +417,17 @@ impl<'a, 'b> Frame<'a, 'b> {
                 let View::Const(n) = self.module.types.view(ty) else { return Err("expected constant".into()); };
                 format!("(i64.const {n})")
             }
+            Rvalue::Intrinsic(Intrinsic::Transmute(_, to), mut args) if unsigned(to) => {
+                // A fixed byte array has the same bit order as a Wasm
+                // little-endian load of the matching unsigned width.
+                let Some(op @ Operand::Copy(n)) = args.next() else { return Err("expected byte array".into()); };
+                let View::Array(element, len) = self.module.types.view(self.slots[n as usize].ty)
+                    else { return Err("expected byte array".into()); };
+                if len != width(to)? || !matches!(self.module.types.view(element), View::Scalar(Ty::Int(IntTy::U8))) {
+                    return Err("expected matching byte array".into());
+                }
+                self.scalar(op)?
+            }
             Rvalue::Intrinsic(Intrinsic::Addr | Intrinsic::WithAddr, args) => {
                 self.scalar(args.last().ok_or("missing address")?)?
             }
@@ -429,6 +447,11 @@ impl<'a, 'b> Frame<'a, 'b> {
                 let src = self.slots[n as usize];
                 let (off, _) = self.field(src.ty, v, i)?;
                 if src.local.is_none() { return self.read_at(slot, &add(&src.addr(), off)); }
+                if slot.size < 8 && slot.local.is_some() {
+                    let shift = (off % 8) * 8;
+                    let value = format!("(i64.shr_u {} (i64.const {shift}))", src.get(off / 8));
+                    return self.set(slot, &value, u64::MAX);
+                }
                 for i in 0..lanes(slot.size) {
                     let word = src.get(off / 8 + i);
                     if slot.local.is_some() {
@@ -441,6 +464,16 @@ impl<'a, 'b> Frame<'a, 'b> {
                 return Ok(());
             }
             Rvalue::Construct(_, v, fields) if slot.local.is_some() => {
+                if matches!(self.module.types.view(slot.ty), View::Array(_, _)) {
+                    let mut word = String::from("(i64.const 0)");
+                    let mut shift = 0;
+                    for byte in fields {
+                        let b = self.scalar(byte)?;
+                        word = format!("(i64.or {word} (i64.shl {b} (i64.const {shift})))");
+                        shift += 8;
+                    }
+                    return self.set(slot, &word, u64::MAX);
+                }
                 let mut words = vec![String::from("(i64.const 0)"); lanes(slot.size) as usize];
                 let shape = self.module.types.try_shape(slot.ty).ok_or("missing constructor layout")?;
                 let tag = shape.tag();
@@ -504,6 +537,12 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let y = self.scalar(b)?;
                     let expr = format!("(select {x} {y} (i64.lt_u {x} {y}))");
                     return self.set(slot, &expr, upper);
+                }
+                if let (BinaryOp::Shl(mir::Mode::Strict), Operand::Constant(_, shift)) = (op, b) {
+                    if unsigned(ty) && shift < width(ty)? * 8 {
+                        let expr = format!("(i64.shl {} (i64.const {shift}))", self.scalar(a)?);
+                        return self.set(slot, &expr, upper);
+                    }
                 }
                 let code = crate::binary(op)?;
                 let expr = format!("(i64.{code} {} {})", self.scalar(a)?, self.scalar(b)?);

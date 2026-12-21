@@ -302,3 +302,27 @@ test("bulk copies preserve overlap and trap on invalid lengths and addresses", t
     assert.throws(() => move(0, 16, 1), WebAssembly.RuntimeError);
   }
 });
+
+test("small byte arrays round-trip across Wasm words and ignore tuple padding", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-words-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "words.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/words.rt", "words", out, "unpack", "shifted"]);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const base = api.__input_base.value;
+    const data = new DataView(api.memory.buffer, base);
+    const input = new Uint8Array(api.memory.buffer, base, 8);
+    for (let n = 0; n < 256; n++) {
+      for (let i = 0; i < input.length; i++) input[i] = (n + 73 * i) & 255;
+      data.setBigUint64(16, 0xffffffffffff0000n | BigInt(n * 257), true);
+      api["words::unpack"](base + 24, base, base + 8);
+      assert.equal(data.getBigUint64(24, true), BigInt(data.getUint16(0, true)));
+      assert.equal(data.getBigUint64(32, true), BigInt(data.getUint32(4, true)));
+      assert.equal(data.getBigUint64(40, true), data.getBigUint64(0, false));
+      assert.equal(data.getBigUint64(48, true), BigInt(n * 257));
+      api["words::shifted"](base + 24, base);
+      assert.equal(data.getUint8(24), (n << 3) & 255);
+    }
+  }
+});
