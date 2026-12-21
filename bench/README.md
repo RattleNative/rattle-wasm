@@ -1,55 +1,55 @@
-# 在 Workers 上用 Wasm 值得嗎？
+# Local Workers benchmarks
 
-以目前的 Akashi 原型來看，**只追求 HTTP 效能或記憶體時，建議使用 Hono JS**。若重點是沿用 Rattle 函式及其來源合約，可保留獨立編譯器，把驗證範圍集中在一次處理完整輸入的函式。現有 Worker 的大部分程式碼仍由 rustc 產生，結果不能用來預測完整 MIR 後端的效能。
+Hono JS had higher throughput on all four routes. The hybrid Worker used about 3% less peak process memory. These results cover a specific Akashi compatibility build. They cannot predict the performance of a complete Rattle backend.
 
-## 本機 HTTP
+## HTTP results
 
-三輪各自啟動全新的 workerd，輪替三個實作的執行順序。下表各欄取三輪中位數。每輪每個路徑先暖機 2,000 次，再用 12 個並行客戶端送 20,000 次請求。每次讀完並檢查狀態碼及 body。表內的 Rust 指 Akashi 相容版，混合版是此 repo 的 Worker。
+Each cell reports the median of three rounds. We started a fresh workerd process for each implementation in each round and rotated the order. For each route, 12 concurrent clients sent 2,000 warm-up requests followed by 20,000 measured requests. Each client read the response and checked its status and body before sending another request.
 
-| 請求 | Hono JS req/s | Rust 單模組 req/s | 混合版 req/s | 混合版比 Hono | p95 µs，Hono / Rust / 混合 |
+| Request | Hono JS req/s | Rust only req/s | Hybrid req/s | Hybrid vs. Hono | p95 µs, Hono / Rust / Hybrid |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | GET /health | 55,362 | 51,080 | 46,903 | −15.3% | 297 / 330 / 361 |
 | GET /api/42?tab=info | 54,058 | 48,778 | 47,509 | −12.1% | 277 / 312 / 314 |
-| POST /size，1 KiB | 28,871 | 25,336 | 25,183 | −12.8% | 443 / 513 / 512 |
-| POST /valid-json，4,097 bytes | 21,043 | 15,711 | 12,564 | −40.3% | 617 / 818 / 1,028 |
+| POST /size, 1 KiB | 28,871 | 25,336 | 25,183 | −12.8% | 443 / 513 / 512 |
+| POST /valid-json, 4,097 bytes | 21,043 | 15,711 | 12,564 | −40.3% | 617 / 818 / 1,028 |
 
-| 每次請求的 workerd 主執行緒 CPU，µs | Hono JS | Rust 單模組 | 混合版 |
+| workerd main-thread CPU per request, µs | Hono JS | Rust only | Hybrid |
 | --- | ---: | ---: | ---: |
 | /health | 16.61 | 18.32 | 19.91 |
 | /api/42 | 17.23 | 19.27 | 19.79 |
 | /size | 33.06 | 37.81 | 38.25 |
 | /valid-json | 45.31 | 61.32 | 77.19 |
 
-- [Hono JS](hono.js) 使用 npm 的 Hono 5.0.3，與兩個 Wasm 版本共用有上限的 body reader。JS 直接處理路由，使用 TextDecoder 和 JSON.parse。Akashi 適配器還會編碼 path、query 與 headers，將輸入複製到 Wasm，再複製回應。兩邊的 URL、header 與 JSON 拒絕規則並不完全相同。以上僅比較相同成功輸入。
-- 兩個 Akashi 版本共用相同的轉換、路由、JS 適配器、Rust 編譯參數及 ABI。單模組版把四個函式交給 rustc，混合版從 `grammar.wasm` 匯入相同函式。普通路由不會呼叫這四個函式，兩版在這些案例的差異不能歸因於 MIR。
-- JSON 使用 2,048 個一位數字的陣列，刻意放大狀態轉移的成本。混合版的吞吐量比單模組版低 20%。其他 JSON 形狀和應用程式需另測。
+[Hono JS](hono.js) uses Hono 5.0.3, TextDecoder, and JSON.parse. All three implementations share a bounded body reader. Akashi also encodes the URL components and headers and copies request and response bytes across the Wasm boundary. The comparison uses successful inputs because the implementations differ in their URL, header, and JSON rejection rules.
 
-## 排除 HTTP 的測試
+The two Akashi builds share routing, the JS adapter, rustc options, and the request ABI. The Rust-only build compiles all four JSON functions with rustc. The hybrid imports them from a Rattle-generated module. The first three routes never call these functions, so their timing differences do not isolate MIR performance.
 
-[Node 測試](dispatch.js) 先把輸入放進 Wasm，反覆呼叫 `dispatch`。包含路由與輸出序列化，排除 HTTP、請求編碼與 JS 複製。兩版的簡單請求各約 0.08 到 0.12 µs。數字陣列的五批平均耗時取中位數後，混合版為 34.04 µs，Rust 單模組為 17.12 µs。這能看出函式分拆和程式碼產生策略的合計影響，無法單獨估出跨模組呼叫的成本。Node 與 workerd 的結果不可直接相減。
+The JSON case uses an array of 2,048 single-digit numbers to stress state transitions. Hybrid throughput was 20% lower than the Rust-only build. Other payload shapes need separate measurements.
 
-下一步值得實驗的是讓同一個 Wasm 模組處理整段輸入，與單模組 Rust 對照。若要評估實際上線收益，應加入代表性資料、流量分布、冷啟動和部署後的 CPU 數據。
+## Dispatch without HTTP
 
-## 記憶體
+The [Node.js test](dispatch.js) keeps input bytes in Wasm memory and calls dispatch repeatedly. This includes routing and serialization but excludes HTTP and JS copies. Both builds averaged about 0.08 to 0.12 µs on the simple routes. For the numeric array, the median of five batch averages was 34.04 µs for the hybrid and 17.12 µs for Rust alone. This measures the combined effect of module boundaries and code generation. It cannot isolate the cost of a single cross-module call. The Node.js and workerd timings are independent measurements.
 
-| 本機 workerd 行程，MiB | Hono JS | Rust 單模組 | 混合版 |
+## Memory
+
+| Local workerd process, MiB | Hono JS | Rust only | Hybrid |
 | --- | ---: | ---: | ---: |
-| 監聽後 RSS | 56.98 | 58.46 | 58.04 |
-| 全程峰值 RSS | 173.54 | 169.93 | 168.30 |
-| 結束前 private clean + dirty | 170.59 | 166.99 | 165.35 |
+| RSS after startup | 56.98 | 58.46 | 58.04 |
+| Peak RSS | 173.54 | 169.93 | 168.30 |
+| Final private clean + dirty | 170.59 | 166.99 | 165.35 |
 
-以上來自 Linux `/proc`，排除獨立的 Go 用戶端，但包含 workerd、V8、共享頁及記憶體回收時機的影響。峰值相差約 5.2 MiB，僅憑這組數字無法判定單一 isolate 或每次請求能省多少記憶體。主執行緒 CPU 取自 `/proc/PID/schedstat`，不含背景執行緒，不能視為 Cloudflare 計費數據。
+Linux procfs measures the entire workerd process, excluding the Go client. The readings include V8, shared pages, and the effects of garbage collection. The 5.2 MiB peak difference cannot establish per-request or per-isolate savings. Main-thread CPU comes from /proc/PID/schedstat. It excludes background threads and cannot predict Cloudflare billing.
 
-另外可直接觀察 Wasm 線性記憶體。將範例堆疊從 1 MiB 調至 128 KiB 後，初始值由 17 頁降至 3 頁（192 KiB）。兩個 Akashi 版本跑完測試案例後為 4 頁，接著處理 64 KiB body 時成長到 6 頁（384 KiB），同一輸入再呼叫 10,000 次仍為 6 頁。這是線性記憶體容量，並非存活的配置量。更深遞迴或新增 handler 前要重測堆疊。純量 `grammar.wasm` 和 `status.wasm` 不需要線性記憶體。
+Reducing the example stack from 1 MiB to 128 KiB brought initial Wasm memory from 17 pages to three (192 KiB). Both Akashi builds grew to four pages after the dispatch cases and six pages (384 KiB) after a 64 KiB body. Capacity stayed at six pages for 10,000 more calls with that input. Capacity does not measure live allocations. Retest stack space before adding deeper recursion or new handlers. The scalar grammar and status modules use no linear memory.
 
-## 重現與原始資料
+## Reproduce
 
-本機 Linux x86-64，Ryzen AI MAX+ 395，workerd 2026-12-16，Node 26.13.1，rustc 1.99.1，Go 1.27.3。測量本機 HTTP/1.1 keep-alive，無 TLS、外部網路或 Wrangler proxy，未固定 CPU 核心。這是小型可行性測試，沒有正式流量的統計保證。
+The reference runs used x86-64 Linux, Ryzen AI MAX+ 395, workerd 2026-12-16, Node.js 26.13.1, rustc 1.99.1, and Go 1.27.3. The load generator used local HTTP/1.1 keep-alive without TLS, CPU pinning, or the Wrangler proxy. These tests do not measure production traffic, edge latency, or cold starts.
 
 ```sh
 npm run bench
-# 或以較小的樣本檢查工具
+# Run a smaller sample to check the tools.
 ROUNDS=1 COUNT=1000 CLIENTS=4 npm run bench
 ```
 
-需要 [Worker 建置環境](../README.md)、Linux procfs 及 Go。可透過 `GO` 指定執行檔。[執行腳本](run.py) 和 [HTTP 用戶端](load.go) 將新結果寫入 `build/http.json`，獨立測試寫入 `build/dispatch.json`。本次報告對應 [HTTP 三輪資料](results/http.json) 與 [dispatch 五批資料](results/dispatch.json)。
+Install the [Worker prerequisites](../README.md#akashi-worker), Go, and Linux procfs. Set GO to select a Go executable. The [runner](run.py) and [client](load.go) write build/http.json. The Node.js test writes build/dispatch.json. See the [three HTTP rounds](results/http.json) and [five dispatch batches](results/dispatch.json) for the recorded data.
