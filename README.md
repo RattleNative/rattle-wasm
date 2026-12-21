@@ -50,7 +50,7 @@ The scalar backend supports `bool`, `u8`, `u16`, and `u32` as Wasm i32 values. U
 
 Use [the memory ABI](examples/router/README.md#memory-abi) for functions that work with slices or return multiple fields. The public ABI passes addresses. Internally, the compiler keeps scalars in Wasm locals and passes eligible aggregates of up to four aligned 64-bit words as multiple Wasm values. It can also keep byte arrays of length 1, 2, 4, or 8 in a single word, read little-endian unsigned integers, and lower overlapping and nonoverlapping byte copies to `memory.copy`. A call to `core::panicking::abort` traps without printing a native diagnostic. Other layouts and addressable storage still use linear memory. The backend omits redundant masks when it can bound an unsigned result within a straight-line sequence.
 
-The memory backend also supports repeated byte arrays, strict unsigned shifts, alignment queries, and counting trailing zeros in a u64. Its byte SIMD subset covers 16, 32, and 64 lanes with array conversion, splat, bitwise OR, unsigned greater-than-or-equal, equality, and bitmask extraction. Wider vectors use multiple 128-bit Wasm operations.
+The memory backend also supports repeated byte arrays, strict unsigned shifts, alignment queries, and counting trailing zeros in a u64. Its byte SIMD subset covers 16, 32, and 64 lanes with array conversion, splat, bitwise OR, unsigned greater-than-or-equal, equality, and bitmask extraction. The compiler keeps these vectors, their masks, and matching byte arrays in one to four Wasm `v128` locals. Calls can pass and return those values directly. The external ABI still uses addresses. Modules that use this lowering require a runtime with Wasm SIMD support.
 
 **Proof boundary.** The MIR emitted by `rattle mir` has no attached proof. Rattle's [backend theorem](https://github.com/relationalproof/rattle/blob/5584ef617bb750a2ec46247d2822e75f1314264c/rattle/compiler/backend/refinement/README.md) covers its x86-64 Linux model. It does not cover this backend, the Rust compatibility build, or the JavaScript ABI. The status example has separate source contracts and an [AnTT proof script](examples/status/proofs/Lib.antt).
 
@@ -88,14 +88,14 @@ The [response example](examples/response/README.md) compiles the lookup and JSON
 
 ## Direct JSON validation Worker
 
-The [validator](examples/json/README.md) compiles Akashi's UTF-8 and JSON checks directly from Rattle MIR. It handles one document or a batch of JSON Lines in one call using a single 64 KiB Wasm page. It requires the SDK and Akashi. Run `npm run dev:json` and send up to 32,728 bytes per request.
+The [validator](examples/json/README.md) uses a Rattle SIMD scanner for dense number arrays and long plain ASCII strings. Other inputs use Akashi's UTF-8 and JSON checks compiled directly from Rattle MIR. It handles one document or a batch of JSON Lines in one call using a single 64 KiB Wasm page. It requires the SDK and Akashi. Run `npm run dev:json` and send up to 32,728 bytes per request.
 
 ```sh
 curl -i --data-binary '{"ok":true}' http://localhost:8787/valid-json
 printf '%s\n' 'true' '[01]' '{}' | curl -i --data-binary @- http://localhost:8787/batch
 ```
 
-The batch returns `{"records":3,"valid":2,"firstInvalid":2}`. See the [performance study](bench/json/README.md) for the effect of malformed records on throughput and CPU time.
+The batch returns `{"records":3,"valid":2,"firstInvalid":2}`. See the [performance study](bench/json/README.md) for comparisons against Akashi, Hono, and plain JS, including inputs that fall back to the original grammar.
 
 ## Akashi Worker
 

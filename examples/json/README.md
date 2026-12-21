@@ -1,6 +1,6 @@
 # JSON validation on Workers
 
-Use this Worker to check a UTF-8 document or count valid JSON Lines records. The two endpoints share one import-free Wasm module. The [build script](../../tools/json.sh) stages a copy of Akashi, adds [a batch function](batch.rt), and compiles both exports from Rattle MIR. Akashi's validator, grammar, and UTF-8 checks stay intact. The Worker needs a runtime with Wasm SIMD support.
+Use this Worker to check a UTF-8 document or count valid JSON Lines records. The two endpoints share one import-free Wasm module. The [build script](../../tools/json.sh) stages a copy of Akashi, adds [a scanner](scan.rt) and [a batch function](batch.rt), and compiles both exports from Rattle MIR. It leaves the Akashi checkout unchanged. The Worker needs a runtime with Wasm SIMD support.
 
 ## Run locally
 
@@ -31,8 +31,22 @@ Both endpoints reject bodies over 32,728 bytes with 413, including fragmented bo
 
 ## Execution and tests
 
-The [Fetch adapter](fetch.js) finishes reading the bounded body before it borrows shared Wasm memory. The [binding](binding.js) copies the bytes once into the module, calls one synchronous export, and reads the result before the next request can reuse the buffer. The batch function finds LF bytes in 32-byte blocks with SIMD, processes leftover bytes individually, and calls Akashi for each record inside Wasm.
+The [Fetch adapter](fetch.js) finishes reading the bounded body before it borrows shared Wasm memory. The [binding](binding.js) copies the bytes once into the module, calls one synchronous export, and reads the result before the next request can reuse the buffer. The batch function finds LF bytes in 32-byte blocks with SIMD, processes leftover bytes individually, and calls the scanner for each record inside Wasm.
+
+The HTTP endpoints and `bindJson` API are unchanged. Direct Wasm callers should use `akashi::scan::valid_json` in place of `akashi::body::valid_json`. The batch export remains `akashi::batch::summarize`. Both functions keep the same address-based ABI. The original validator remains available internally. Exporting both paths in a single module slowed down the fallback in local tests, so the benchmark builds a separate control.
 
 The compact module starts with one 64 KiB page. Its upper half holds 24 bytes of output, a 16-byte slice descriptor, and the input. The three result fields are little-endian 64-bit counts. The input limit keeps every count within the low 32 bits. The page size excludes JavaScript buffers, compiled code, and runtime memory.
 
-Run `npm run test:json` with the Rattle build tree to compare against native x86-64 Rattle. The [tests](../../test/json.test.js) also compile the original validator without the optimizer using the two-page ABI, exercise line boundaries, and send fragmented and concurrent requests through workerd. See the [benchmark](../../bench/json/README.md) for comparisons with Hono and plain JavaScript.
+### How the scanner decides
+
+The scanner specializes two kinds of complete JSON documents. It checks the opening and closing byte and requires at least 32 interior bytes for a vector load. A short input, whitespace around the document, or an unsupported token takes the regular Akashi path.
+
+- **Flat number arrays.** The scanner classifies 32 bytes at a time. Bit zero stands for the first byte. A comma must follow a digit. A minus sign can follow an array opener, a comma, or an exponent marker. A plus sign can follow only an exponent marker. The scanner rejects leading zeros in integer parts and requires a digit at the end. The allowed alphabet is ASCII, so these arrays already satisfy UTF-8 validation.
+- **Decimal points and exponents.** The scanner requires a preceding digit for each point and exponent marker. To detect a second point or a point after an exponent, it adds the point and exponent bits to a bitmask of non-comma positions. Each marker starts a carry that stops at the next comma. XOR with the two operands leaves the incoming carry at each position. A second mask tracks exponents alone. The scanner keeps both carries between blocks. It overlaps the final load with the preceding block and shifts out already processed lanes.
+- **Plain strings.** A quote, backslash, control byte, or non-ASCII byte sends the whole document to Akashi for escape, grammar, and UTF-8 handling. For an otherwise ordinary string the scanner only needs to check the interior. Rechecking an overlapping tail cannot change the answer.
+
+These checks are specific to validation. They do not convert digits to numbers or produce a syntax tree. If an unsupported byte appears near the end of a document, the fallback can scan much of the same input again. The scanner is tested against native Akashi and carries no formal equivalence proof.
+
+### Verification
+
+Run `npm run test:json` with the Rattle build tree to compare against native x86-64 Rattle. The [tests](../../test/json.test.js) also compile both the scanner and the original validator without optimization using the two-page ABI. They exercise numeric transitions across block boundaries, every possible replacement byte at selected offsets, fragmented requests, and workerd concurrency. See the [benchmark](../../bench/json/README.md) for comparisons with Hono and plain JavaScript.
