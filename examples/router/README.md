@@ -28,19 +28,21 @@ Review the account and [Worker name](../../wrangler.router.jsonc) before publish
 The SDK command behind the build is equivalent to the following invocation with the default checkout path.
 
 ```sh
-build/sdk/rattle-wasm --memory ../hono/src/lib.rt akashi build/router.wasm router::lookup
+build/sdk/rattle-wasm --compact ../hono/src/lib.rt akashi build/router.wasm router::lookup
 ```
 
 The [memory backend](../../backend/memory.rt) preserves the Rattle compiler's x86-64 layouts in wasm32 memory. Each exported function takes an i32 address for the result followed by one i32 address per argument. Each address points to storage for the entire value. All stored integers and pointers use little-endian byte order. The raw ABI assumes trusted callers, valid Rattle values, aligned and in-bounds storage, and valid source lifetimes. It does not validate arbitrary descriptors.
 
-| Byte range | Use |
-| --- | --- |
-| 0–1,023 | Reserved |
-| 1,024–16,383 | Fixed-size read-only scalar arrays |
-| 16,384–65,535 | Downward-growing stack. Each internal call receives the current stack pointer by value. |
-| 65,536–131,071 | Host storage for arguments, result, route table, patterns, and the current path |
+The example uses the compact profile. Both profiles reserve bytes 0–1,023 and use bytes 1,024–16,383 for static data. Internal calls pass a downward-growing stack pointer by value.
 
-The module declares two initial pages and a maximum of 256. The example uses the initial pages only. The compiler rejects frames larger than 48 KiB and limits the module to 512 function instances. Runtime stack exhaustion traps. The frontend's proofs and x86-64 backend theorem do not establish correctness of this Wasm implementation.
+| Option | Initial pages | Stack | Host storage | First host byte |
+| --- | ---: | ---: | ---: | ---: |
+| `--compact` | 1 | 16 KiB | 32 KiB | 32,768 |
+| `--memory` | 2 | 48 KiB | 64 KiB | 65,536 |
+
+The compact profile exports its first host byte as the immutable i32 global `__input_base`. The adapter supports both layouts. Host storage holds the input descriptors, result, route table, patterns, and current path. Allow 56 bytes for the result and descriptors, 48 per route, and the UTF-8 byte lengths of the prefixes, patterns, and path. The adapter rejects oversized input. Use `--memory` if the table needs more space.
+
+Both modules declare a maximum of 256 pages. The adapter uses only the initial pages. The compiler rejects frames larger than the selected stack and limits each module to 512 function instances. Runtime stack exhaustion traps. The frontend's proofs and x86-64 backend theorem do not establish correctness of this Wasm implementation.
 
 ## Adapter layout
 
@@ -53,5 +55,11 @@ The [adapter](router.js) passes `lookup(result, routes, path)`. These layouts de
 | Lookup result | 24 | Handler ID at 0, capture pointer at 8, byte length at 16. A zero pointer indicates a miss. |
 
 The four kind tags are 0 for exact, 1 for a single parameter, 2 for wildcard, and 3 for a segment pattern. The first matching entry wins. The capture borrows the request bytes. The adapter decodes it synchronously before the next call reuses the input buffer. The JS interface accepts nonnegative safe integers for handler IDs.
+
+## Optional route index
+
+Use `createRouter(module, entries, { indexed: true })` for large tables with many different literal first path segments. The adapter groups absolute ASCII prefixes by first segment during initialization and retains registration order within each group. A match consumes an entire literal prefix followed by a slash or the end of the path. Entries in a different group therefore cannot match. A missing key returns a miss in JS. Otherwise the original Wasm lookup receives the selected range.
+
+Empty, relative, or non-ASCII prefixes disable filtering for the whole table. Tables with a single group also use linear lookup. The default four-route Worker leaves the index off. The [large-table benchmark](../../bench/lookup/README.md) enables it. This adapter index is separate from Akashi's radix tree.
 
 See [native differential tests](../../test/router.test.js) and [local HTTP results](../../bench/README.md#direct-mir-routing).

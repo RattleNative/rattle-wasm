@@ -46,7 +46,7 @@ The scalar backend supports `bool`, `u8`, `u16`, and `u32` as Wasm i32 values. U
 
 ## Direct router Worker
 
-The [memory backend](backend/memory.rt) supports a subset of MIR with slices, aggregate layouts, enum tags, statically resolved trait calls, and byte comparisons. Pass `--memory` before the crate root to select the [address-based ABI](examples/router/README.md#memory-abi). This preserves 64-bit Rattle layouts in wasm32 linear memory. The default scalar ABI is unchanged.
+The [memory backend](backend/memory.rt) supports a subset of MIR with slices, aggregate layouts, enum tags, statically resolved trait calls, and byte comparisons. Pass `--compact` (one initial page) or `--memory` (two initial pages) before the crate root to select the [address-based ABI](examples/router/README.md#memory-abi). This preserves 64-bit Rattle layouts in wasm32 linear memory. The default scalar ABI is unchanged.
 
 With [Akashi](https://github.com/relationalproof/akashi/tree/74d79b03fa2d20912eece099c9df1e67c092145b) at `../hono` or `$AKASHI`, run the following after SDK setup.
 
@@ -111,6 +111,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:worker` | [Native Rattle comparison](test/native.rt) of 131,584 input combinations and eight HTTP responses, plus [Worker tests](test/worker.test.js) for headers, UTF-8, JSON, concurrency, and request limits. Requires the Rattle build tree and Akashi. |
 | `npm test` | All three suites. |
 | `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, Fetch adapter, and body reader. Excludes Rattle, Wasm, and code running inside workerd. |
+| `npm run bench:lookup` | [Lookup costs and retained heap](bench/lookup/README.md) with Hono, direct MIR, and a rustc Wasm control. Requires the compatibility build prerequisites. |
+| `npm run bench:large` | Rotating HTTP requests across 256 routes with both Hono routers and indexed Wasm. Requires Go and Linux procfs. |
 | `npm run bench:router` | Direct Akashi and Hono routing with the same Fetch adapter. Requires Go and Linux procfs. |
 | `bazel build //examples/status` | Separate source verification with Bazel 9.3.1 and the checkout at `../rattle/rattle`. |
 | `npm run bench` | [Local throughput, latency, CPU, and memory](bench/README.md) with Go and Linux procfs. |
