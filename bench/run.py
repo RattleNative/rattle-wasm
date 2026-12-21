@@ -59,7 +59,7 @@ def config(name):
         entry = ROOT / f"bench/{name}.js"
     sp.run([BIN / "esbuild", entry, "--format=esm", "--bundle", "--external:*.wasm",
             "--log-level=warning", f"--outfile={OUT}/{name}.js"], check=True)
-    wasm = {"direct": ["router"], "indexed": ["router"], "mixed": ["grammar", "akashi"],
+    wasm = {"stages": ["router"], "direct": ["router"], "indexed": ["router"], "mixed": ["grammar", "akashi"],
             "previous": ["grammar", "akashi"], "rust": ["rust"], "linked": ["linked"]}.get(name, [])
     main = "examples/router/worker.js" if SUITE != "app" else "worker/index.js"
     modules = [f'(name = "{main}", esModule = embed "{name}.js")']
