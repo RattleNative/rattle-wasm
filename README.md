@@ -88,14 +88,14 @@ The [response example](examples/response/README.md) compiles the lookup and JSON
 
 ## Direct JSON validation Worker
 
-The [validator](examples/json/README.md) uses a Rattle SIMD scanner for dense number arrays and long plain ASCII strings. Other inputs use Akashi's UTF-8 and JSON checks compiled directly from Rattle MIR. It handles one document or a batch of JSON Lines in one call using a single 64 KiB Wasm page. It requires the SDK and Akashi. Run `npm run dev:json` and send up to 32,728 bytes per request.
+The [validator](examples/json/README.md) uses SIMD to locate structural characters, skip ordinary string content, and validate numeric arrays with or without whitespace. It reuses Akashi's grammar transitions for nested objects, arrays, and escaped strings. It handles one document or a batch of JSON Lines in one call using a single 64 KiB Wasm page. It requires the SDK and Akashi. Run `npm run dev:json` and send up to 32,728 bytes per request.
 
 ```sh
 curl -i --data-binary '{"ok":true}' http://localhost:8787/valid-json
 printf '%s\n' 'true' '[01]' '{}' | curl -i --data-binary @- http://localhost:8787/batch
 ```
 
-The batch returns `{"records":3,"valid":2,"firstInvalid":2}`. See the [performance study](bench/json/README.md) for comparisons against Akashi, Hono, and plain JS, including inputs that fall back to the original grammar.
+The batch returns `{"records":3,"valid":2,"firstInvalid":2}`. See the [performance study](bench/json/README.md) for comparisons against Akashi, Hono, and plain JS, including nested sensor data and escaped UTF-8.
 
 ## Akashi Worker
 
@@ -159,6 +159,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm test` | All five suites. |
 | `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response and JSON bindings, Fetch adapters, body reader, byte binding, and pagination binding. Excludes Rattle, Wasm, and code running inside workerd. |
+| `npm run bench:json:paired` | Adds the earlier scanner from Git revision `29364f5` to the JSON comparison. |
 | `npm run bench:lookup` | [Lookup costs and retained heap](bench/lookup/README.md) with Hono, direct MIR, and a rustc Wasm control. Requires the compatibility build prerequisites. |
 | `npm run bench:large` | Rotating HTTP requests across 256 routes with both Hono routers and indexed Wasm. Requires Go and Linux procfs. |
 | `npm run bench:router` | Direct Akashi and Hono routing with the same Fetch adapter. Requires Go and Linux procfs. |

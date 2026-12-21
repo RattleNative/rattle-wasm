@@ -39,14 +39,25 @@ The compact module starts with one 64 KiB page. Its upper half holds 24 bytes of
 
 ### How the scanner decides
 
-The scanner specializes two kinds of complete JSON documents. It checks the opening and closing byte and requires at least 32 interior bytes for a vector load. A short input, whitespace around the document, or an unsupported token takes the regular Akashi path.
+The [scanner](scan.rt) keeps two 32-bit masks for the block it is processing. It never allocates a list of offsets for the whole document. Inputs shorter than 32 bytes use the original Akashi validator, except for short unescaped ASCII strings that the scanner can validate directly.
 
-- **Flat number arrays.** The scanner classifies 32 bytes at a time. Bit zero stands for the first byte. A comma must follow a digit. A minus sign can follow an array opener, a comma, or an exponent marker. A plus sign can follow only an exponent marker. The scanner rejects leading zeros in integer parts and requires a digit at the end. The allowed alphabet is ASCII, so these arrays already satisfy UTF-8 validation.
-- **Decimal points and exponents.** The scanner requires a preceding digit for each point and exponent marker. To detect a second point or a point after an exponent, it adds the point and exponent bits to a bitmask of non-comma positions. Each marker starts a carry that stops at the next comma. XOR with the two operands leaves the incoming carry at each position. A second mask tracks exponents alone. The scanner keeps both carries between blocks. It overlaps the final load with the preceding block and shifts out already processed lanes.
-- **Plain strings.** A quote, backslash, control byte, or non-ASCII byte sends the whole document to Akashi for escape, grammar, and UTF-8 handling. For an otherwise ordinary string the scanner only needs to check the interior. Rechecking an overlapping tail cannot change the answer.
+- **Outside a string**, the mask marks braces, brackets, commas, colons, quotes, backslashes, spaces, and control bytes. Counting trailing zeros locates the next boundary. Akashi's atom validator checks the intervening bytes. Its structural state machine checks punctuation and maintains a stack of up to 64 closing delimiters. A raw NUL is invalid even though Akashi internally uses token zero to represent a validated atom.
+- **Inside a string**, only quotes, backslashes, and control bytes matter. This mask ignores punctuation in the string. For an escape, the scanner advances through Akashi's string states until it returns to ordinary text or rejects the input. This includes escaped quotes, Unicode escapes, and required surrogate pairs. A complete block of ordinary string bytes needs no further processing.
+- **At an array opener**, the scanner can validate an entire numeric array at once. At the root it tries the full interior directly. In a larger document, it first looks for a closing bracket before any quote or nested opener. The opening bracket must already have passed Akashi's depth and grammar checks. The scanner skips to the following token only after validating the entire array. For mixed contents it continues with the structural index.
+- **At the end of a block**, the next load can overlap the last one to keep all reads in bounds. Shifting the mask discards previously consumed lanes. If the scanner sees a non-ASCII byte, it checks the complete document with Rattle's UTF-8 validator. An escape or numeric leaf can jump over blocks only after confirming that the skipped bytes are ASCII.
 
-These checks are specific to validation. They do not convert digits to numbers or produce a syntax tree. If an unsupported byte appears near the end of a document, the fallback can scan much of the same input again. The scanner is tested against native Akashi and carries no formal equivalence proof.
+The [build script](../../tools/json.sh) makes four private Akashi functions visible inside the temporary crate. It changes the visibility of `atom`, `step`, `space`, and `string_step` and preserves their implementations. A change to those interfaces may require updating this integration.
+
+### Numeric arrays
+
+The number path classifies 32 bytes at a time. Bit zero stands for the first byte. A comma must follow a digit, allowing intervening JSON whitespace. A minus sign may start a number or follow an exponent marker. A plus sign may follow only an exponent marker. The scanner rejects leading zeros in integer parts and requires a digit at the end of each number.
+
+To detect repeated decimal points or points after an exponent, the scanner adds marker bits to a mask of non-comma positions. Each marker starts a carry that stops at the next comma. XOR with the two operands leaves the incoming carry at each position. A second mask tracks exponents alone. Both carries survive block boundaries.
+
+The same operation carries a preceding digit or comma across spaces, tabs, CR, and LF. Whitespace after a digit ends that number. For example, `[1 , -2]` is valid, while `[1 2]`, `[- 2]`, and `[1e +2]` are invalid. An empty array may contain only whitespace.
+
+These checks validate syntax without converting digits to numbers or building a syntax tree. The scanner has no formal equivalence proof.
 
 ### Verification
 
-Run `npm run test:json` with the Rattle build tree to compare against native x86-64 Rattle. The [tests](../../test/json.test.js) also compile both the scanner and the original validator without optimization using the two-page ABI. They exercise numeric transitions across block boundaries, every possible replacement byte at selected offsets, fragmented requests, and workerd concurrency. See the [benchmark](../../bench/json/README.md) for comparisons with Hono and plain JavaScript.
+Run `npm run test:json` with the Rattle build tree to compare against native x86-64 Rattle. The [tests](../../test/json.test.js) also compile both the scanner and the original validator without optimization using the two-page ABI. They exercise block boundaries, every possible replacement byte at selected offsets, nested and escaped documents, fragmented requests, and workerd concurrency. A seeded test compares 10,000 generated documents and 100,000 individual byte mutations with the original Akashi validator. See the [benchmark](../../bench/json/README.md) for comparisons with Hono and plain JavaScript.

@@ -1,6 +1,6 @@
 # Local Workers benchmarks
 
-The [JSON validation study](json/README.md) compares Hono, plain JavaScript, original Akashi, and a SIMD scanner on single documents and batches of 256 records. It separates the cost of validation from full HTTP requests and measures inputs that use the fallback parser.
+The [JSON validation study](json/README.md) compares Hono, plain JavaScript, original Akashi, and two versions of the SIMD scanner on single documents and batches of 256 records. It measures how structural indexing affects validation, end-to-end HTTP throughput, CPU time, and memory.
 
 See the [direct JSON response comparison](response.md) for Rattle serialization and the [Fetch and linked Wasm study](fetch.md) for the current compatibility Worker, memory measurements, and stage timings. The [backend study](backend.md) compares generated code across Akashi and three standalone examples. The results below document earlier versions.
 
