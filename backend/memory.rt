@@ -293,6 +293,9 @@ impl<'a, 'b> Frame<'a, 'b> {
             Rvalue::Operand(op) | Rvalue::Cast(_, _, op) | Rvalue::TruncatingCast(_, _, op) =>
                 self.upper(*op, bounds),
             Rvalue::Unary(UnaryOp::Not, Ty::Bool, _) => 1,
+            // AddressOf always produces a zero-extended wasm32 address.
+            // A following load or store can reuse that proof.
+            Rvalue::AddressOf(_) | Rvalue::StaticPointer(_) |
             Rvalue::VariantOf(_) | Rvalue::VariantAt(_) => u32::MAX as u64,
             Rvalue::Binary(op, _, a, b) => {
                 let x = self.upper(*a, bounds);
@@ -410,14 +413,16 @@ impl<'a, 'b> Frame<'a, 'b> {
             .ok_or_else(|| "no such field".into())
     }
 
-    fn place(&mut self, place: Place) -> Result<(String, Concrete), String> {
+    fn place(&mut self, place: Place, bounds: &[u64]) -> Result<(String, Concrete), String> {
         let mut ty = self.env.resolve(place.ty).map_err(|_| "unknown place")?;
         let mut ptr = self.scalar(place.pointer)?;
+        let mut upper = self.upper(place.pointer, bounds);
         for projection in place.projections {
             match projection {
                 Projection::Field(v, i) => {
                     let (off, inner) = self.field(ty, v, i)?;
                     ty = inner;
+                    upper = upper.saturating_add(off);
                     ptr = format!("(i64.add {ptr} (i64.const {off}))");
                 }
                 Projection::Further(op) | Projection::Element(op) => {
@@ -428,10 +433,16 @@ impl<'a, 'b> Frame<'a, 'b> {
                         ty = elem;
                     }
                     let size = self.module.types.layout(ty).map_err(|_| "unknown stride")?.size();
+                    upper = upper.saturating_add(self.upper(op, bounds).saturating_mul(size));
                     ptr = format!("(i64.add {ptr} (i64.mul {} (i64.const {size})))", self.scalar(op)?);
                 }
                 Projection::Unaligned => {}
             }
+        }
+        // Only omit narrowing checks. Wasm still checks memory accesses,
+        // and an added field offset or dynamic index may need a new guard.
+        if upper <= u32::MAX as u64 {
+            return Ok((format!("(i32.wrap_i64 {ptr})"), ty));
         }
         self.module.needs_address_check = true;
         Ok((format!("(call $addr {ptr})"), ty))
@@ -456,14 +467,14 @@ impl<'a, 'b> Frame<'a, 'b> {
         Ok(expr)
     }
 
-    fn assign(&mut self, slot: Slot, value: Rvalue, upper: u64) -> Result<(), String> {
+    fn assign(&mut self, slot: Slot, value: Rvalue, upper: u64, bounds: &[u64]) -> Result<(), String> {
         let expr = match value {
             Rvalue::StaticPointer(id) => format!("(i64.const {})", self.module.data(id)?),
             Rvalue::Load(place) => {
-                let src = self.place(place)?.0;
+                let src = self.place(place, bounds)?.0;
                 return self.read_at(slot, &src);
             }
-            Rvalue::AddressOf(place) => format!("(i64.extend_i32_u {})", self.place(place)?.0),
+            Rvalue::AddressOf(place) => format!("(i64.extend_i32_u {})", self.place(place, bounds)?.0),
             Rvalue::AlignOf(ty) => {
                 let ty = self.env.resolve(ty).map_err(|_| "unknown type")?;
                 let align = self.module.types.layout(ty).map_err(|_| "unknown alignment")?.align();
@@ -526,7 +537,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                 }
             }
             Rvalue::VariantAt(place) => {
-                let (ptr, ty) = self.place(place)?;
+                let (ptr, ty) = self.place(place, bounds)?;
                 self.variant(ty, TagSource::Address(ptr))?
             }
             Rvalue::Extract(Operand::Copy(n), v, i) => {
@@ -759,8 +770,14 @@ impl<'a, 'b> Frame<'a, 'b> {
         while let Some(stmt) = body.next() {
             if let Statement::Assign(n, value) = stmt {
                 let upper = self.bound(&value, &bounds);
-                self.assign(self.slots[n as usize], value, upper)?;
+                self.assign(self.slots[n as usize], value, upper, &bounds)?;
                 bounds[n as usize] = upper;
+                continue;
+            }
+            if let Statement::Store(place, op) = stmt {
+                let dst = self.place(place, &bounds)?.0;
+                self.write(&dst, op)?;
+                bounds.fill(u64::MAX);
                 continue;
             }
             bounds.fill(u64::MAX);
@@ -821,10 +838,6 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let dst = self.slots[n as usize];
                     self.set(dst, &format!("(i64.extend_i32_u {})", tmp.addr()), u64::MAX)?;
                     self.body(inner, depth)?;
-                }
-                Statement::Store(place, op) => {
-                    let dst = self.place(place)?.0;
-                    self.write(&dst, op)?;
                 }
                 Statement::Switch(test, arms, otherwise) => {
                     let test = self.scalar(test)?;

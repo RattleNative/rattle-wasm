@@ -19,3 +19,16 @@ pub fn overwrite(out: &mut [u8], input: &[u8]) {
 pub fn move_bytes(bytes: &mut [u8], start: usize, end: usize, target: usize) {
     bytes.copy_within(start..end, target);
 }
+
+pub fn read_at(bytes: &[u8], index: usize) -> u8 {
+    bytes[index]
+}
+
+pub fn write_at(bytes: &mut [u8], index: usize, value: u8) {
+    bytes[index] = value;
+}
+
+pub fn selected(left: &[u8], right: &[u8], index: usize, second: bool) -> u8 {
+    let bytes = if second { right } else { left };
+    bytes[index]
+}

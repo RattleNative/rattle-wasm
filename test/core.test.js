@@ -105,6 +105,54 @@ function checkSegment(mod) {
   }
 }
 
+test("indexed loads and stores narrow once and still trap on invalid addresses", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-addresses-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "pointers.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/slice.rt", "sample", out,
+      "read_at", "write_at", "selected"]);
+    const wat = readFileSync(join(dir, "pointers.wat"), "utf8");
+    assert.match(wat, /\(i64\.load8_u \(i32\.wrap_i64 \(local\.get/);
+    assert.match(wat, /\(i64\.store8 \(i32\.wrap_i64 \(local\.get/);
+    assert.equal((wat.match(/\(call \$addr \(i64\.add/g) ?? []).length, 3);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const view = new DataView(api.memory.buffer);
+    const base = api.__input_base.value;
+    const target = view.byteLength - 1;
+    const put = (offset, value) => view.setBigUint64(base + offset, BigInt(value), true);
+    const read = () => api["sample::read_at"](base + 48, base, base + 32);
+    const write = () => api["sample::write_at"](base + 48, base, base + 32, base + 40);
+    const select = () => api["sample::selected"](base + 48, base, base + 16, base + 32, base + 41);
+    put(0, target - 1);
+    put(8, 2);
+    put(16, 2 ** 32 + target - 1);
+    put(24, 2);
+    put(32, 1);
+    view.setUint8(base + 40, 173);
+    write();
+    read();
+    assert.equal(view.getUint8(base + 48), 173);
+    view.setUint8(base + 41, 1);
+    assert.throws(select, WebAssembly.RuntimeError);
+    view.setUint8(base + 41, 0);
+    select();
+    assert.equal(view.getUint8(base + 48), 173);
+    view.setUint8(base + 40, 99);
+    for (const [pointer, length, index] of [
+      [target, 1, 1], [target, 2, 1], [2 ** 32 + target, 1, 0],
+      [2 ** 32 - 1, target + 2, target + 1],
+    ]) {
+      put(0, pointer);
+      put(8, length);
+      put(32, index);
+      assert.throws(read, WebAssembly.RuntimeError);
+      assert.throws(write, WebAssembly.RuntimeError);
+      assert.equal(view.getUint8(target), 173);
+    }
+  }
+});
+
 test("slice equality handles short and block comparisons at the end of memory", t => {
   const dir = mkdtempSync(join(tmpdir(), "rattle-equal-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
