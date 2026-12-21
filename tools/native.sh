@@ -17,11 +17,4 @@ sed -E -i 's/^fn (advance|string_step|marker|space)\(/pub(crate) fn \1(/' "$out/
     printf '    routes::register(&mut app);\n    app.compile()\n}\n'
     cat "$root/test/native.rt"
 } >"$out/main.rt"
-cd "${RATTLE:-$root/../rattle/rattle}"
-lib=core,os,access,heap,global,alloc,std
-flags=(--library-crates "$lib" --crate-name akashi)
-build/rattle object --baseline "${flags[@]}" --output "$out/akashi.object" \
-    --interface build/stage5/core.interface --codegen-interface build/stage5/core.codegen-interface \
-    --interface build/stage5/std.interface --codegen-interface build/stage5/std.codegen-interface "$out/main.rt"
-build/rattle link --unproved "${flags[@]}" --output "$out/oracle" \
-    build/stage5/{core,os,access,heap,global,alloc,std}.object "$out/akashi.object"
+bash "$root/tools/link-oracle.sh" "$out" akashi
