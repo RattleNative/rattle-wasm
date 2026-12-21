@@ -1,5 +1,7 @@
 # One-pass latency statistics
 
+This trial used [8cbf701](https://github.com/RattleNative/rattle-wasm/tree/8cbf701). See the [nested upload trial](nested.md) for the revised scanner.
+
 The [latency report](../../examples/reports/latency.rt) computes count, sum, minimum, and maximum in one scan. On Cloudflare, the Wasm Worker used **54% to 58% less mean CPU time** than the single-pass Hono control on 1 MiB uploads. Client latency changed direction between runs. Locally the specialized matcher won on flat records, while JavaScript was faster on the nested fixture.
 
 ## Cloudflare Workers

@@ -120,7 +120,7 @@ The [reports Worker](examples/reports/README.md) shares one Wasm page across sev
 crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"duration_ms");
 ```
 
-Run `npm run dev:reports` with the same Akashi setup. See [how to add a route](examples/reports/README.md#add-a-report) and the [Hono and Wasm comparison on Cloudflare](bench/events/stats.md).
+Run `npm run dev:reports` with the same Akashi setup. See [how to add a route](examples/reports/README.md#add-a-report) and the Cloudflare comparisons against Hono for [flat records](bench/events/stats.md) and [nested records](bench/events/nested.md).
 
 ## Akashi Worker
 
@@ -186,6 +186,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:staging` | Build two [gated staging Workers](bench/staging/README.md) and perform dry runs. Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:reports` | Build the seven-rule [reports Worker](examples/reports/README.md) and run a Wrangler dry run. Requires Akashi. |
 | `npm run bundle:stats` | Build and dry-run both [staging Workers for one-pass statistics](bench/events/stats.md). Requires the Cloudflare CLI and Akashi. |
+| `npm run bench:nested` | [Compare nested reports with the previous matcher, general scanner, and JavaScript](bench/events/nested.md). Requires Akashi and the baseline Git commit. |
 | `npm run bench:stats` | [Compare one scan, three scans, four scans, and JavaScript](bench/events/stats.md). Requires Akashi. |
 | `npm run bench:reports` | [Compare specialized and generic Wasm, JavaScript, and the original matcher](bench/events/reductions.md). Requires Akashi and the baseline Git commit. |
 | `npm run bench:schema` | [Compare the specialized matcher, generic scanner, JS, and input copies](bench/events/schema.md). Requires Akashi, Python 3, and Linux procfs. |

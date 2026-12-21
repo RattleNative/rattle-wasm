@@ -98,10 +98,10 @@ The build always includes the original event exports. The [binding](../events/bi
 
 ## Execution and streaming
 
-The Rattle frontend computes the minimum row length, key masks, and first eight bytes of each quoted key and colon. Longer names require an exact suffix check. The matcher tracks accepted predicates in a u32 bit mask. The general scanner reserves the high bit to record rejection. Both scanners validate each contributing record through the final byte. A line over 32,456 bytes cancels the upload and returns 413 even if its filter would fail.
+The Rattle frontend computes the minimum row length, key masks, and first eight bytes of each quoted key and colon. Longer names require an exact suffix check. The matcher tracks accepted predicates in a u32 bit mask. The general scanner reserves the high bit to record rejection. The matcher [validates nested members](../events/README.md) without discarding earlier root fields. Both scanners validate each contributing record through the final byte. A line over 32,456 bytes cancels the upload and returns 413 even if its filter would fail.
 
 Each custom module exports `operation`, `prefix`, and `aggregate`. The [binding](../events/binding.js) reads the operation code once when registering the route. The original event module keeps its sum-only interface. Each scalar call returns two counts and a numeric result. For `stats`, the five result words hold the record count, match count, sum, minimum, and maximum. The binding reads them from key scratch to keep the input descriptor intact. A prefix call also returns the number of complete bytes consumed. The binding uses the match count to distinguish an empty minimum or maximum from a real zero.
 
 The [stream reader](../events/stream.js) keeps one 32,457-byte window per upload. It adds sums with `BigInt` to preserve the exact decimal output, adds match counts, and merges extrema only from windows with matches. No request holds a Wasm view across an asynchronous read.
 
-See the [differential and workerd tests](../../test/reports.test.js), [scalar benchmarks](../../bench/events/reductions.md), and [one-pass results on Cloudflare and Node.js](../../bench/events/stats.md).
+See the [differential and workerd tests](../../test/reports.test.js), [scalar benchmarks](../../bench/events/reductions.md), [one-pass results](../../bench/events/stats.md), and [nested uploads on Cloudflare and Node.js](../../bench/events/nested.md).
