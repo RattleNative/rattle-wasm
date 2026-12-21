@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { createWorker } from "../examples/router/fetch.js";
 import { createRouter } from "../examples/router/router.js";
 
 const mod = new WebAssembly.Module(readFileSync("build/router.wasm"));
@@ -53,6 +54,7 @@ test("route order, empty matches, and captured request bytes agree with native R
 test("the adapter checks its inputs and snapshots each borrowed capture", () => {
   assert.equal(createRouter(mod, [])("/health"), null);
   const match = createRouter(mod, routes);
+  assert.throws(() => match(42), TypeError);
   const first = match("/assets/a/b");
   assert.throws(() => match("/assets/" + "x".repeat(65536)), RangeError);
   assert.equal(match("/assets/next").capture, "next");
@@ -90,4 +92,16 @@ test("workerd uses a single direct MIR module for GET routing", async t => {
   const post = await fetch(new URL("/health", url), { method: "POST" });
   assert.equal(post.status, 405);
   assert.equal(post.headers.get("Allow"), "GET");
+});
+
+test("the Fetch adapter enforces the method and path limit before matching", async () => {
+  const worker = createWorker(path => {
+    assert.ok(path.length <= 8192);
+    return path.length === 8192 ? { id: 1, capture: "" } : null;
+  });
+  const path = "https://example.com/" + "a".repeat(8191);
+  assert.equal(worker.fetch(new Request(path + "a")).status, 414);
+  assert.equal(worker.fetch(new Request(path, { method: "POST" })).status, 405);
+  assert.equal(worker.fetch(new Request("https://example.com/")).status, 404);
+  assert.deepEqual(await worker.fetch(new Request(path + "?q=1")).json(), { id: 1, capture: "" });
 });

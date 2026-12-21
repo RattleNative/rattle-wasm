@@ -17,7 +17,8 @@
     "test:router": "npm run build:router && bash tools/native.sh && node --test test/router.test.js",
     "bundle:router": "npm run build:router && wrangler deploy --config wrangler.router.jsonc --dry-run --outdir dist/router",
     "dev:router": "npm run build:router && wrangler dev --config wrangler.router.jsonc --local",
-    "bench:router": "npm run build:router && python3 bench/run.py --router"
+    "bench:router": "npm run build:router && python3 bench/run.py --router",
+    "coverage": "npm run build:core && npm run build:router && npm run build && bash tools/native.sh && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=95 --test-coverage-include=examples/router/router.js --test-coverage-include=examples/router/fetch.js --test-coverage-include=worker/body.js test/*.test.js"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

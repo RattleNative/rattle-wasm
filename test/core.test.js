@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -47,6 +47,15 @@ test("a relocated SDK builds without sibling checkouts or node_modules", t => {
     api["status::is_success"](outputAddress, input);
     assert.equal(view.getUint8(outputAddress), Number(n >= 200 && n < 300));
   }
+  const core = join(sdk, "core.mir");
+  const bytes = readFileSync(core);
+  const start = bytes.indexOf(32) + 1;
+  bytes[start] = bytes[start] === 48 ? 49 : 48;
+  writeFileSync(core, bytes);
+  const mismatch = spawnSync(exe, ["--memory", "lib.rt", "status", "out.wasm", "classify"], options);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr.toString(), /MIR compiler version mismatch/);
+  assert.deepEqual(readFileSync(output), status);
   const missing = spawnSync(exe, ["lib.rt", "status", "out.wasm", "absent"], options);
   assert.equal(missing.status, 1);
   assert.match(missing.stderr.toString(), /missing function/);

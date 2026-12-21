@@ -13,6 +13,7 @@ function request(...chunks) {
 
 test("empty, single and fragmented body buffers", async () => {
   assert.equal((await readBody({ body: null })).length, 0);
+  assert.equal((await readBody(request())).length, 0);
   const bytes = Uint8Array.of(1, 2, 3);
   assert.equal((await readBody(request(bytes))).buffer, bytes.buffer);
   const parts = [bytes, new Uint8Array(), Uint8Array.of(4), Uint8Array.of(5, 6)];
