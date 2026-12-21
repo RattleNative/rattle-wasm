@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createWorker } from "../examples/router/fetch.js";
 import { createRouter } from "../examples/router/router.js";
@@ -14,13 +16,16 @@ const routes = [
   ["/org", "segments", 9, ":user/items/:item"],
 ];
 
-test("direct Akashi lookup exports only memory and the requested function", () => {
+test("direct Akashi lookup reserves half a page for host data", () => {
   assert.deepEqual(WebAssembly.Module.imports(mod), []);
   assert.deepEqual(WebAssembly.Module.exports(mod), [
     { name: "memory", kind: "memory" },
+    { name: "__input_base", kind: "global" },
     { name: "akashi::router::lookup", kind: "function" },
   ]);
-  assert.equal(new WebAssembly.Instance(mod).exports.memory.buffer.byteLength, 131072);
+  const api = new WebAssembly.Instance(mod).exports;
+  assert.equal(api.memory.buffer.byteLength, 65536);
+  assert.equal(api.__input_base.value, 32768);
 });
 
 test("route order, empty matches, and captured request bytes agree with native Rattle", () => {
@@ -126,5 +131,22 @@ test("an optional first-segment index preserves order and fallback semantics", (
     const indexed = createRouter(mod, entries, { indexed: true });
     for (const path of paths) assert.deepEqual(indexed(path), linear(path), path);
     assert.throws(() => indexed("x".repeat(65536)), RangeError);
+  }
+});
+
+test("both memory profiles accept a path ending at the last byte of memory", t => {
+  const root = process.env.AKASHI ?? "../hono";
+  const dir = mkdtempSync(join(tmpdir(), "rattle-profile-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "large.wasm");
+  execFileSync("tools/rt2wasm.sh", ["--memory", root + "/src/lib.rt", "akashi", file, "router::lookup"]);
+  const large = new WebAssembly.Module(readFileSync(file));
+  for (const [module, bytes] of [[mod, 32768], [large, 65536]]) {
+    const lookup = createRouter(module, [["/a", "wildcard", 5]]);
+    // Slice headers and result, a route, the prefix, and the path's first three bytes.
+    const suffix = "z".repeat(bytes - 56 - 48 - 2 - 3);
+    assert.deepEqual(lookup("/a/" + suffix), { id: 5, capture: suffix });
+    assert.throws(() => lookup("/a/" + suffix + "x"), RangeError);
+    assert.equal(lookup("/a/ok").capture, "ok");
   }
 });

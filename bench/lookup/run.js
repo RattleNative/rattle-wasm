@@ -43,7 +43,7 @@ function compare(entries, hono, cases) {
   const indexed = bindRouter(new WebAssembly.Instance(mir).exports, entries, { indexed: true });
   const control = new WebAssembly.Instance(rust).exports;
   const input = control.setup(entries.length);
-  const result = 65536;
+  const result = direct.__input_base?.value ?? 65536;
   const lookup = direct["akashi::router::lookup"];
   const mirView = new DataView(direct.memory.buffer);
   const rustView = new DataView(control.memory.buffer);

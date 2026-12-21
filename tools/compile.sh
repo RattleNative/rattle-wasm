@@ -3,12 +3,12 @@
 set -euo pipefail
 sdk=$(cd "$(dirname "$(realpath "$0")")" && pwd)
 mode=()
-if [[ ${1:-} == --memory ]]; then
-    mode=(--memory "$sdk/core.mir")
+if [[ ${1:-} == --memory || ${1:-} == --compact ]]; then
+    mode=("$1" "$sdk/core.mir")
     shift
 fi
 if (( $# < 4 )); then
-    echo "usage: $0 [--memory] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
+    echo "usage: $0 [--memory|--compact] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
     exit 2
 fi
 src=$(realpath "$1")

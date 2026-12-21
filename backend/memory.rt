@@ -18,6 +18,7 @@ struct Module<'a> {
     units: &'a [Unit],
     statics: Vec<(ItemId, u64)>,
     next_data: u64,
+    stack_top: u64,
     queue: Vec<Instance>,
     wat: String,
 }
@@ -117,7 +118,8 @@ impl<'a, 'b> Frame<'a, 'b> {
         let align = layout.align();
         let offset = (self.size + align - 1) & !(align - 1);
         let size = layout.size();
-        if size > 49152 || offset > 49152 - size { return Err("frame exceeds stack".into()); }
+        let capacity = self.module.stack_top - 16384;
+        if size > capacity || offset > capacity - size { return Err("frame exceeds stack".into()); }
         self.size = offset + size;
         self.peak = self.peak.max(self.size);
         Ok(Slot { ty, offset, size })
@@ -448,7 +450,7 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     Ok(())
 }
 
-pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String]) -> Result<String, String> {
+pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], compact: bool) -> Result<String, String> {
     let mut items = ItemMap::new(config);
     for unit in units {
         for named in unit.declarations() {
@@ -458,13 +460,18 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String]) -> R
             }
         }
     }
+    let (pages, stack_top) = if compact { (1, 32768u64) } else { (2, 65536u64) };
     let mut module = Module {
+        stack_top,
         types: Types::new(&items), units, statics: Vec::new(), next_data: 1024, queue: Vec::new(),
-        wat: String::from("(module\n(memory (export \"memory\") 2 256)\n\
+        wat: format!("(module\n(memory (export \"memory\") {pages} 256)\n\
             (func $addr (param i64) (result i32)\n\
             (if (i64.gt_u (local.get 0) (i64.const 4294967295)) (then unreachable))\n\
             (i32.wrap_i64 (local.get 0)))\n"),
     };
+    if compact {
+        module.wat.push_str(&format!("(global (export \"__input_base\") i32 (i32.const {stack_top}))\n"));
+    }
     // Compare unsigned bytes in order and return the sign as an i8.
     module.wat.push_str(r#"
 (func $compare (param $a i32) (param $b i32) (param $n i32) (result i64)
@@ -487,7 +494,7 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String]) -> R
         let f = find(units, id)?;
         let i = module.intern(Instance { id, args: Vec::new() })?;
         let mut wrapper = format!("(func (export \"{name}\") (param i32)");
-        let mut call = format!("(call $f{i} (i32.const 65536) (local.get 0)");
+        let mut call = format!("(call $f{i} (i32.const {stack_top}) (local.get 0)");
         for n in 0..f.parameters.len() {
             wrapper.push_str(" (param i32)");
             call.push_str(&format!(" (local.get {})", n + 1));

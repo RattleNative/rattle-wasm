@@ -203,14 +203,15 @@ fn compile(unit: &Unit, id: ItemId) -> Result<Emitter, String> {
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::try_args().unwrap().collect();
     if args.len() < 3 { return Err("usage: rattle-wasm file.mir crate::function ...".into()); }
-    if args[1] == "--memory" {
+    let compact = args[1] == "--compact";
+    if compact || args[1] == "--memory" {
         if args.len() < 5 { return Err("expected core MIR, crate MIR, and an item".into()); }
         let (config, unit) = read(&args[3])?;
         let (other, core) = read(&args[2])?;
         if config.max_type_depth() != other.max_type_depth() {
             return Err("incompatible MIR limits".into());
         }
-        let wat = memory::compile(config, &[unit, core], &args[4..])?;
+        let wat = memory::compile(config, &[unit, core], &args[4..], compact)?;
         println!("{wat}");
         return Ok(());
     }

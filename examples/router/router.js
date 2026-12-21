@@ -1,9 +1,4 @@
 // These offsets describe the Rattle x86-64 layout used by the memory backend.
-// Reserve page zero for the module and reuse page one for synchronous lookups.
-const result = 65536;
-const routes = result + 24;
-const path = routes + 16;
-const table = path + 16;
 const stride = 48;
 const kinds = ["exact", "param", "wildcard", "segments"];
 const encoder = new TextEncoder();
@@ -15,6 +10,10 @@ export function createRouter(module, entries, options) {
 
 // The caller owns the instance and must dedicate it to one route table.
 export function bindRouter(api, entries, { indexed = false } = {}) {
+  const result = api.__input_base?.value ?? 65536;
+  const routes = result + 24;
+  const path = routes + 16;
+  const table = path + 16;
   const lookup = api["akashi::router::lookup"];
   const buffer = api.memory.buffer;
   const view = new DataView(buffer);
