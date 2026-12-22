@@ -156,3 +156,24 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 Run the commands separately. Wait for all logs to arrive before advancing to the next client count and allow Analytics to stabilize. Each run rotates through all six orders for each of six fixtures. Expect 453 requests at four clients and 885 at eight. Remove the three temporary Workers by their exact names, verify the original Worker list, and remove the private directory. Use `node bench/staging/report.js --handoff four.json eight.json metrics.json` with the sanitized files.
+
+### Compare adaptive and fixed reads
+
+Use `npm run bundle:adaptive` to build the same fused module with one window, two windows, and an [adaptive reader](../../examples/fused/README.md#adaptive-reads). Follow the [same staging precautions](#run-another-comparison) and check the exact bundles locally before any upload.
+
+```sh
+node bench/staging/check.js "$BUILD" --adaptive
+sha256sum build/fused-hybrid.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+The hashes should match. Transfer the three client scripts and only the `{single,double,adaptive}/.cloudflare/output` directories. Use those names in the deployment loop and private endpoints file. Only these gated bundles return `X-Stage-Width`. The fixed variants report their configured width. Adaptive reports its per-request decision, including when it falls back to one window. A missing or invalid header fails the client check.
+
+```sh
+node run.mjs 4 --adaptive
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --adaptive
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+Complete each log collection before starting another run. Use the same request counts and cleanup procedure as the fixed-width comparison. Run `node bench/staging/report.js --adaptive four.json eight.json metrics.json` on the sanitized files. The report shows how many timed requests per input used two windows. Client concurrency alone cannot tell how many reads overlapped in one isolate.
