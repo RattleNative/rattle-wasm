@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { createTestHarness } from "wrangler";
+import { bindByteExports } from "../examples/bytes.js";
+import { bindSharedReport, bodyLimit } from "../examples/events/binding.js";
+import { fusedWorker } from "../examples/fused/http.js";
+import { selectInputs } from "../bench/staging/stats.js";
+
+const module = new WebAssembly.Module(readFileSync("build/fused-hybrid.wasm"));
+const fixtures = selectInputs(["--runtime"]);
+
+test("one page retains the byte descriptor across full JSON windows and route changes", () => {
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const api = new WebAssembly.Instance(module).exports;
+  assert.equal(api.__input_base.value, 32768);
+  const bind = bindByteExports(api);
+  const words = bind("akashi::words::count");
+  const image = bind("akashi::rgba::summary");
+  const report = bindSharedReport(api, "latency");
+  assert.equal(report.capacity, bodyLimit);
+  assert.equal(words.capacity, 32728);
+  const block = Buffer.alloc(words.capacity, 255);
+  const line = '{"cached":false,"status":200,"duration_ms":4294967295}';
+  const row = Buffer.from(line.padEnd(bodyLimit));
+  const expected = { records: 1, matched: 1, count: 1, sum: 4294967295, min: 4294967295, max: 4294967295 };
+  const full = Buffer.concat([row, Buffer.from("\n")]);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(words.run(block).result.getUint32(8, true), 1);
+    assert.deepEqual(report.aggregate(row), expected);
+    const { result } = image.run(block);
+    assert.equal(result.getUint32(8, true), block.length / 4);
+    assert.equal(result.getUint32(16, true), 255 * block.length / 4);
+    assert.deepEqual(report.prefix(full), { ...expected, consumed: bodyLimit + 1 });
+    assert.equal(words.run(block).result.getUint32(16, true), block.length);
+    assert.equal(report.aggregate(Buffer.from(line)).sum, 4294967295);
+    assert.equal(image.run(block).result.getUint32(0, true), block.length / 4);
+    assert.deepEqual(report.aggregate(Buffer.alloc(0)), { records: 0, matched: 0, count: 0, sum: 0, min: null, max: null });
+  }
+  assert.throws(() => report.aggregate(full), RangeError);
+  assert.equal(api.memory.buffer.byteLength, 65536);
+});
+
+test("one fused instance serves all routes with the same byte-for-byte contracts", async t => {
+  const instance = t.mock.method(WebAssembly, "Instance");
+  const app = fusedWorker(module);
+  for (const input of fixtures) {
+    const reply = await app.request(input.path, { method: "POST", body: input.body });
+    assert.equal(reply.status, 200);
+    assert.equal(await reply.text(), input.expected);
+  }
+  assert.equal(instance.mock.callCount(), 1);
+});
+
+test("concurrent fragmented requests stay independent after failed and successful uploads", async t => {
+  const server = createTestHarness({ workers: [{ configPath: "./examples/fused/wrangler.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  const cases = [...fixtures,
+    { path: "/rgba", body: Buffer.alloc(32729), status: 400, expected: "Expected complete RGBA pixels." },
+    { path: "/http/latency", body: " ".repeat(bodyLimit + 1), status: 413, expected: "" },
+    { path: "/words", body: "abc", status: 200, expected: '{"lines":0,"words":1,"bytes":3}' },
+  ];
+  async function* chunks(input) {
+    const data = Buffer.from(input);
+    for (let i = 0; i < data.length; i += 8191) {
+      yield data.subarray(i, i + 8191);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    await Promise.all(cases.map(async input => {
+      const reply = await fetch(new URL(input.path, url), { method: "POST", duplex: "half", body: chunks(input.body) });
+      assert.equal(reply.status, input.status);
+      assert.equal(await reply.text(), input.expected);
+    }));
+  }
+});

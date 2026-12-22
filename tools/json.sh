@@ -17,7 +17,7 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --latency|--latency-generic|--latency-hybrid|--events|--events-generic|--events-raw|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
+    --latency|--latency-generic|--latency-hybrid|--fused-hybrid|--events|--events-generic|--events-raw|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
@@ -35,11 +35,18 @@ case ${1:-} in
             out=build/events-generic.wasm
         fi
         printf 'const SPECIALIZE: bool = %s;\n' "$specialize" >>"$src/lib.rt"
-        if [[ $1 == --latency* ]]; then
+        if [[ $1 == --latency* || $1 == --fused-hybrid ]]; then
             cp examples/reports/latency.rt "$src/"
             printf 'pub mod latency;\n' >>"$src/lib.rt"
             items=(latency::operation latency::prefix latency::aggregate scan::valid_json)
             out="build/${1#--}.wasm"
+            if [[ $1 == --fused-hybrid ]]; then
+                # Compile all kernels in one crate so they share one stack and host region.
+                cp examples/words/src/lib.rt "$src/words.rt"
+                cp examples/grayscale/src/lib.rt "$src/rgba.rt"
+                printf 'pub mod words;\npub mod rgba;\n' >>"$src/lib.rt"
+                items+=(words::count rgba::summary)
+            fi
         fi
         if [[ $1 == --schemas* ]]; then
             out=${2:?missing output file}
@@ -83,7 +90,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--latency[-generic|-hybrid] | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--latency[-generic|-hybrid] | --fused-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 if [[ ${1:-} == *-hybrid ]]; then
     sed -i 's/array_step!(leaf,/array_step!(hybrid,/' "$src/scan.rt"

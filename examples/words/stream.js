@@ -31,7 +31,10 @@ export async function countStream(body, capacity, count, options) {
 }
 
 export function wordStreamWorker(module, options) {
-  const { run, capacity } = bindBytes(module, "words::count");
+  return wordStreamHandler(bindBytes(module, "words::count"), options);
+}
+
+export function wordStreamHandler({ run, capacity }, options) {
   function count(input) {
     const { result } = run(input);
     // A single block contains fewer than 2^32 bytes.

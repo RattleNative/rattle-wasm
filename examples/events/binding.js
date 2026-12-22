@@ -3,17 +3,22 @@ export const keyLimit = 256;
 export const bodyLimit = 32768 - 24 - 32 - keyLimit;
 
 export function bindEvents(module) {
-  const { schema, field } = bindings(module, "akashi");
+  const { schema, field } = bindings(new WebAssembly.Instance(module).exports, "akashi");
   return { ...schema("events"), schema, field };
 }
 
 // A single report needs no field-selection or default event exports.
 export function bindReport(module, name, namespace = "akashi") {
-  return bindings(module, namespace).schema(name);
+  return bindings(new WebAssembly.Instance(module).exports, namespace).schema(name);
 }
 
-function bindings(module, namespace) {
-  const api = new WebAssembly.Instance(module).exports;
+// Other kernels may use offsets 24 through 39 for their cached descriptor.
+// Only expose the report API when sharing the byte input region.
+export function bindSharedReport(api, name) {
+  return bindings(api, "akashi", true).schema(name);
+}
+
+function bindings(api, namespace, shared = false) {
   const base = api.__input_base?.value ?? 65536;
   const view = new DataView(api.memory.buffer, base);
   const key = new Uint8Array(view.buffer, base + 56, keyLimit);
@@ -22,8 +27,18 @@ function bindings(module, namespace) {
   // extra byte of input so a maximum-length line can include its LF.
   const block = new Uint8Array(view.buffer, input.byteOffset - 1, input.length + 1);
   const encoder = new TextEncoder();
-  view.setBigUint64(24, BigInt(input.byteOffset), true);
-  view.setBigUint64(40, BigInt(key.byteOffset), true);
+  if (!shared) {
+    view.setBigUint64(24, BigInt(input.byteOffset), true);
+    view.setBigUint64(40, BigInt(key.byteOffset), true);
+  }
+
+  // Byte inputs and field lookups can overwrite both words at offset 104.
+  // Rebuild this slice immediately before every call that uses it.
+  function scratchSlice(area, bytes) {
+    area.set(bytes);
+    view.setBigUint64(104, BigInt(area.byteOffset), true);
+    view.setBigUint64(112, BigInt(bytes.length), true);
+  }
 
   function prepare(bytes) {
     input.set(bytes);
@@ -69,18 +84,16 @@ function bindings(module, namespace) {
       operation,
       capacity: input.length,
       prefix(bytes) {
-        block.set(bytes);
-        // A field lookup may have overwritten both words of the slice.
-        view.setBigUint64(104, BigInt(block.byteOffset), true);
-        view.setBigUint64(112, BigInt(bytes.length), true);
+        scratchSlice(block, bytes);
         prefix(base + 56, base + 104);
         const part = result(56);
         part.consumed = view.getUint32(stats ? 96 : 80, true);
         return part;
       },
       aggregate(bytes) {
-        prepare(bytes);
-        aggregate(base + output, base + 24);
+        if (shared) scratchSlice(input, bytes);
+        else prepare(bytes);
+        aggregate(base + output, base + (shared ? 104 : 24));
         return result(output);
       },
     };

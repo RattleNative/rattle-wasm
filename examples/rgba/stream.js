@@ -21,7 +21,10 @@ export async function summarizeStream(body, capacity, summarize, options) {
 }
 
 export function rgbaWorker(module, options) {
-  const { run, capacity } = bindBytes(module, "rgba::summary");
+  return rgbaHandler(bindBytes(module, "rgba::summary"), options);
+}
+
+export function rgbaHandler({ run, capacity }, options) {
   function summarize(input) {
     const { result } = run(input);
     return { pixels: result.getUint32(0, true), opaque: result.getUint32(8, true), luma: result.getUint32(16, true) };

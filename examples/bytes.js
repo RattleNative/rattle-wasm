@@ -7,7 +7,12 @@ export function bindBytes(module, name) {
 // Bind several exports to one instance. They must share the same cached slice
 // length because every call writes to the same input descriptor.
 export function createByteBinding(module) {
-  const api = new WebAssembly.Instance(module).exports;
+  return bindByteExports(new WebAssembly.Instance(module).exports);
+}
+
+// Construct once per instance. The byte kernels own the slice at offsets
+// 24 through 39, even when other routes use the rest of the page.
+export function bindByteExports(api) {
   const base = api.__input_base?.value ?? 65536;
   const buffer = api.memory.buffer;
   const result = new DataView(buffer, base, 24);
