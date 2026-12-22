@@ -1042,7 +1042,7 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     Ok(())
 }
 
-pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], compact: bool, arena: bool) -> Result<String, String> {
+pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], compact: bool, arena_pages: u64) -> Result<String, String> {
     let mut items = ItemMap::new(config);
     for unit in units {
         for named in unit.declarations() {
@@ -1052,10 +1052,11 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
             }
         }
     }
-    // The arena profile keeps 48 KiB of stack, 96 KiB of scratch heap,
-    // and the same 32 KiB host window as the compact profile.
-    let (pages, stack_top) = if compact { (1, 32768u64) } else if arena { (3, 65536) } else { (2, 65536) };
-    let input = if arena { 163840 } else { stack_top };
+    // Both arena profiles keep the same stack and host window. Only the
+    // scratch capacity between them changes (32 KiB or 96 KiB).
+    let arena = arena_pages != 0;
+    let (pages, stack_top) = if compact { (1, 32768u64) } else if arena { (arena_pages, 65536) } else { (2, 65536) };
+    let input = if arena { pages * 65536 - 32768 } else { stack_top };
     let mut module = Module {
         stack_top, arena,
         types: Types::new(&items), units, statics: Vec::new(), next_data: 1024, queue: Vec::new(),

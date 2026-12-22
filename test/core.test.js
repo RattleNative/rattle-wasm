@@ -557,30 +557,32 @@ test("parser operations preserve signed lanes, saturated sums, and repeated reco
 test("arena exports reclaim scratch after success, exhaustion, and traps", t => {
   const dir = mkdtempSync(join(tmpdir(), "wasm-arena-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const flags of [[], ["--optimize"]]) {
+  for (const flags of [["--arena"], ["--optimize", "--arena"], ["--arena-small"], ["--optimize", "--arena-small"]]) {
+    const small = flags.includes("--arena-small");
+    const capacity = small ? 32768 : 98304;
     const out = join(dir, "arena.wasm");
-    execFileSync("tools/rt2wasm.sh", [...flags, "--arena", "test/arena.rt", "scratch", out, "grow", "fits", "recycle"]);
+    execFileSync("tools/rt2wasm.sh", [...flags, "test/arena.rt", "scratch", out, "grow", "fits", "recycle"]);
     const module = new WebAssembly.Module(readFileSync(out));
     assert.deepEqual(WebAssembly.Module.imports(module), []);
     const api = new WebAssembly.Instance(module).exports;
     const base = api.__input_base.value;
     const view = new DataView(api.memory.buffer, base);
     assert.equal(view.byteLength, 32768);
-    assert.equal(api.memory.buffer.byteLength, 3 * 65536);
+    assert.equal(api.memory.buffer.byteLength, (small ? 2 : 3) * 65536);
     const call = (name, n) => {
       view.setBigUint64(48, BigInt(n), true);
       api["scratch::" + name](base, base + 48);
       assert.equal(view.getBigUint64(48, true), BigInt(n));
     };
-    for (const n of [98304, 98305, 2 ** 32, 98304]) {
+    for (const n of [capacity, capacity + 1, 2 ** 32, capacity]) {
       call("fits", n);
-      assert.equal(view.getUint8(0), Number(n <= 98304));
+      assert.equal(view.getUint8(0), Number(n <= capacity));
     }
-    call("recycle", 45000);
-    assert.equal(view.getUint8(0), 1);
-    assert.throws(() => call("grow", 98304), WebAssembly.RuntimeError);
+    call("recycle", small ? 12000 : 45000);
+    assert.equal(view.getUint8(0), Number(!small));
+    assert.throws(() => call("grow", capacity), WebAssembly.RuntimeError);
     for (let i = 0; i < 8; i++) {
-      call("grow", 10000);
+      call("grow", small ? 4000 : 10000);
       assert.deepEqual([0, 8, 16].map(offset => view.getBigUint64(offset, true)),
         [0x123456789abcdef0n, 42n, 2n]);
     }

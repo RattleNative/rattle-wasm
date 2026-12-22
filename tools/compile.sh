@@ -8,7 +8,7 @@ if [[ ${1:-} == --optimize ]]; then
     shift
 fi
 mode=()
-if [[ ${1:-} == --arena ]]; then
+if [[ ${1:-} == --arena || ${1:-} == --arena-small ]]; then
     mode=("$1" "$sdk/core.mir" "$sdk/std.mir" "$sdk/alloc.mir" "$sdk/global.mir")
     shift
 elif [[ ${1:-} == --memory || ${1:-} == --compact ]]; then
@@ -16,7 +16,7 @@ elif [[ ${1:-} == --memory || ${1:-} == --compact ]]; then
     shift
 fi
 if (( $# < 4 )); then
-    echo "usage: $0 [--optimize] [--memory|--compact|--arena] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
+    echo "usage: $0 [--optimize] [--memory|--compact|--arena|--arena-small] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]" >&2
     exit 2
 fi
 src=$(realpath "$1")

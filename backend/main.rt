@@ -206,7 +206,8 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::try_args().unwrap().collect();
     if args.len() < 3 { return Err("usage: rattle-wasm file.mir crate::function ...".into()); }
     let compact = args[1] == "--compact";
-    let arena = args[1] == "--arena";
+    let arena_pages = if args[1] == "--arena" { 3u64 } else if args[1] == "--arena-small" { 2 } else { 0 };
+    let arena = arena_pages != 0;
     if compact || arena || args[1] == "--memory" {
         let input = if arena { 6 } else { 3 };
         if args.len() < input + 2 { return Err("expected library MIR, crate MIR, and an item".into()); }
@@ -219,7 +220,7 @@ fn run() -> Result<(), String> {
             }
             units.push(library);
         }
-        let wat = memory::compile(config, &units, &args[input + 1..], compact, arena)?;
+        let wat = memory::compile(config, &units, &args[input + 1..], compact, arena_pages)?;
         println!("{wat}");
         return Ok(());
     }
