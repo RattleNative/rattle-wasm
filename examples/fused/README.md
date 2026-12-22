@@ -28,6 +28,18 @@ printf 'one two\n' | curl -sS --data-binary @- http://localhost:8787/words
 printf '\377\000\000\377' | curl -sS --data-binary @- http://localhost:8787/rgba
 ```
 
+## Batch reads for large uploads
+
+The default reader requests one kernel window at a time. To try a larger transport buffer, change the export in [worker.js](worker.js) and keep its imports.
+
+```js
+export default fusedWorker(module, { windowsPerRead: 4 });
+```
+
+Choose a positive integer at configuration time. The option takes effect on BYOB streams with [Workers readAtLeast](https://developers.cloudflare.com/workers/runtime-apis/streams/readablestreambyobreader/). Standard byte readers and ordinary streams keep a single window. A short Content-Length can reduce the initial allocation. The reader always uses the actual bytes to determine the end of the upload.
+
+Four windows allow a request-local buffer of 129,828 bytes for JSON or 130,912 bytes for words and RGBA. The Wasm page and line limit stay the same. Larger reads can delay rejection of an oversized line and increase memory use during concurrent uploads. See the [local CPU and memory measurements](../../bench/handoff.md) before choosing a width.
+
 ## How the instance is shared
 
 The [build script](../../tools/json.sh) stages the latency schema, word counter, and RGBA reducer as modules in the same crate. One backend invocation emits `build/fused-hybrid.wasm` using the compact profile. There are no runtime imports. This is a source-level build for these kernels. It cannot merge arbitrary precompiled Wasm files.

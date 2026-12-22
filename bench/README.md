@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [batched read comparison](handoff.md) measures transport, copies, empty calls, and complete JSON, text, and RGBA requests at four buffer sizes.
+
 The [module fusion comparison](staging/fusion.md) measures three BYOB routes with either one shared Wasm page or three separate pages.
 
 The [Cloudflare runtime trial](staging/runtime.md) compares BYOB and default reads with identical Wasm and a Hono JavaScript control across JSON Lines, words, and RGBA.
