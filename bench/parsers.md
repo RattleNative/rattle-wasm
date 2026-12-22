@@ -51,7 +51,7 @@ Each timing pair shows [CPU 6](results/parsers-cpu6.json) followed by [CPU 9](re
 
 Direct also took longer in both runs on unpadded rows, short rows, UTF-8, escaped text, arrays of numbers, and long ASCII. For the roughly 16 KiB fixture with ignored numeric arrays, Direct took 198–228 µs and the specialized scanner took 11–14 µs. For the 12,447-byte long ASCII fixture, the gap narrowed to 2.82–3.63 µs versus 2.48–2.63 µs.
 
-A useful follow-up would measure two costs independently. [Rason's `from_slice`](https://github.com/relationalproof/rason/blob/73416344b413bd415e34b2e5bfaf83c8d30e5ee6/src/parser/direct.rt#L67) initializes its header cache per record, so repeated rows cannot share those hints. A batch API could test reuse within one borrowed window. Separately, profiling `Input::skip` on the numeric fixture could explain the large gap there. The measurements above do not isolate either cost.
+The [follow-up measurements](rason.md) isolate header reuse and SIMD validation of skipped integer arrays, then compare the combined Worker with Hono and Akashi.
 
 ## Reproduction
 

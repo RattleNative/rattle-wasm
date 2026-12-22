@@ -46,3 +46,27 @@ Use `rattle-wasm --optimize --arena` for this example. The SDK loads additional 
 Every exported call resets the arena cursor, including the first call after a trap. A reservation checks alignment and capacity and clears newly allocated bytes. The latest block can grow, shrink, or be released in place. Moving an older block copies its live prefix and leaves the old space occupied until reset. Fallible allocation returns an error on exhaustion. Infallible allocation can trap.
 
 Keep scratch pointers inside a single synchronous call. Return owned scalar results or copy the output before reuse. The Worker never grows the three initial memory pages. The other SDK profiles keep their existing memory sizes.
+
+## Batch experiments
+
+The [batch Worker](batch.js) combines two opt-in changes to the staged Direct parser. The ordinary Worker remains the baseline. Both expose the same HTTP route and report shape.
+
+```sh
+npm run bundle:rason:batch
+npx wrangler dev --local --config examples/rason/wrangler.batch.jsonc
+```
+
+The dry run emits the combined bundle under `dist/rason-batch/`. For isolated builds, run `npm run build:rason:variants`. The build script appends small extensions to the Direct module in its temporary directory. It checks that the staged report calls the intended functions.
+
+| Build flag | Output under `build/` | Change |
+| --- | --- | --- |
+| None | `rason.wasm` | One Direct decoder per row |
+| `--cache` | `rason-cache.wasm` | Reuse header hints across rows in one call |
+| `--numbers` | `rason-numbers.wasm` | Probe skipped root fields for compact integer arrays |
+| `--both` | `rason-both.wasm` | Enable both paths |
+
+[The cache](cache.rt) borrows names and exact member prefixes only from the current immutable window. It creates a fresh parser cursor per row, checks the end of each document, and lets Rason compare the whole prefix before accepting a hit. A later call starts with empty slots even when the host reuses the input address.
+
+[The integer scan](numbers.rt) checks 32 bytes at a time. Commas mark the start of the next integer. The scan rejects missing digits and leading zeros, carrying both conditions over block boundaries. A closing bracket commits the new cursor only after the entire array passes. The surrounding parser still checks the separator after the value. Whitespace inside the array, signs, fractions, exponents, mixed types, and unsupported shapes go through the ordinary skip operation from the original position. A late miss can scan a prefix twice. The standalone validator stays unchanged.
+
+See the [batch measurements](../../bench/rason.md) before choosing a build. The fast path is specific to skipped fields. It provides no shortcut for decoding a requested array into application values.

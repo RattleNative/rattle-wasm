@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [Rason batch experiments](rason.md) compare header reuse and skipped integer arrays against the original decoder, both Akashi scanners, and Hono JSON.parse.
+
 The [Rason Direct comparison](parsers.md) measures the same JSON Lines report with three Wasm parsers, including local HTTP CPU, peak memory, and module sizes.
 
 The [generated matcher comparison](events/reports.md) measures three compile-time rules against the general scanner and compares the original event rule with its hand-written implementation.
