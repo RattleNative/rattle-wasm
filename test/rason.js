@@ -7,7 +7,7 @@ import { latencyWorker } from "../examples/rason/http.js";
 import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
 
 const modules = [
-  "latency", "latency-generic", "rason", "rason-cache", "rason-numbers",
+  "latency", "latency-generic", "latency-hybrid", "rason", "rason-cache", "rason-numbers",
   "rason-both", "rason-small", "rason-mixed",
 ];
 const parsers = modules.map(name => {
@@ -16,6 +16,7 @@ const parsers = modules.map(name => {
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const api = new WebAssembly.Instance(module).exports;
   if (name === "rason-small" || name === "rason-mixed") assert.equal(api.memory.buffer.byteLength, 2 * 65536);
+  if (!rason) assert.equal(api.memory.buffer.byteLength, 65536);
   const base = api.__input_base.value;
   const view = new DataView(api.memory.buffer, base);
   const validate = api[rason ? "rason::latency::valid_json" : "akashi::scan::valid_json"];
@@ -35,6 +36,7 @@ const parsers = modules.map(name => {
 });
 
 const direct = parsers.find(parser => parser.name === "rason");
+const hybrid = parsers.find(parser => parser.name === "latency-hybrid");
 const mixedReport = parsers.find(parser => parser.name === "rason-mixed");
 const empty = { records: 1, matched: 0, count: 0, sum: 0, min: null, max: null };
 const hit = { records: 1, matched: 1, count: 1, sum: 7, min: 7, max: 7 };
@@ -111,7 +113,7 @@ test("prefix windows retain partial records and arena storage is reusable", () =
     }
   }
   const large = Buffer.from('{' + fields + ',"' + "\\u0078".repeat(5300) + '":0}');
-  for (const parser of parsers.slice(2)) {
+  for (const parser of parsers.filter(parser => parser.name.startsWith("rason"))) {
     for (let i = 0; i < 32; i++) assert.deepEqual(parser.aggregate(large), hit);
   }
 });
@@ -199,6 +201,7 @@ test("signed decimals, exponents, and mixed runs resume only at a validated sepa
       const expected = valid ? hit : empty;
       assert.deepEqual(direct.aggregate(input), expected, text);
       assert.deepEqual(mixedReport.aggregate(input), expected, text);
+      assert.deepEqual(hybrid.aggregate(input), expected, text);
       cases++;
     }
   }
@@ -242,12 +245,40 @@ test("mixed array byte edits agree with the original decoder across multiple vec
     const original = bytes[i];
     for (let value = 0; value < 256; value++) {
       bytes[i] = value;
-      assert.deepEqual(mixedReport.aggregate(bytes), direct.aggregate(bytes), "offset " + i + " byte " + value);
+      const expected = direct.aggregate(bytes);
+      const where = "offset " + i + " byte " + value;
+      assert.deepEqual(mixedReport.aggregate(bytes), expected, where);
+      assert.deepEqual(hybrid.aggregate(bytes), expected, where);
+      assert.equal(hybrid.valid(bytes), direct.valid(bytes), where);
       checked++;
     }
     bytes[i] = original;
   }
   t.diagnostic("Mixed byte edits checked " + checked);
+});
+
+test("hybrid preserves the depth budget, UTF-8 checks and grammar after numeric runs", () => {
+  const prefix = "-0.02,17,0,".repeat(8);
+  for (const [value, valid] of [
+    ["[" + prefix + "]", false],
+    ["[" + prefix + "  ]", false],
+    ["[" + prefix + "true," + prefix + "1.23e-45]", true],
+    ["[" + prefix + "true," + prefix + "1.23e-]", false],
+    ["[" + prefix + '"x,]",' + prefix + "0]", true],
+    ["[" + prefix + "0]true", false],
+    ["[" + prefix + "0]", true],
+    ...[63, 64].map(n => ["[".repeat(n) + prefix + "0" + "]".repeat(n), n === 63]),
+  ]) {
+    for (const key of ['"x":', String.raw`"\u0078" : `]) {
+      const input = Buffer.from("{" + key + value + "," + fields + "}");
+      assert.equal(hybrid.valid(input), valid, value);
+      assert.deepEqual(hybrid.aggregate(input), valid ? hit : empty, value);
+    }
+  }
+  const invalid = Buffer.concat([Buffer.from('{"x":[' + prefix + '"'), Buffer.of(0xff),
+    Buffer.from('",' + prefix + "0]," + fields + "}")]);
+  assert.equal(hybrid.valid(invalid), false);
+  assert.deepEqual(hybrid.aggregate(invalid), empty);
 });
 
 test("the Worker accepts a full line when LF arrives in the next chunk", async () => {

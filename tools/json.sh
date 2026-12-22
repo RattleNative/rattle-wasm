@@ -9,12 +9,15 @@ cp "${AKASHI:-../hono}/src/"*.rt examples/json/batch.rt "$src/"
 printf '\npub mod batch;\npub mod scan;\n' >>"$src/lib.rt"
 # Expose the grammar primitives only in the temporary crate.
 sed -E -i 's/^fn (string_step|step|atom|space)\(/pub(crate) fn \1(/' "$src/grammar.rt"
+# The scanner and the staged Rason parser use the same byte-level kernels.
+mkdir "$src/scan"
+cp examples/json/runs.rt "$src/scan/"
 flags=(--optimize --compact)
 items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --latency|--latency-generic|--events|--events-generic|--events-raw|--schemas|--schemas-generic|--schemas-raw|--schemas-restart)
+    --latency|--latency-generic|--latency-hybrid|--events|--events-generic|--events-raw|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
@@ -80,8 +83,12 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--latency[-generic] | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--latency[-generic|-hybrid] | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
+if [[ ${1:-} == *-hybrid ]]; then
+    sed -i 's/array_step!(leaf,/array_step!(hybrid,/' "$src/scan.rt"
+    grep -Fq 'array_step!(hybrid,' "$src/scan.rt"
+fi
 tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
     "${items[@]}"
 if [[ $out == build/json-baseline.wasm ]]; then
