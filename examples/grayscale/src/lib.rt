@@ -1,5 +1,7 @@
 #![dialect(Rattle)]
 
+use std::simd::prelude::{SimdPartialEq, SimdUint, u8x16, u32x4};
+
 // Integer RGB weights sum to 256. The rounded numerator fits in u16.
 fn gray(r: u8, g: u8, b: u8) -> u8 {
     let sum = 77 * (r as u16) + 150 * (g as u16) + 29 * (b as u16);
@@ -26,6 +28,30 @@ pub fn summary(pixels: &[u8]) -> (usize, usize, usize) {
     let mut luma = 0;
     let mut opaque = 0;
     let mut i = 0;
+    // Bound each reduction for native callers with large images. Even
+    // 2^24 white pixels sum to 0xff000000, which fits in a u32.
+    while pixels.len() - i >= 16 {
+        let end = i + (pixels.len() - i).min(1 << 26);
+        let mut sums = u32x4::splat(0);
+        while end - i >= 16 {
+            // SAFETY: The loop guarantees 16 readable bytes. The array has
+            // byte alignment. Both vectors hold 128 bits with no invalid
+            // patterns. Wasm and the native x86 oracle are little-endian.
+            let bytes = u8x16::from_array(unsafe { *pixels.as_ptr().add(i).cast::<[u8; 16]>() });
+            let rgba: u32x4 = unsafe { std::mem::transmute(bytes) };
+
+            // Multiply R + (B << 16) by 29 + (77 << 16). The low product
+            // 29*R cannot carry into the high half. The B*77 term wraps
+            // away, leaving 77*R + 29*B in bits 16..31 of each word.
+            let rb = (rgba & u32x4::splat(0xff00ff)) * u32x4::splat((77 << 16) | 29);
+            let g = (rgba & u32x4::splat(0xff00)) * u32x4::splat(150 << 8);
+            sums = sums + ((rb + g + u32x4::splat(128 << 16)) >> u32x4::splat(24));
+            let full = bytes.simd_eq(u8x16::splat(255)).to_bitmask();
+            opaque += (full & 0x8888).count_ones() as usize;
+            i += 16;
+        }
+        luma += sums.reduce_sum() as usize;
+    }
     while pixels.len() - i >= 4 {
         luma += gray(pixels[i], pixels[i + 1], pixels[i + 2]) as usize;
         if pixels[i + 3] == 255 { opaque += 1; }

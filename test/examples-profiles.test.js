@@ -81,3 +81,48 @@ test("word starts and LF counts agree with scalar bytes at SIMD and tail boundar
     check(Uint8Array.from({ length: size }, (_, i) => (i * 113 + size) & 255));
   }
 });
+
+test("RGBA vector and scalar tails agree at the end of memory for every byte alignment", () => {
+  const module = new WebAssembly.Module(readFileSync("build/rgba.wasm"));
+  const api = new WebAssembly.Instance(module).exports;
+  const base = api.__input_base.value;
+  const view = new DataView(api.memory.buffer, base);
+  for (let length = 0; length <= 80; length++) {
+    const start = api.memory.buffer.byteLength - length;
+    const data = new Uint8Array(api.memory.buffer, start);
+    for (let i = 0; i < length; i++) data[i] = (i * 31 + length) & 255;
+    for (let mask = 0; mask < 16; mask++) {
+      let luma = 0;
+      let opaque = 0;
+      for (let i = 0; i + 4 <= length; i += 4) {
+        data[i + 3] = mask & (1 << ((i / 4) % 4)) ? 255 : 254;
+        if (data[i + 3] === 255) opaque++;
+        luma += (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2] + 128) >> 8;
+      }
+      const before = data.slice();
+      view.setBigUint64(24, BigInt(start), true);
+      view.setBigUint64(32, BigInt(length), true);
+      api["rgba::summary"](base, base + 24);
+      assert.deepEqual([0, 8, 16].map(i => Number(view.getBigUint64(i, true))), [length >> 2, opaque, luma]);
+      assert.deepEqual(data, before);
+    }
+  }
+});
+
+test("RGBA block totals agree with scalar rounding across all 24-bit colors", () => {
+  const rgba = kernel("build/rgba.wasm", "rgba::summary");
+  const block = new Uint8Array(4096 * 4);
+  for (let start = 0; start < 1 << 24; start += block.length / 4) {
+    let sum = 0;
+    for (let i = 0; i < block.length; i += 4) {
+      const color = start + i / 4;
+      block[i] = color;
+      block[i + 1] = color >> 8;
+      block[i + 2] = color >> 16;
+      sum += (77 * block[i] + 150 * block[i + 1] + 29 * block[i + 2] + 128) >> 8;
+    }
+    const { result } = rgba.run(block);
+    assert.equal(result.getBigUint64(16, true), BigInt(sum));
+    assert.equal(result.getBigUint64(8, true), 0n);
+  }
+});
