@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [hybrid reports comparison](hybrid.md) pairs Akashi field matching with the Rason SIMD routines and includes Hono, CPU, and process memory controls.
+
 The [two-page Rason comparison](mixed.md) covers negative integers, decimal values, mixed arrays, and the difference between linear capacity and process RSS.
 
 The [Rason batch experiments](rason.md) compare header reuse and skipped integer arrays against the original decoder, both Akashi scanners, and Hono JSON.parse.

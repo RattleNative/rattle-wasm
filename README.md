@@ -179,6 +179,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:rason` | [Rason Direct and both Akashi report scanners](examples/rason/README.md) with local workerd tests. Requires Rason and Akashi. |
 | `npm run bench:rason` | [Rason batch experiments](bench/rason.md) with isolated header and integer-array changes. Use `npm run bench:rason:http` for workerd CPU and memory. |
 | `npm run bench:rason:mixed` | [Two-page Rason and signed decimal scans](bench/mixed.md). Use `npm run bench:rason:mixed:http` to compare with Hono in workerd. |
+| `npm run bench:hybrid:http` | [One-page hybrid reports](bench/hybrid.md) against Akashi, Rason Mixed, and Hono. Use `npm run bench:hybrid` for Node call measurements. |
 | `npm run test:examples:wasm` | Standalone Workers in workerd, plus agreement across the two memory profiles. |
 | `npm run test:examples` | Adds native Rattle comparisons for all three examples. Requires the Rattle build tree. |
 | `npm run bench:lowering` | [Compare address checks and multi-value returns](bench/lowering.md) across reports, routing, and three standalone examples. Requires Akashi and Git history containing `f569cd3`. |

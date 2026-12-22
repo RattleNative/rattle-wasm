@@ -37,6 +37,22 @@ printf '%s\n' '{"cached":false,"status":200,"duration_ms":37}' '{"cached":false,
 
 The result is `{"records":3,"matched":2,"count":2,"sum":44,"min":7,"max":37}`. If no measurements qualify, the sum and counts are zero except for `records`, which still reflects the input. Both extrema are `null`.
 
+## Optional hybrid scanner
+
+The [hybrid Worker](hybrid.js) keeps the same [routes](http.js), schema declarations, line limits, and single 64 KiB memory. It uses the numeric SIMD routines shared with the Rason experiments. Building this Worker only needs the usual Akashi and SDK prerequisites. The standalone Rason checkout is needed for the comparative benchmark.
+
+```sh
+npm run build:reports:hybrid
+npm run bundle:reports:hybrid
+npx wrangler dev --local --config examples/reports/wrangler.hybrid.jsonc
+```
+
+The dry run writes `dist/reports-hybrid/`. To compile your own report modules, use `bash tools/json.sh --schemas-hybrid build/custom.wasm path/to/rule.rt`. The original `--schemas` mode and Wrangler entry stay available.
+
+Akashi still matches fields, validates the outer structure, and checks the depth limit before entering an array. The [shared scans](../json/runs.rt) recognize compact runs of unsigned integers or signed decimals. A complete array consumes the closing bracket. A partial run leaves the next element to the structural scanner. The cursor advances only through validated separators, so a trailing comma still requires a value. Other cases can use the original numeric leaf scanner for whitespace and exponents.
+
+The [scanner](../json/scan.rt) also checks short literal runs using eight-byte loads. Every match includes a comma and consumes only the bytes of that token and separator. The last element stays with the ordinary parser. See the [four-way comparison](../../bench/hybrid.md) for workloads that benefit and cases where the original scanner remains faster.
+
 ## Run locally
 
 Follow the [event Worker setup](../events/README.md#run-locally). Run these commands from the repository root.
