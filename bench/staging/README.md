@@ -76,3 +76,19 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 5. Even if the experiment fails, delete only the two newly created Workers with `cf workers delete "$NAME" --profile "$PROFILE"` and verify the account list. Keep only sanitized results. Remove the temporary directory including `stage.json`, `samples.json`, and `endpoints.json`. The recorded run used a beta deployment CLI with a v0 manifest adapted from the v1 build. The current procedure uses cf 1.2.0 and v1 throughout. Both recorded deployments were removed.
+
+### Three-way latency comparison
+
+Use `npm run bundle:hybrid` for the [one-report comparison](../hybrid.md). This builds both latency modules with the same compiler and checks three gated deployments with `cf deploy --prebuilt --dry-run`. The standalone Rason repository is optional for this comparison. Use the account checks, private directory, and fresh key described above. Transfer the three scripts and the `{hono,akashi,hybrid}/.cloudflare/output` directories. Deploy once per name in `hono akashi hybrid` and record the corresponding origins under exactly those keys in `endpoints.json`.
+
+```sh
+node run.mjs 4 --hybrid
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --hybrid
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+Wait for each collection to succeed before continuing. The [client](client.js) uses each of the six variant orders once per input. Each run issues one initial request and six warm-ups per Worker. The timed bursts add 24 and 48 requests per Worker per input at four and eight clients, respectively. Together the runs issue 1,338 requests and upload about 1.09 GiB. The SQL query has a 1,500-row guard. Keep separate experiments in separate queries.
+
+Check the counts and outcomes with `node bench/staging/report.js --hybrid four.json eight.json metrics.json` from the repository root using the sanitized files. The mixed, exponent, and literal batches return the same number of bytes. Use the Ray ID joins for their CPU comparisons. The Analytics summary skips ambiguous response sizes. Remove all three new Workers by exact name, verify the account list against its initial state, and remove the private directory even if a step fails.
