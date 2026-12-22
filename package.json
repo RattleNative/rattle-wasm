@@ -40,6 +40,7 @@
     "build:fused": "bash tools/json.sh --fused-hybrid",
     "bundle:fused": "npm run build:fused && wrangler deploy --config examples/fused/wrangler.jsonc --dry-run --outdir ../../dist/fused",
     "test:fused": "npm run build:fused && node --test test/fused.test.js",
+    "bundle:fusion": "npm run build:fused && bash tools/json.sh --latency-hybrid && bash tools/examples.sh build words rgba && node bench/staging/build.js --fusion",
     "bundle:runtime": "bash tools/json.sh --latency-hybrid && bash tools/examples.sh build words rgba && node bench/staging/build.js --runtime",
     "bundle:hybrid": "bash tools/json.sh --latency && bash tools/json.sh --latency-hybrid && node bench/staging/build.js --hybrid",
     "bundle:buffers": "npm run build:reports && node bench/staging/build.js --buffers",

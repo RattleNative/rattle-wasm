@@ -13,7 +13,9 @@ let entries = process.argv.includes("--stats")
   ? [["hono", "bench/events/hono-stats.js"], ["wasm", "examples/reports/worker.js"]]
   : [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]];
 
-if (process.argv.includes("--runtime")) {
+if (process.argv.includes("--fusion")) {
+  entries = [["split", "runtime"], ["fused", "examples/fused/worker.js"]];
+} else if (process.argv.includes("--runtime")) {
   entries = [["hono", "bench/staging/runtime-hono.js"], ["standard", "runtime"], ["wasm", "runtime"]];
 } else if (process.argv.includes("--hybrid")) {
   entries = [["hono", "bench/events/hono-stats.js"], ["akashi", "latency"], ["hybrid", "latency-hybrid"]];
@@ -46,7 +48,7 @@ for (const [variant, entry] of entries) {
     import latency from "../../../../build/latency-hybrid.wasm";
     import words from "../../../../build/words.wasm";
     import rgba from "../../../../build/rgba.wasm";
-    const worker = runtime(latency, words, rgba, ${variant === "wasm"});
+    const worker = runtime(latency, words, rgba, ${variant !== "standard"});
   ` : entry.endsWith(".js") ? `import worker from "../../../../${entry}";` : `
     import module from "../../../../build/${entry}.wasm";
     import { latencyWorker } from "../../../../examples/rason/http.js";

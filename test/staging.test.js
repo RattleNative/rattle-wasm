@@ -134,6 +134,9 @@ test("hybrid staging rotates through all six orders and checks exact JSON", asyn
 test("runtime staging pairs JSON, text, and RGBA by unique response length", async () => {
   const { default: app } = await import("../bench/staging/runtime-hono.js");
   const fixtures = selectInputs(["--runtime"]);
+  assert.deepEqual(selectInputs(["--fusion"]), fixtures);
+  assert.deepEqual(variants({ split: "", fused: "" }), selectedVariants(["--fusion"]));
+  assert.throws(() => variants({ wasm: "", fused: "" }), /complete/);
   assert.deepEqual(variants({ hono: "", standard: "", wasm: "" }), selectedVariants(["--runtime"]));
   assert.equal(new Set(fixtures.map(f => Buffer.byteLength(f.expected))).size, 6);
   for (const f of fixtures) {
