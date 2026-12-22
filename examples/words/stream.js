@@ -1,3 +1,4 @@
+import { readWindows } from "../../worker/windows.js";
 import { bindBytes } from "../bytes.js";
 
 function wordByte(byte) {
@@ -6,7 +7,7 @@ function wordByte(byte) {
 
 // Only scalar totals and one boundary bit survive between reads. Splitting
 // a UTF-8 sequence is safe because every non-ASCII byte belongs to a word.
-export async function countStream(body, capacity, count) {
+export async function countStream(body, capacity, count, options) {
   let lines = 0;
   let words = 0;
   let bytes = 0;
@@ -21,36 +22,11 @@ export async function countStream(body, capacity, count) {
     inside = wordByte(block[block.length - 1]);
   }
 
-  if (body) {
-    let reader;
-    try {
-      reader = body.getReader({ mode: "byob" });
-    } catch {
-      // A non-byte stream may yield a chunk larger than the Wasm window.
-      for await (const chunk of body) {
-        for (let offset = 0; offset < chunk.length; offset += capacity) {
-          add(chunk.subarray(offset, offset + capacity));
-        }
-      }
-    }
-    if (reader) {
-      try {
-        // A BYOB read transfers the request-owned buffer. Reuse it after
-        // each synchronous count, including partial reads in standard Fetch.
-        let block = new Uint8Array(capacity);
-        for (;;) {
-          const { value, done } = reader.readAtLeast
-            ? await reader.readAtLeast(capacity, block)
-            : await reader.read(block);
-          if (value?.length) add(value);
-          if (done || (reader.readAtLeast && value.length < capacity)) break;
-          block = new Uint8Array(value.buffer);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-    }
-  }
+  const tail = await readWindows(body, capacity, block => {
+    add(block);
+    return block.length;
+  }, options);
+  if (tail.length) add(tail);
   return Response.json({ lines, words, bytes });
 }
 

@@ -55,7 +55,7 @@ test("byte readers keep word boundaries through short reads and release the lock
     let released = false;
     const reader = {
       async read(block) {
-        assert.equal(block.length, 32728);
+        assert.equal(block.length, calls < 2 ? 32728 : 32725);
         if (calls++ === 0) return { value: block.fill(65), done: false };
         if (calls === 2) return { value: block.subarray(0, 3).fill(66), done: false };
         return { done: true };
