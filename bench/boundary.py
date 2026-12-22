@@ -70,7 +70,11 @@ def array_fixture(label, values, width, last=False):
     fields = dict(cached=False, status=200, duration_ms=7)
     array = dict(x=values)
     row = fields | array if last else array | fields
-    line = json.dumps(row, separators=(",", ":")).encode().ljust(width - 1) + b"\n"
+    return padded_fixture(label, json.dumps(row, separators=(",", ":")), width)
+
+
+def padded_fixture(label, text, width):
+    line = text.encode().ljust(width - 1) + b"\n"
     assert len(line) == width and 1048576 % width == 0
     count = 1048576 // width
     return label, line * count, dict(records=count, matched=count, count=count, sum=count * 7, min=7, max=7)
@@ -98,6 +102,17 @@ def mixed_fixtures():
     values = [-i - 0.5 for i in range(128)]
     values[15::16] = [True, None, "a,]", [1, 2], {"id": 4}, False, "雪", 1e-10]
     yield array_fixture("mixed", values, 1024)
+
+
+def hybrid_fixtures():
+    yield from mixed_fixtures()
+    for label, numbers in [
+        ("spaces", ", ".join(str(i) for i in range(128))),
+        ("exponents", ",".join(f"{i}e+2" for i in range(128))),
+    ]:
+        text = '{"x":[' + numbers + '],"cached":false,"status":200,"duration_ms":7}'
+        yield padded_fixture(label, text, 1024)
+    yield array_fixture("alternating", [7, True] * 64, 1024)
 
 
 def parser_workers(variants):
@@ -160,9 +175,17 @@ def main():
     group.add_argument("--arrays", action="store_true", help="Vary the skipped array size and key position")
     group.add_argument("--arrays-hono", action="store_true", help="Compare the two Workers with Hono JSON.parse")
     group.add_argument("--mixed", action="store_true", help="Measure smaller arenas and mixed array parsing")
+    group.add_argument("--hybrid", action="store_true", help="Compare shared SIMD runs with Akashi, Rason and Hono")
     args = parser.parse_args()
     inputs = fixtures
-    if args.arrays_hono or args.mixed:
+    if args.hybrid:
+        inputs = hybrid_fixtures
+        configs = parser_workers(["latency", "latency-hybrid", "rason-mixed"])
+        configs["hono-stats"] = config("hono-stats", "lowering")
+        variants = list(configs)
+        baseline = (OUT / "rason-mixed.revision").read_text().strip()
+        output = OUT / "hybrid-http.json"
+    elif args.arrays_hono or args.mixed:
         inputs = mixed_fixtures if args.mixed else hono_fixtures
         names = ["latency", "rason", "rason-both", "rason-small", "rason-mixed"] if args.mixed else ["latency", "rason-both"]
         configs = parser_workers(names)

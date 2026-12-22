@@ -6,14 +6,15 @@ import { bindBytes } from "../examples/bytes.js";
 import { bindEvents, bindReport } from "../examples/events/binding.js";
 import { statsInputs, nestedInputs } from "./staging/stats.js";
 
-const mixed = process.argv.includes("--mixed");
+const hybrid = process.argv.includes("--hybrid");
+const mixed = hybrid || process.argv.includes("--mixed");
 const rason = mixed || process.argv.includes("--rason");
 const parsers = rason || process.argv.includes("--parsers");
 const warmup = parsers ? 6 : 4;
 const rounds = parsers ? 18 : 16;
 const report = {
   cpu: cpus()[0].model, node: process.version,
-  baseline: readFileSync(parsers ? "build/rason.revision" : "build/blocks/revision", "utf8").trim(),
+  baseline: readFileSync(hybrid ? "build/rason-mixed.revision" : parsers ? "build/rason.revision" : "build/blocks/revision", "utf8").trim(),
   modules: {}, cases: [],
 };
 
@@ -76,7 +77,11 @@ if (!parsers) {
   }
 }
 
-const scanners = parsers ? {
+const scanners = hybrid ? {
+  specialized: bindReport(load("latency"), "latency").aggregate,
+  hybrid: bindReport(load("latency-hybrid"), "latency").aggregate,
+  mixed: bindReport(load("rason-mixed"), "latency", "rason").aggregate,
+} : parsers ? {
   specialized: bindReport(load("latency"), "latency").aggregate,
   generic: bindReport(load("latency-generic"), "latency").aggregate,
   direct: bindReport(load("rason"), "latency", "rason").aggregate,
@@ -84,7 +89,7 @@ const scanners = parsers ? {
   before: bindEvents(load("blocks/reports")).schema("latency").aggregate,
   after: bindEvents(load("reports")).schema("latency").aggregate,
 };
-if (rason) {
+if (rason && !hybrid) {
   for (const mode of mixed ? ["both", "small", "mixed"] : ["cache", "numbers", "both"]) {
     scanners[mode] = bindReport(load("rason-" + mode), "latency", "rason").aggregate;
   }
@@ -124,12 +129,18 @@ if (rason) {
     cases.push(["1024 first", Array.from({ length: 1024 }, (_, i) => i)],
       ["negative", numbers.map(n => -n - 1)], ["signed decimal", signed], ["mixed", varied]);
   }
+  if (hybrid) {
+    cases.push(["spaces", "[" + numbers.join(", ") + "]"],
+      ["exponents", "[" + numbers.map(n => n + "e+2").join(",") + "]"],
+      ["alternating", numbers.map(n => n % 2 ? true : 7)]);
+  }
   for (const [label, values] of cases) {
-    const line = JSON.stringify({ x: values, cached: false, status: 200, duration_ms: 7 }) + "\n";
+    const array = typeof values === "string" ? values : JSON.stringify(values);
+    const line = '{"x":' + array + ',"cached":false,"status":200,"duration_ms":7}\n';
     const records = Math.floor(16384 / Buffer.byteLength(line));
     measure(label, Buffer.from(line.repeat(records)), scanners,
       { records, matched: records, count: records, sum: records * 7, min: 7, max: 7 }, score);
   }
 }
-const output = mixed ? "mixed" : rason ? "rason" : parsers ? "parsers" : "blocks";
+const output = hybrid ? "hybrid" : mixed ? "mixed" : rason ? "rason" : parsers ? "parsers" : "blocks";
 writeFileSync("build/" + output + ".json", JSON.stringify(report, null, 2) + "\n");
