@@ -2,12 +2,43 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { request } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { measure } from "./client.js";
 import { selectInputs } from "./stats.js";
 import { selectedVariants } from "./variants.js";
+
+// Exercise a single local isolate with uploads held below the first read
+// threshold. A normal burst can finish without overlapping in one isolate.
+async function checkOverlap(origin, count) {
+  const uploads = Array.from({ length: count }, () => request(new URL("/words", origin), {
+    method: "POST", headers: { "X-Stage-Key": "local", "Content-Length": 1048576 },
+    signal: AbortSignal.timeout(10000),
+  }));
+  try {
+    const replies = uploads.map(async upload => {
+      const [response] = await once(upload, "response");
+      assert.equal(response.statusCode, 200);
+      let text = "";
+      for await (const chunk of response) text += chunk;
+      assert.deepEqual(JSON.parse(text), { lines: 0, words: 1, bytes: 1048576 });
+      return Number(response.headers["x-stage-width"]);
+    });
+    for (const upload of uploads) upload.write(Buffer.alloc(4096, 65));
+    const finish = delay(150).then(() => {
+      const rest = Buffer.alloc(1048576 - 4096, 65);
+      for (const upload of uploads) upload.end(rest);
+    });
+    const [widths] = await Promise.all([Promise.all(replies), finish]);
+    assert.deepEqual(widths.sort(), Array.from({ length: count }, (_, i) => i < count - 2 ? 1 : 2));
+    console.log(count, "overlapping uploads,", widths.filter(n => n === 2).length, "double reads");
+  } finally {
+    for (const upload of uploads) upload.destroy();
+  }
+}
 
 const root = resolve(process.argv[2]);
 const workers = [];
@@ -44,6 +75,9 @@ const config :Workerd.Config = (
   const { samples } = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, rounds: 1 });
   assert.ok(samples.every(s => s.ok && s.first === (s.phase === "initial")));
   console.log(samples.length, "verified local staging responses");
+  if (endpoints.adaptive) {
+    for (const count of [1, 2, 4, 8]) await checkOverlap(endpoints.adaptive, count);
+  }
 } finally {
   await Promise.all(workers.map(proc => {
     if (proc.exitCode !== null || proc.signalCode !== null) return;

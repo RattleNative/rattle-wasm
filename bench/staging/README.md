@@ -166,7 +166,7 @@ node bench/staging/check.js "$BUILD" --adaptive
 sha256sum build/fused-hybrid.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
 ```
 
-The hashes should match. Transfer the three client scripts and only the `{single,double,adaptive}/.cloudflare/output` directories. Use those names in the deployment loop and private endpoints file. Only these gated bundles return `X-Stage-Width`. The fixed variants report their configured width. Adaptive reports its per-request decision, including when it falls back to one window. A missing or invalid header fails the client check.
+The hashes should match. The local check also pauses 1, 2, 4, and 8 concurrent uploads below their first read threshold. It verifies that at most two receive a double window and that each upload returns the exact word count. Transfer the three client scripts and only the `{single,double,adaptive}/.cloudflare/output` directories. Use those names in the deployment loop and private endpoints file. Only these gated bundles return `X-Stage-Width`. The fixed variants report their configured width. Adaptive reports its per-request decision, including when it falls back to one window. A missing or invalid header fails the client check.
 
 ```sh
 node run.mjs 4 --adaptive
