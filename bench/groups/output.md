@@ -2,7 +2,7 @@
 
 For a 256 KiB upload and 16 overlapping groups, reusing typed totals and encoding JSON in Wasm reduced median V8 allocation per request by **42.6%** relative to the original single-pass Worker. On Cloudflare the new version used **55.4% less sampled mean CPU than Hono JS** and 3.1% more than the original Wasm version. The largest CPU ratio against JS in this trial was 2.77×.
 
-Keep the [new adapter](../../examples/groups/README.md#try-wasm-json-output) opt-in. Its pooled isolate memory p95 fell below JS, but JS had the lowest p95 at eight clients. The two concurrency levels ran in sequence. Repeat them on fresh deployments in both orders before attributing that difference to concurrency.
+Keep the [new adapter](../../examples/groups/README.md#try-wasm-json-output) opt-in. Its pooled isolate memory p95 fell below JS, but JS had the lowest p95 at eight clients. The two concurrency levels ran in sequence. The [buffer reuse follow-up](reuse.md) repeats both orders on fresh deployments and records how often an upload receives a cleared buffer.
 
 ## What changed
 

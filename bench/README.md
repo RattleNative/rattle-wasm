@@ -1,6 +1,6 @@
 # Local Workers benchmarks
 
-The [grouped stats comparison](groups/README.md) measures scaling across 2–16 overlapping measurement ranges on workerd and deployed Workers. The [grouped output experiment](groups/output.md) measures V8 allocation, CPU, and isolate memory with reusable totals and a Wasm JSON encoder.
+The [grouped stats comparison](groups/README.md) measures scaling across 2–16 overlapping measurement ranges on workerd and deployed Workers. The [grouped output experiment](groups/output.md) measures V8 allocation, CPU, and isolate memory with reusable totals and a Wasm JSON encoder. The [buffer reuse comparison](groups/reuse.md) tests both concurrency orders on fresh deployments.
 
 The [distribution benchmark](distribution/README.md) compares one-pass histograms and summaries with two-pass Wasm and single-pass Hono JavaScript.
 

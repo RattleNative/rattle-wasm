@@ -321,3 +321,28 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 The two runs issue 808 requests of 256 KiB each. Repeat the metrics query until the sample count stabilizes. Delete all four temporary Workers and private files and verify the original Worker list. Run `node bench/staging/report.js --group-output four.json eight.json metrics.json` on sanitized files.
 
 The reporter requires each Analytics sample to fall in exactly one run. If the client and Analytics times differ slightly, inspect the boundary samples first. An explicit `--clock-skew-ms=N` expands both ends of each run by N milliseconds before rounding the start down to the nearest second. The default is zero and the maximum is 1,000. Samples that match multiple runs still fail. Record any tolerance used with the results.
+
+### Compare grouped buffer reuse
+
+Use two independent builds to compare the same [grouped Workers](../groups/reuse.md) in opposite concurrency orders. Run these commands twice, recording each printed directory as a separate `BUILD`.
+
+```sh
+npm run bundle:groups:reuse:stage
+node bench/staging/check.js "$BUILD" --group-reuse
+sha256sum build/groups-{combined,output}.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Check 52 responses per build and the held-open bursts of 1, 4, and 8 uploads. Each burst on the warmed local instance should reuse exactly one buffer. The `output` and `reused` Workers share the output module. Verify that corresponding JS and Wasm bundles match across builds.
+
+Use the [private deployment procedure](#run-another-comparison) with `hono combined output reused` as directory names and endpoint keys. Give each build its own private directory, key, deployments, and results. Allow the deployments to become available before starting. Run the following in each directory. Set `ORDER="4 8"` for the first build and `ORDER="8 4"` for the second. Finish measuring the first pair before starting the second.
+
+```sh
+for n in $ORDER; do
+  node run.mjs "$n" --group-reuse || exit 1
+  # Wait for ingestion and retry collection if logs are missing.
+  node collect.mjs "$PROFILE" > "$n.json" || exit 1
+done
+node metrics.mjs "$PROFILE" 4.json 8.json > metrics.json
+```
+
+Each order generates 808 requests. Preserve the samples from each run until collection succeeds. Query Analytics separately for each deployment set until samples stabilize. Remove only the temporary Workers and private files, verify the original account list, and run `node bench/staging/report.js --group-reuse 4.json 8.json metrics.json` on each set of sanitized results.

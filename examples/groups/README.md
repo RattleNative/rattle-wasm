@@ -71,3 +71,11 @@ For custom schemas, use `--groups-output-hybrid` with `tools/json.sh` and pass t
 Each request owns a `Uint32Array` with two words for the record count. Each group adds nine words for the two inclusive bounds, a 64-bit count, a 96-bit sum, and two extrema. At 16 groups the array holds 584 bytes. The adapter clears it on success, rejection, or read failure, and retains at most one spare per route. Overlapping requests use independent arrays. A sum of unsigned 32-bit measurements fits in 96 bits for any 64-bit count.
 
 At EOF, the adapter reuses the input region. It places the totals at offset 576 and reserves 2,560 bytes starting at offset 1,280 for the [Rattle encoder](output.rt). The adapter copies the encoded bytes before returning the response so later calls can reuse the same 64 KiB page. The benchmark's `packed` control uses the same adapter with a regular single-pass module. Its JavaScript renderer converts only wide integers to BigInt at EOF.
+
+## Reuse an upload buffer
+
+To try the [concurrency experiment](../../bench/groups/reuse.md), pass `{ reuseReads: true }` as the third argument to `compactWorker`. The default is off. This setting applies to the full four-window BYOB path. Small requests with a shorter length hint and ordinary streams bypass it.
+
+One Worker instance keeps at most one 128,768-byte spare across all group routes. Each request removes the spare before starting a read. Overlapping reads allocate their own storage if the slot is empty. BYOB transfers the target, so only the final returned buffer can go back into the slot. The adapter finishes consuming the last line and clears the entire buffer before saving it. A rejected upload or failed read leaves its buffer out of the slot.
+
+This bounds idle storage while allowing concurrent uploads to proceed independently. The slot can save allocations when requests finish between arrivals. It cannot reduce the storage needed for simultaneously active reads.
