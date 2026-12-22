@@ -34,18 +34,18 @@ curl http://localhost:8787/http/latency --data-binary '{"cached":false,"status":
 
 ## Scratch allocation
 
-Use `rattle-wasm --optimize --arena` for this example. The SDK loads additional MIR for type layouts and reachable allocation routines. The [allocator hooks](../../backend/arena.rt) run entirely inside Wasm. OS services, native I/O, and a persistent heap remain unsupported.
+Use `rattle-wasm --optimize --arena` for the original build or `--optimize --arena-small` for the two-page variants. The SDK loads additional MIR for type layouts and reachable allocation routines. The [allocator hooks](../../backend/arena.rt) run entirely inside Wasm. OS services, native I/O, and a persistent heap remain unsupported.
 
-| Byte range, end exclusive | Purpose |
-| --- | --- |
-| 0–16,384 | Reserved space and static data |
-| 16,384–65,536 | Downward-growing stack |
-| 65,536–163,840 | 96 KiB scratch arena |
-| 163,840–196,608 | Host window starting at `__input_base` |
+| Purpose, end exclusive | `--arena` | `--arena-small` |
+| --- | ---: | ---: |
+| Reserved space and static data | 0–16,384 | 0–16,384 |
+| Downward-growing stack | 16,384–65,536 | 16,384–65,536 |
+| Scratch arena | 65,536–163,840 | 65,536–98,304 |
+| Host window at `__input_base` | 163,840–196,608 | 98,304–131,072 |
 
 Every exported call resets the arena cursor, including the first call after a trap. A reservation checks alignment and capacity and clears newly allocated bytes. The latest block can grow, shrink, or be released in place. Moving an older block copies its live prefix and leaves the old space occupied until reset. Fallible allocation returns an error on exhaustion. Infallible allocation can trap.
 
-Keep scratch pointers inside a single synchronous call. Return owned scalar results or copy the output before reuse. The Worker never grows the three initial memory pages. The other SDK profiles keep their existing memory sizes.
+Keep scratch pointers inside a single synchronous call. Return owned scalar results or copy the output before reuse. These Workers never grow their initial memory. The other SDK profiles keep their existing memory sizes.
 
 ## Batch experiments
 
@@ -64,9 +64,24 @@ The dry run emits the combined bundle under `dist/rason-batch/`. For isolated bu
 | `--cache` | `rason-cache.wasm` | Reuse header hints across rows in one call |
 | `--numbers` | `rason-numbers.wasm` | Probe skipped root fields for compact integer arrays |
 | `--both` | `rason-both.wasm` | Enable both paths |
+| `--small` | `rason-small.wasm` | Keep both paths and use a two-page arena with bounded key allocation |
+| `--mixed` | `rason-mixed.wasm` | Extend the two-page build to signed decimals and mixed arrays |
 
 [The cache](cache.rt) borrows names and exact member prefixes only from the current immutable window. It creates a fresh parser cursor per row, checks the end of each document, and lets Rason compare the whole prefix before accepting a hit. A later call starts with empty slots even when the host reuses the input address.
 
 [The integer scan](numbers.rt) checks 32 bytes at a time. Commas mark the start of the next integer. The scan rejects missing digits and leading zeros, carrying both conditions over block boundaries. A closing bracket commits the new cursor only after the entire array passes. The surrounding parser still checks the separator after the value. Whitespace inside the array, signs, fractions, exponents, mixed types, and unsupported shapes go through the ordinary skip operation from the original position. A late miss can scan a prefix twice. The standalone validator stays unchanged.
 
 See the [batch measurements](../../bench/rason.md) before choosing a build. The fast path is specific to skipped fields. It provides no shortcut for decoding a requested array into application values.
+
+## Two-page mixed Worker
+
+```sh
+npm run bundle:rason:mixed
+npx wrangler dev --local --config examples/rason/wrangler.mixed.jsonc
+```
+
+This [separate Worker](mixed.js) has the same endpoint, 32,456-byte line limit, and 64-container depth limit. Rebuild older SDKs before using the new profile. See [the measurements](../../bench/mixed.md) for results on compact arrays and ordinary reports.
+
+The two-page builds reserve 32 KiB of scratch. Geometric string growth could request more than that when a long key ends in an escape. [The key buffer helper](keys.rt) scans to the unescaped closing quote and reserves the encoded length once. JSON escape decoding cannot increase that byte count. Rason still checks the escape syntax and UTF-8. This bound depends on decoding one escaped key at a time in this report. Applications retaining several strings or other allocations need their own capacity analysis.
+
+After the integer probe misses, [the mixed scanner](mixed.rt) uses byte masks for digits, zeros, commas, minus signs, and decimal points. Each value can have one leading minus and one decimal point between digits. A carry across block boundaries tracks whether a decimal point is still allowed. A completed array advances past its closing bracket. Otherwise the scanner commits only through the last validated comma. Rason handles the pending element, including exponents, strings, objects, or nested arrays, before the SIMD loop can resume. This also preserves ordinary syntax errors for malformed elements.

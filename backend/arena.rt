@@ -1,4 +1,4 @@
-// This crate provides the allocator hooks for --arena only. Keeping Result
+// This crate provides the allocator hooks for both arena profiles. Keeping Result
 // construction in Rattle lets the frontend choose its actual representation.
 #![dialect(Rust)]
 

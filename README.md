@@ -37,7 +37,7 @@ JS
 ```
 
 ```text
-rattle-wasm [--optimize] [--memory|--compact|--arena] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]
+rattle-wasm [--optimize] [--memory|--compact|--arena|--arena-small] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]
 ```
 
 The arguments are the crate root, crate name, output path, and one or more item paths. Use `module::function` for nested items. Export names include the crate prefix. The compiler leaves the corresponding `.mir` and `.wat` beside the output.
@@ -74,7 +74,7 @@ The [SIMD word counter](bench/blocks.md) processed 16 KiB 13.15× faster than th
 
 ## Direct router Worker
 
-The [memory backend](backend/memory.rt) supports a subset of MIR with slices, aggregate layouts, enum tags, statically resolved trait calls, and byte comparisons. Pass `--compact` (one initial page) or `--memory` (two initial pages) before the crate root to select the [address-based ABI](examples/router/README.md#memory-abi). This preserves 64-bit Rattle layouts in wasm32 linear memory. The [optional `--arena` profile](examples/rason/README.md#scratch-allocation) uses three pages for functions that need per-call allocation. The default scalar ABI is unchanged.
+The [memory backend](backend/memory.rt) supports a subset of MIR with slices, aggregate layouts, enum tags, statically resolved trait calls, and byte comparisons. Pass `--compact` (one initial page) or `--memory` (two initial pages) before the crate root to select the [address-based ABI](examples/router/README.md#memory-abi). This preserves 64-bit Rattle layouts in wasm32 linear memory. The [scratch profiles](examples/rason/README.md#scratch-allocation) support per-call allocation. Use `--arena` for three pages or `--arena-small` for two pages. The default scalar ABI is unchanged.
 
 With [Akashi](https://github.com/relationalproof/akashi/tree/5b0e0112a2b2deefc75f1ce04a6750d537b19376) at `../hono` or `$AKASHI`, run the following after SDK setup.
 
@@ -178,6 +178,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:core` | All 65,536 u16 inputs in both ABIs, slice traversal and comparison, pointer checks, SDK relocation, compiler mismatch, and output preservation on errors. |
 | `npm run test:rason` | [Rason Direct and both Akashi report scanners](examples/rason/README.md) with local workerd tests. Requires Rason and Akashi. |
 | `npm run bench:rason` | [Rason batch experiments](bench/rason.md) with isolated header and integer-array changes. Use `npm run bench:rason:http` for workerd CPU and memory. |
+| `npm run bench:rason:mixed` | [Two-page Rason and signed decimal scans](bench/mixed.md). Use `npm run bench:rason:mixed:http` to compare with Hono in workerd. |
 | `npm run test:examples:wasm` | Standalone Workers in workerd, plus agreement across the two memory profiles. |
 | `npm run test:examples` | Adds native Rattle comparisons for all three examples. Requires the Rattle build tree. |
 | `npm run bench:lowering` | [Compare address checks and multi-value returns](bench/lowering.md) across reports, routing, and three standalone examples. Requires Akashi and Git history containing `f569cd3`. |

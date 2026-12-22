@@ -23,7 +23,7 @@ for dep in core std base mir layout limits file_header codegen encoding mir_libr
     interfaces+=(--interface "build/stage5/$dep.interface" --codegen-interface "build/stage5/$dep.codegen-interface")
 done
 build/rattle mir --library-crates "$lib" --crate-name core --output "$sdk/core.mir" library/core/src/lib.rt
-# Only --arena loads these dependencies. The allocator replaces the native
+# Only arena profiles load these dependencies. The allocator replaces the native
 # global hooks and needs no OS, runtime, or native heap in the Wasm module.
 for dep in alloc std; do
     options=()
