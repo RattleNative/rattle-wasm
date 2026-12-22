@@ -1,6 +1,6 @@
 # Rason Direct vs. two Akashi latency scanners
 
-Keep the specialized Akashi scanner for this report. On 1 MiB uploads, Rason Direct used **5.19–6.10 times** its main-thread CPU and **1.48–2.03 times** the generic scanner's CPU across two local runs. The 64-byte results changed order between runs. These measurements support a decision for this batch workload. They do not predict Cloudflare production CPU, billing, or the speed of other Rason APIs.
+Keep the specialized Akashi scanner for this report. With published source revisions, Rason Direct used **5.66–6.13 times** the specialized scanner's main-thread CPU and **1.71–1.98 times** the generic scanner's CPU on 1 MiB uploads. These local measurements do not predict Cloudflare production CPU, billing, or the speed of other Rason APIs.
 
 All three modules serve the same [Worker](../examples/rason/http.js). They select uncached 2xx requests and aggregate unsigned durations. All use the same LF scanner, host window, JS adapter, and four-function interface. Each module also exports a standalone validator for differential testing. The HTTP handler only calls the report functions.
 
@@ -8,7 +8,23 @@ All three modules serve the same [Worker](../examples/rason/http.js). They selec
 - **Generic** builds the same schema with `SPECIALIZE=false`.
 - **Direct** uses [typed Rason fields](../examples/rason/latency.rt) and calls `direct::from_slice` once per line. It skips unneeded values and builds no JSON tree. The temporary Rason source uses Akashi's 64-container depth limit.
 
-## Local HTTP
+## Published revisions
+
+The [HTTP samples](results/parsers-http-public.json) use Akashi `5b0e011` and Rason `7341634`. Each row gives the median across nine rounds on CPU 9 with the driver on CPU 14. Peak RSS covers the whole workerd process. Initial linear memory measures the capacity of one Wasm instance.
+
+| Variant | Wasm bytes | Initial memory | Flat 1 MiB CPU | Nested 1 MiB CPU | Peak MiB, flat / nested |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Specialized | 28,971 | 64 KiB | 0.853 ms | 1.308 ms | 82.29 / 82.33 |
+| Generic | 22,979 | 64 KiB | 3.061 ms | 3.736 ms | 80.88 / 80.96 |
+| Direct | 47,349 | 192 KiB | 5.228 ms | 7.398 ms | 83.13 / 84.06 |
+
+The [Node samples](results/parsers-public.json) also show a gap without HTTP. For flat 16 KiB batches the medians were 6.26, 39.66, and 72.68 µs per call in table order. Nested batches took 13.16, 50.71, and 105.45 µs. The experiment includes the cost of reading a whole record even when only three fields matter.
+
+## Earlier development runs
+
+Two earlier runs used local Akashi revision `602ed63` with additional fast paths for single digits and whitespace. Both used the same Rason binary as the published comparison. The 64-byte results changed order between these runs. The following tables cover the development revision only.
+
+### Local HTTP
 
 Values are median workerd main-thread CPU in milliseconds per 1 MiB POST. The last column gives median peak process RSS in MiB in the same order as the timing columns.
 
@@ -23,7 +39,7 @@ Values are median workerd main-thread CPU in milliseconds per 1 MiB POST. The la
 
 [The HTTP driver](boundary.py) rotated three variants over nine rounds. Each sample started a fresh workerd process, warmed up with 48 requests, and used one persistent loopback connection for 32 measured 1 MiB requests or 512 smaller ones. Every response had to match the expected status and bytes. CPU comes from the main thread's Linux schedstat. VmHWM covers the entire process, including startup, runtime, and JIT memory. It cannot isolate parser allocations.
 
-## Module costs and calls
+### Module costs and calls
 
 | Variant | Wasm bytes | Initial linear memory | Flat 16 KiB µs/call | Nested 16 KiB µs/call |
 | --- | ---: | ---: | ---: | ---: |
@@ -39,7 +55,7 @@ A useful follow-up would measure two costs independently. [Rason's `from_slice`]
 
 ## Reproduction
 
-Use the [SDK setup](../README.md#quick-start) with Rattle `5584ef6` and compiler ID `178810e5606b0129`. Point `AKASHI` at [Akashi `602ed63`](https://github.com/relationalproof/akashi/tree/602ed633ba5db5c96660fe8274f68eba42a4c4b6) for this comparison. The full compatibility suite separately pins Akashi `74d79b0`. The Rason build extracts [`7341634`](https://github.com/relationalproof/rason/tree/73416344b413bd415e34b2e5bfaf83c8d30e5ee6) from local Git history. No sibling sources are edited.
+Use the [SDK setup](../README.md#quick-start) with Rattle `5584ef6` and compiler ID `178810e5606b0129`. Point `AKASHI` at [Akashi `5b0e011`](https://github.com/relationalproof/akashi/tree/5b0e0112a2b2deefc75f1ce04a6750d537b19376). Its source and hello example match the compatibility suite checkout `74d79b0`. The Rason build extracts [`7341634`](https://github.com/relationalproof/rason/tree/73416344b413bd415e34b2e5bfaf83c8d30e5ee6) from local Git history. No sibling sources are edited.
 
 The host used an AMD Ryzen AI Max+ 395, Node.js 26.13.1, workerd 2026-12-16, and V8 16.0.141.12. HTTP measurements need Python 3 and Linux procfs. Choose available CPUs on your machine.
 
@@ -47,8 +63,9 @@ The host used an AMD Ryzen AI Max+ 395, Node.js 26.13.1, workerd 2026-12-16, and
 export AKASHI=/path/to/akashi
 export RASON=/path/to/rason
 npm run test:rason
-taskset -c 6 npm run bench:parsers
-ROUNDS=9 WORKERD_CPUS=6 taskset -c 10 npm run bench:parsers:http
+sha256sum -c bench/results/parsers-public.sha256
+ROUNDS=9 WORKERD_CPUS=9 taskset -c 14 python3 bench/boundary.py --parsers
+taskset -c 9 node bench/blocks.js --parsers
 ```
 
-Save `build/parsers.json` and `build/parsers-http.json` before repeating with CPUs 9 and 14. The output field `baseline` records the Rason revision. The HTTP names `latency`, `latency-generic`, and `rason` correspond to specialized, generic, and Direct.
+The equivalent npm commands `npm run bench:parsers` and `npm run bench:parsers:http` rebuild the modules and write `build/parsers.json` and `build/parsers-http.json` respectively. The output field `baseline` records the Rason revision. The HTTP names `latency`, `latency-generic`, and `rason` correspond to specialized, generic, and Direct.
