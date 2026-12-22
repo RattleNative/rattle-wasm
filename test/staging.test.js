@@ -151,6 +151,22 @@ test("runtime staging pairs JSON, text, and RGBA by unique response length", asy
   }
 });
 
+test("read width reports keep concurrency groups separate and pool only large requests", () => {
+  const samples = [];
+  const cases = selectInputs(["--handoff"]);
+  for (const [i, variant] of selectedVariants(["--handoff"]).entries()) {
+    for (const [index, { label, body }] of cases.entries()) {
+      const cpu = Buffer.byteLength(body) === 1048576 ? i + 1 : 99;
+      samples.push({ variant, label, index, cpu, wall: 5, ms: 10, phase: "timed", ok: true, outcome: "ok" });
+    }
+  }
+  const output = execFileSync(process.execPath, ["bench/staging/report.js", "--handoff", "-"], {
+    input: JSON.stringify({ clients: 1, rounds: 1, samples }), encoding: "utf8",
+  });
+  assert.match(output, /double 1 MiB client ms 10\/10 mean wall ms 5.000 mean CPU ms 2.000/);
+  assert.match(output, /all 1 MiB mean CPU ms 1.000 2.000 3.000/);
+});
+
 test("isolate memory uses weighted nearest ranks and rejects invalid samples", () => {
   const row = (memoryUsageBytes, sampleInterval) => ({ memoryUsageBytes, sampleInterval });
   assert.deepEqual(memoryPercentiles([row(30, 1), row(10, "18"), row(20, 1)]), [10, 20]);

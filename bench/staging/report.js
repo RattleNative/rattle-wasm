@@ -62,7 +62,9 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
       const rows = timed.filter(r => r.variant === variant && large.has(r.label));
       pooled.push(...rows);
       const wall = rows.reduce((sum, r) => sum + r.wall, 0) / rows.length;
-      console.log(variant, "1 MiB client ms", percentiles(rows, "ms").join("/"), "mean wall ms", wall.toFixed(3));
+      const cpu = rows.reduce((sum, r) => sum + r.cpu, 0) / rows.length;
+      console.log(variant, "1 MiB client ms", percentiles(rows, "ms").join("/"),
+        "mean wall ms", wall.toFixed(3), "mean CPU ms", cpu.toFixed(3));
     }
   }
 }
