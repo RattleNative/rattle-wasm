@@ -127,3 +127,44 @@ test("output trials balance variant order and rotate the first group count", asy
     }
   }
 });
+
+test("a group Worker lends one cleared BYOB buffer across routes and replaces lost transfers", async () => {
+  const decisions = [];
+  const app = compactWorker(output, sizes.map(n => "g" + n), {
+    reuseReads: true,
+    onTake(body, hit) { decisions.push(hit); },
+  });
+  const inputs = groupInputs(256);
+  async function post(input, fail = false) {
+    const req = new Request("https://example.org" + input.path, {
+      method: "POST", headers: { "Content-Length": String(input.body.length) },
+    });
+    const reader = transferReader(Buffer.from(input.body));
+    const read = reader.readAtLeast.bind(reader);
+    reader.readAtLeast = (n, target) => {
+      if (!reader.reads.length) assert.ok(target.every(x => x === 0));
+      if (fail) {
+        target.buffer.transfer();
+        throw new Error("Lost transfer");
+      }
+      return read(n, target);
+    };
+    Object.defineProperty(req, "body", { value: reader });
+    const res = await app.fetch(req);
+    assert.equal(reader.released, true);
+    if (fail) assert.equal(res.status, 500);
+    else if (input.expected === null) assert.equal(res.status, 413);
+    else assert.equal(await res.text(), input.expected);
+  }
+  app.onError(() => new Response(null, { status: 500 }));
+  await post(inputs[0]);
+  await post(groupInputs(16)[0]);
+  await Promise.all(Array.from({ length: 8 }, (_, i) => post(inputs[i % 4])));
+  assert.deepEqual(decisions.splice(0), [false, true, ...Array(7).fill(false)]);
+  await post(inputs[1], true);
+  await post(inputs[2]);
+  await post({ ...inputs[3], body: inputs[3].body + " ".repeat(groupWindow), expected: null });
+  await post(inputs[0]);
+  await post(inputs[1]);
+  assert.deepEqual(decisions, [true, false, true, false, true]);
+});

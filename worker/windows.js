@@ -73,7 +73,7 @@ export function requestReadOptions(request, options) {
 // Each full window belongs to this request. The synchronous consumer returns
 // the number of bytes it accepted. Zero rejects the upload. Return the final
 // partial window at EOF so each application can validate its own framing.
-export async function readWindows(body, size, consume, { lengthHint, byob = true, windowsPerRead = 1 } = {}) {
+export async function readWindows(body, size, consume, { lengthHint, byob = true, windowsPerRead = 1, spare } = {}) {
   if (!Number.isSafeInteger(size) || size < 1) throw new RangeError("Invalid window size");
   const adaptive = windowsPerRead instanceof AdaptiveReads;
   if (!adaptive && (!Number.isSafeInteger(windowsPerRead) || windowsPerRead < 1
@@ -160,7 +160,9 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
     }
     const capacity = size * width;
     const small = Number.isInteger(length) && length > 0 && length < capacity - 1;
-    block = new Uint8Array(small ? length + 1 : capacity);
+    block = canBatch && !small && spare
+      ? spare.take(body, capacity)
+      : new Uint8Array(small ? length + 1 : capacity);
     reading: for (;;) {
       if (byob) {
         // BYOB transfers the entire buffer, including any unfinished record.

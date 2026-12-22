@@ -71,13 +71,37 @@ export function groupRoutes(reports) {
   return app;
 }
 
-export async function readGroupRows(request, consume) {
+// A single slot across all group routes bounds idle memory. A BYOB read
+// transfers its target, so only the final returned buffer can be saved.
+export class GroupReadSpare {
+  #block;
+
+  constructor(onTake) {
+    this.onTake = onTake;
+  }
+
+  take(body, capacity) {
+    const block = this.#block;
+    this.#block = undefined;
+    this.onTake?.(body, !!block);
+    return block ?? new Uint8Array(capacity);
+  }
+
+  save(tail) {
+    if (!this.#block && tail.buffer.byteLength === 4 * groupWindow) {
+      this.#block = new Uint8Array(tail.buffer).fill(0);
+    }
+  }
+}
+
+export async function readGroupRows(request, consume, spare) {
   const tail = await readWindows(request.body, groupWindow, block => {
     const consumed = block.lastIndexOf(10) + 1;
     if (consumed) consume(block.subarray(0, consumed));
     return consumed;
-  }, { windowsPerRead: 4, lengthHint: request.headers.get("Content-Length") });
+  }, { windowsPerRead: 4, spare, lengthHint: request.headers.get("Content-Length") });
   if (!tail) return false;
   if (tail.length) consume(tail);
+  spare?.save(tail);
   return true;
 }

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { groupWindow, readGroupRows } from "./http.js";
+import { GroupReadSpare, groupWindow, readGroupRows } from "./http.js";
 
 const radix = 2 ** 32;
 
@@ -66,7 +66,8 @@ export function wasmRenderer(api) {
   };
 }
 
-export function compactWorker(module, names) {
+export function compactWorker(module, names, { reuseReads = false, onTake } = {}) {
+  const reads = reuseReads ? new GroupReadSpare(onTake) : undefined;
   const api = new WebAssembly.Instance(module).exports;
   const base = api.__input_base.value;
   const buffer = api.memory.buffer;
@@ -98,7 +99,7 @@ export function compactWorker(module, names) {
           slice[2] = bytes.length;
           aggregate(base, base + 544);
           accumulate(words, result);
-        });
+        }, reads);
         if (!ok) return new Response(null, { status: 413 });
         return c.body(render(words), 200, { "Content-Type": "application/json" });
       } finally {
