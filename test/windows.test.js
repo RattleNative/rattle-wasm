@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { transferReader } from "./transfer-reader.js";
-import { readWindows } from "../worker/windows.js";
+import { AdaptiveReads, readWindows } from "../worker/windows.js";
 
 test("stream windows preserve suffixes through transfer, growth, and ordinary reads", async () => {
   const input = Uint8Array.from({ length: 133 }, (_, i) => i);
@@ -76,4 +76,23 @@ test("batched reads validate configuration, recover from small hints and cancel 
     assert.equal(body.canceled, true);
     assert.equal(body.released, true);
   }
+});
+
+test("adaptive reads release the budget on errors and keep ordinary streams bounded", async () => {
+  const widths = [];
+  const policy = new AdaptiveReads((_, width) => widths.push(width));
+  const options = { windowsPerRead: policy, lengthHint: 64 };
+  for (let i = 0; i < 3; i++) {
+    const broken = transferReader(Buffer.alloc(64));
+    broken.readAtLeast = async () => { throw new Error("read failure"); };
+    await assert.rejects(readWindows(broken, 8, () => 8, options), /read failure/);
+    assert.equal(broken.released, true);
+    const input = transferReader(Buffer.alloc(64));
+    await assert.rejects(readWindows(input, 8, () => 9, options), /consumed length/);
+    assert.equal(input.released, true);
+  }
+  const stream = new Blob([Buffer.alloc(16)]).stream();
+  const tail = await readWindows(stream, 8, block => block.length, options);
+  assert.equal(tail.length, 0);
+  assert.deepEqual(widths, [2, 2, 2, 2, 2, 2, 1]);
 });

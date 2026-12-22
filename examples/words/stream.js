@@ -1,4 +1,4 @@
-import { readWindows } from "../../worker/windows.js";
+import { readWindows, requestReadOptions } from "../../worker/windows.js";
 import { bindBytes } from "../bytes.js";
 
 function wordByte(byte) {
@@ -43,9 +43,7 @@ export function wordStreamHandler({ run, capacity }, options) {
   return {
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-      const read = options?.windowsPerRead > 1
-        ? { ...options, lengthHint: request.headers.get("Content-Length") } : options;
-      return countStream(request.body, capacity, count, read);
+      return countStream(request.body, capacity, count, requestReadOptions(request, options));
     },
   };
 }

@@ -123,3 +123,50 @@ test("batching changes transport reads while preserving the JSON binding calls a
     assert.equal(sizes.reduce((a, b) => a + b), bytes.length + 32 * 9);
   }
 });
+
+test("adaptive reads cap extra buffers across routes and release them after a slow upload", async () => {
+  const widths = new WeakMap();
+  const app = fusedWorker(module, {
+    windowsPerRead: "adaptive", onReadWidth(body, width) { widths.set(body, width); },
+  });
+  function send(path, input, hint = input.length, pause = null) {
+    const stream = transferReader(input);
+    const req = new Request("http://localhost" + path, {
+      method: "POST", headers: hint === null ? {} : { "Content-Length": String(hint) },
+    });
+    Object.defineProperty(req, "body", { value: stream });
+    const read = stream.readAtLeast.bind(stream);
+    stream.readAtLeast = async (n, target) => {
+      if (pause) await pause;
+      return read(n, target);
+    };
+    return { stream, reply: app.fetch(req) };
+  }
+  const words = Buffer.alloc(65536, 65);
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const a = send("/words", words, words.length, first.promise);
+  const b = send("/rgba", words, words.length, second.promise);
+  const row = Buffer.from(fixtures.find(f => f.label === "stats-1MiB").body);
+  const c = send("/http/latency", row);
+  assert.equal((await c.reply).status, 200);
+  assert.deepEqual([a, b, c].map(r => widths.get(r.stream)), [2, 2, 1]);
+  assert.equal(c.stream.reads[0], bodyLimit + 1);
+  first.resolve();
+  assert.equal((await a.reply).status, 200);
+  assert.equal(a.stream.reads[0], 65456);
+  for (const [hint, width] of [[null, 1], ["bad", 1], [1, 1], [64913, 1], [64914, 2]]) {
+    const request = send("/http/latency", row, hint);
+    assert.equal((await request.reply).status, 200);
+    assert.equal(widths.get(request.stream), width);
+  }
+  const rejected = send("/http/latency", words);
+  assert.equal((await rejected.reply).status, 413);
+  assert.equal(rejected.stream.canceled, true);
+  const again = send("/words", words);
+  assert.equal((await again.reply).status, 200);
+  assert.equal(widths.get(again.stream), 2);
+  second.resolve();
+  assert.equal((await b.reply).status, 200);
+  assert.equal(b.stream.released, true);
+});

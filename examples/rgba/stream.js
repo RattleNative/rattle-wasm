@@ -1,5 +1,5 @@
 import { bindBytes } from "../bytes.js";
-import { readWindows } from "../../worker/windows.js";
+import { readWindows, requestReadOptions } from "../../worker/windows.js";
 
 // Each full block ends on a pixel boundary. A truncated last pixel
 // invalidates the entire request, even after complete windows.
@@ -32,9 +32,7 @@ export function rgbaHandler({ run, capacity }, options) {
   return {
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-      const read = options?.windowsPerRead > 1
-        ? { ...options, lengthHint: request.headers.get("Content-Length") } : options;
-      return summarizeStream(request.body, capacity, summarize, read);
+      return summarizeStream(request.body, capacity, summarize, requestReadOptions(request, options));
     },
   };
 }

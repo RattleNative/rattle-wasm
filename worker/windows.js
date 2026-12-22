@@ -1,9 +1,39 @@
+// Share one budget across the routes of a single Worker instance. Keep
+// only a count here. Buffers and reader locks always belong to the request.
+export class AdaptiveReads {
+  #active = 0;
+
+  constructor(onReadWidth) {
+    this.onReadWidth = onReadWidth;
+  }
+
+  acquire(length, size) {
+    if (!Number.isSafeInteger(length) || length < 2 * size || this.#active >= 2) return false;
+    this.#active++;
+    return true;
+  }
+
+  release() {
+    this.#active--;
+  }
+}
+
+export function requestReadOptions(request, options) {
+  const width = options?.windowsPerRead;
+  if (width instanceof AdaptiveReads || width > 1) {
+    return { ...options, lengthHint: request.headers.get("Content-Length") };
+  }
+  return options;
+}
+
 // Each full window belongs to this request. The synchronous consumer returns
 // the number of bytes it accepted. Zero rejects the upload. Return the final
 // partial window at EOF so each application can validate its own framing.
 export async function readWindows(body, size, consume, { lengthHint, byob = true, windowsPerRead = 1 } = {}) {
   if (!Number.isSafeInteger(size) || size < 1) throw new RangeError("Invalid window size");
-  if (!Number.isSafeInteger(windowsPerRead) || windowsPerRead < 1 || !Number.isSafeInteger(size * windowsPerRead)) {
+  const adaptive = windowsPerRead instanceof AdaptiveReads;
+  if (!adaptive && (!Number.isSafeInteger(windowsPerRead) || windowsPerRead < 1
+      || !Number.isSafeInteger(size * windowsPerRead))) {
     throw new RangeError("Invalid windows per read");
   }
   if (!body) return new Uint8Array();
@@ -43,9 +73,21 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
     }
   }
   if (!byob) reader = body.getReader();
+  let wide = false;
   try {
-    // Only readAtLeast can fill a larger target in one awaited read.
-    const capacity = byob && reader.readAtLeast ? size * windowsPerRead : size;
+    // Choose once before the first await. Never resize an outstanding read.
+    const canBatch = byob && reader.readAtLeast;
+    let width = 1;
+    if (adaptive) {
+      if (canBatch && windowsPerRead.acquire(length, size)) {
+        wide = true;
+        width = 2;
+      }
+      windowsPerRead.onReadWidth?.(body, width);
+    } else if (canBatch) {
+      width = windowsPerRead;
+    }
+    const capacity = size * width;
     const small = Number.isInteger(length) && length > 0 && length < capacity - 1;
     block = new Uint8Array(small ? length + 1 : capacity);
     reading: for (;;) {
@@ -78,6 +120,7 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
     await reader.cancel();
     return null;
   } finally {
+    if (wide) windowsPerRead.release();
     reader.releaseLock();
   }
 }

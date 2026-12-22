@@ -1,3 +1,4 @@
+import { AdaptiveReads } from "../../worker/windows.js";
 import { Hono } from "hono";
 import { bindByteExports } from "../bytes.js";
 import { bindSharedReport } from "../events/binding.js";
@@ -6,6 +7,9 @@ import { wordStreamHandler } from "../words/stream.js";
 import { rgbaHandler } from "../rgba/stream.js";
 
 export function fusedWorker(module, options = {}) {
+  if (options.windowsPerRead === "adaptive") {
+    options = { ...options, windowsPerRead: new AdaptiveReads(options.onReadWidth) };
+  }
   const api = new WebAssembly.Instance(module).exports;
   const bytes = bindByteExports(api);
   const report = bindSharedReport(api, "latency");
