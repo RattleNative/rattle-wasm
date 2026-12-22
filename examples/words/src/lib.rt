@@ -19,10 +19,9 @@ pub fn count(input: &[u8]) -> (usize, usize, usize) {
         ($vector:ident, $width:literal, $mask:literal) => {
             while input.len() - offset >= $width {
                 let block = $vector::from_slice(&input[offset..]);
-                // XOR the two threshold masks to isolate bytes 9 through 13.
-                let controls = block.simd_ge($vector::splat(9)).to_bitmask()
-                    ^ block.simd_ge($vector::splat(14)).to_bitmask();
-                let white = controls | block.simd_eq($vector::splat(32)).to_bitmask();
+                // Wrapping subtraction maps bytes 9 through 13 to 0 through 4.
+                let controls = (block - $vector::splat(9)).simd_le($vector::splat(4));
+                let white = (controls | block.simd_eq($vector::splat(32))).to_bitmask();
                 let starts = ((white << 1) | previous) & (white ^ $mask);
                 words += starts.count_ones() as usize;
                 lines += block.simd_eq($vector::splat(10)).to_bitmask().count_ones() as usize;
