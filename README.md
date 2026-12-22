@@ -195,6 +195,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:json` | [Document and batch validation](test/json.test.js) against native Rattle, two Wasm memory profiles, and workerd. Requires the Rattle build tree and Akashi. |
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Field selection and native comparison](test/events.test.js), [streaming reductions and workerd](test/reports.test.js). Requires the Rattle build tree and Akashi. |
+| `npm run bundle:hybrid` | Build and dry-run the [Hono, Akashi, and Hybrid staging Workers](bench/staging/hybrid.md). Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:staging` | Build two [gated staging Workers](bench/staging/README.md) and perform dry runs. Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:reports` | Build the seven-rule [reports Worker](examples/reports/README.md) and run a Wrangler dry run. Requires Akashi. |
 | `npm run bundle:stats` | Build and dry-run both [staging Workers for one-pass statistics](bench/events/stats.md). Requires the Cloudflare CLI and Akashi. |

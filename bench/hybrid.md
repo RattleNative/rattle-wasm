@@ -4,6 +4,8 @@ The [hybrid Worker](../examples/reports/README.md#optional-hybrid-scanner) keeps
 
 Choose the hybrid build when a report ignores large arrays with mixed values. In this run, it reduced median CPU by 78.5% against the existing Akashi scanner and 49.0% against Hono on that fixture. Flat and nested reports stayed within 1% of the original scanner. The original scanner retained a small advantage on space-separated and exponent-heavy arrays. It remains the default.
 
+The [Cloudflare staging run](staging/hybrid.md) measured 62.4% lower mean CPU than Hono across five equally represented 1 MiB inputs. Client p95 varied with concurrency.
+
 ## HTTP CPU
 
 Each cell gives median main-thread CPU in milliseconds per 1 MiB POST in local workerd. The [eight-round samples](results/hybrid-http.json) include wall time and peak RSS. Hybrid used less CPU than Hono in all eight rounds on each of these 13 inputs. The differences ranged from 6.6% for literals to 64.0% for flat reports, using ratios of medians.
@@ -64,4 +66,4 @@ npm run bundle:reports:hybrid
 
 The [HTTP driver](boundary.py) reuses the [mixed fixtures](mixed.md#local-http) and adds 128 integers separated by a comma and space, 128 numbers with an exponent, 64 alternating pairs of 7 and true, and 42 repetitions of false, true, and null. Those four additional inputs use 1,024 rows padded to 1,024 bytes each. Each round rotates variant order and starts a fresh workerd process per variant. Each sample warms up with 48 POSTs and measures 32 more over a persistent loopback connection. The driver checks status and response bytes on every request and reads main-thread CPU from Linux schedstat. The [Node driver](blocks.js) uses six warmup and eighteen measured rounds.
 
-The shared host used an AMD Ryzen AI Max+ 395, Node.js 26.13.1, workerd 2026-12-16, and V8 16.0.141.12. Other jobs ran during measurement. Treat differences of a few percent cautiously. No deployed Cloudflare CPU, memory, or billing data were collected.
+The shared host used an AMD Ryzen AI Max+ 395, Node.js 26.13.1, workerd 2026-12-16, and V8 16.0.141.12. Other jobs ran during measurement. Treat differences of a few percent cautiously. The tables on this page cover local runs only.

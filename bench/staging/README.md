@@ -79,7 +79,7 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 
 ### Three-way latency comparison
 
-Use `npm run bundle:hybrid` for the [one-report comparison](../hybrid.md). This builds both latency modules with the same compiler and checks three gated deployments with `cf deploy --prebuilt --dry-run`. The standalone Rason repository is optional for this comparison. Use the account checks, private directory, and fresh key described above. Transfer the three scripts and the `{hono,akashi,hybrid}/.cloudflare/output` directories. Deploy once per name in `hono akashi hybrid` and record the corresponding origins under exactly those keys in `endpoints.json`.
+Use `npm run bundle:hybrid` for the [deployed one-report comparison](hybrid.md). This builds both latency modules with the same compiler and checks three gated deployments with `cf deploy --prebuilt --dry-run`. The standalone Rason repository is optional for this comparison. Use the account checks, private directory, and fresh key described above. Transfer the three scripts and the `{hono,akashi,hybrid}/.cloudflare/output` directories. Deploy once per name in `hono akashi hybrid` and record the corresponding origins under exactly those keys in `endpoints.json`.
 
 ```sh
 node run.mjs 4 --hybrid
