@@ -133,3 +133,26 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 Wait for each collector to finish successfully. The pair receives 1,180 requests including initial and warm-up calls. Allow Analytics to stabilize, delete just the two temporary deployments, compare the final Worker list with the original, and remove the private directory. Run `node bench/staging/report.js --fusion four.json eight.json metrics.json` on the sanitized files from the repository root.
+
+### Compare read sizes on one Wasm page
+
+The [batched read trial](handoff.md) keeps the fused Wasm module, Hono routes, input sizes, and response contracts fixed. The three gated Workers use one, two, and four kernel windows per BYOB read.
+
+```sh
+npm run bundle:handoff
+# Set BUILD to the directory printed by the build.
+node bench/staging/check.js "$BUILD" --handoff
+sha256sum build/fused-hybrid.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Confirm all four hashes match. The local check should verify 57 authorized responses plus three unrelated requests that return 404. Follow the account verification and private key procedure above. Transfer the three bundled scripts and only the `{single,double,quad}/.cloudflare/output` directories. Use `single double quad` as the deployment loop and the same keys in the private endpoints file.
+
+```sh
+node run.mjs 4 --handoff
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --handoff
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+Run the commands separately. Wait for all logs to arrive before advancing to the next client count and allow Analytics to stabilize. Each run rotates through all six orders for each of six fixtures. Expect 453 requests at four clients and 885 at eight. Remove the three temporary Workers by their exact names, verify the original Worker list, and remove the private directory. Use `node bench/staging/report.js --handoff four.json eight.json metrics.json` with the sanitized files.

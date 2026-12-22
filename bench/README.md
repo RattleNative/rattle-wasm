@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [deployed read size comparison](staging/handoff.md) covers CPU, isolate memory, and client latency with one, two, or four windows per read.
+
 The [batched read comparison](handoff.md) measures transport, copies, empty calls, and complete JSON, text, and RGBA requests at four buffer sizes.
 
 The [module fusion comparison](staging/fusion.md) measures three BYOB routes with either one shared Wasm page or three separate pages.
