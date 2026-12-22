@@ -1,0 +1,14 @@
+#![dialect(Rust)]
+
+// Force the buffer to grow while its original contents are still needed.
+pub fn grow(n: usize) -> (u64, u64, usize) {
+    let mut values = Vec::with_capacity(1);
+    values.push(0x123456789abcdef0u64);
+    values.push(42);
+    values.reserve(n);
+    (values[0], values[1], values.len())
+}
+
+pub fn fits(n: usize) -> bool {
+    Vec::<u8>::new().try_reserve_exact(n).is_ok()
+}

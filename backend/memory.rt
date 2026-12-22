@@ -19,6 +19,7 @@ struct Module<'a> {
     statics: Vec<(ItemId, u64)>,
     next_data: u64,
     stack_top: u64,
+    arena: bool,
     needs_address_check: bool,
     needs_compare: bool,
     queue: Vec<Instance>,
@@ -27,6 +28,11 @@ struct Module<'a> {
 
 impl<'a> Module<'a> {
     fn data(&mut self, id: ItemId) -> Result<u64, String> {
+        // The alloc crate uses this read-only byte solely as the identity
+        // of its proof ledger. Keep it below the first emitted data segment.
+        if self.arena && id == ItemId::root("alloc").child("alloc").child("LEDGER") {
+            return Ok(512);
+        }
         for &(key, addr) in &self.statics {
             if key == id { return Ok(addr); }
         }
@@ -68,7 +74,16 @@ impl<'a> Module<'a> {
         Err(format!("unsupported static {}", id.to_bits()))
     }
 
-    fn intern(&mut self, instance: Instance) -> Result<usize, String> {
+    fn intern(&mut self, mut instance: Instance) -> Result<usize, String> {
+        if self.arena {
+            let global = ItemId::root("global");
+            for name in ["allocate", "deallocate", "reallocate", "allocate_zeroed"] {
+                if instance.id == global.child(&format!("extern-{name}")) {
+                    instance.id = global.child(name);
+                    break;
+                }
+            }
+        }
         if let Some(i) = self.queue.iter().position(|x| x == &instance) { return Ok(i); }
         let index = self.queue.len();
         if index >= 512 { return Err("too many function instances".into()); }
@@ -856,6 +871,12 @@ impl<'a, 'b> Frame<'a, 'b> {
                     if id == ItemId::root("core").child("panicking").child("abort") => {
                     self.wat.push_str("unreachable\n");
                 }
+                Statement::Call(n, FunctionRef::Function(id, _), mut args)
+                    if self.module.arena && id == ItemId::root("global").child("extern-reserve") => {
+                    let size = self.scalar(args.next().ok_or("missing allocation size")?)?;
+                    let align = self.scalar(args.next().ok_or("missing allocation alignment")?)?;
+                    self.set(self.slots[n as usize], &format!("(call $reserve {size} {align})"), u32::MAX as u64)?;
+                }
                 Statement::Call(n, f, args) => {
                     let index = self.target(f)?;
                     let dst = self.slots[n as usize];
@@ -1014,7 +1035,7 @@ fn emit(module: &mut Module, index: usize, f: Function) -> Result<(), String> {
     Ok(())
 }
 
-pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], compact: bool) -> Result<String, String> {
+pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], compact: bool, arena: bool) -> Result<String, String> {
     let mut items = ItemMap::new(config);
     for unit in units {
         for named in unit.declarations() {
@@ -1024,16 +1045,40 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
             }
         }
     }
-    let (pages, stack_top) = if compact { (1, 32768u64) } else { (2, 65536u64) };
+    // The arena profile keeps 48 KiB of stack, 96 KiB of scratch heap,
+    // and the same 32 KiB host window as the compact profile.
+    let (pages, stack_top) = if compact { (1, 32768u64) } else if arena { (3, 65536) } else { (2, 65536) };
+    let input = if arena { 163840 } else { stack_top };
     let mut module = Module {
-        stack_top,
+        stack_top, arena,
         types: Types::new(&items), units, statics: Vec::new(), next_data: 1024, queue: Vec::new(),
         needs_address_check: false,
         needs_compare: false,
         wat: format!("(module\n(memory (export \"memory\") {pages} 256)\n"),
     };
-    if compact {
-        module.wat.push_str(&format!("(global (export \"__input_base\") i32 (i32.const {stack_top}))\n"));
+    if compact || arena {
+        module.wat.push_str(&format!("(global (export \"__input_base\") i32 (i32.const {input}))\n"));
+    }
+    if arena {
+        // Check both operands before alignment arithmetic. Return null for
+        // exhaustion so fallible library calls can report AllocError.
+        module.wat.push_str(&format!(r#"
+(global $cursor (mut i64) (i64.const {stack_top}))
+(func $reserve (param $n i64) (param $align i64) (result i64)
+  (local $mask i64) (local $start i64) (local $end i64)
+  (if (i64.gt_u (local.get $n) (i64.const {input})) (then (return (i64.const 0))))
+  (if (i64.gt_u (local.get $align) (i64.const {input})) (then (return (i64.const 0))))
+  (local.set $mask (i64.sub (local.get $align) (i64.const 1)))
+  (if (i64.ne (i64.and (local.get $mask) (local.get $align)) (i64.const 0)) (then unreachable))
+  (if (i64.eqz (local.get $align)) (then unreachable))
+  (local.set $start (i64.and (i64.add (global.get $cursor) (local.get $mask))
+    (i64.xor (local.get $mask) (i64.const -1))))
+  (local.set $end (i64.add (local.get $start) (local.get $n)))
+  (if (i64.gt_u (local.get $end) (i64.const {input})) (then (return (i64.const 0))))
+  (global.set $cursor (local.get $end))
+  (memory.fill (i32.wrap_i64 (local.get $start)) (i32.const 0) (i32.wrap_i64 (local.get $n)))
+  (local.get $start))
+"#));
     }
     for name in names {
         let id = crate::item(name)?;
@@ -1082,6 +1127,7 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
                 }
             }
         }
+        if arena { wrapper.push_str(&format!(" (global.set $cursor (i64.const {stack_top}))")); }
         module.wat.push_str(&format!("{wrapper} {call})\n"));
     }
     let mut i = 0;

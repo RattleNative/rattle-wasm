@@ -23,6 +23,18 @@ for dep in core std base mir layout limits file_header codegen encoding mir_libr
     interfaces+=(--interface "build/stage5/$dep.interface" --codegen-interface "build/stage5/$dep.codegen-interface")
 done
 build/rattle mir --library-crates "$lib" --crate-name core --output "$sdk/core.mir" library/core/src/lib.rt
+# Only --arena loads these dependencies. The allocator replaces the native
+# global hooks and needs no OS, runtime, or native heap in the Wasm module.
+for dep in alloc std; do
+    options=()
+    for path in $(dependencies "library/$dep"); do
+        dependency=build/stage5/$(name "$path")
+        options+=(--interface "$dependency.interface" --codegen-interface "$dependency.codegen-interface")
+    done
+    build/rattle mir --library-crates "$lib" --crate-name "$dep" --output "$sdk/$dep.mir" "${options[@]}" "library/$dep/src/lib.rt"
+done
+build/rattle mir --library-crates "$lib" --crate-name global --output "$sdk/global.mir" \
+    --interface build/stage5/core.interface --codegen-interface build/stage5/core.codegen-interface "$project/backend/arena.rt"
 build/rattle object --baseline --library-crates "$lib" --crate-name wasm --output "$sdk/wasm.object" "${interfaces[@]}" "$project/backend/main.rt"
 objects=(build/stage5/compiler_source.object)
 for crate_path in $({ crates compiler/backend/bodies:mir_library; crates compiler/cli/header:file_header; } | sort -u); do

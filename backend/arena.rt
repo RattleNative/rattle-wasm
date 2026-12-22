@@ -1,0 +1,28 @@
+// This crate provides the allocator hooks for --arena only. Keeping Result
+// construction in Rattle lets the frontend choose its actual representation.
+#![dialect(Rust)]
+
+use core::alloc::AllocError;
+
+unsafe extern "Rattle" {
+    fn reserve(size: usize, align: usize) -> *mut u8;
+}
+
+pub fn allocate(size: usize, align: usize) -> Result<*mut u8, AllocError> {
+    let p = unsafe { reserve(size, align) };
+    if p.is_null() { Err(AllocError) } else { Ok(p) }
+}
+
+pub fn allocate_zeroed(size: usize, align: usize) -> Result<*mut u8, AllocError> {
+    // The Wasm reservation clears the new block, including on reuse.
+    allocate(size, align)
+}
+
+// The next export invocation reclaims all blocks together.
+pub unsafe fn deallocate(_p: *mut u8, _size: usize, _align: usize) {}
+
+pub unsafe fn reallocate(p: *mut u8, size: usize, new_size: usize, align: usize) -> Result<*mut u8, AllocError> {
+    let out = allocate(new_size, align)?;
+    unsafe { core::ptr::copy_nonoverlapping(p, out, size.min(new_size)); }
+    Ok(out)
+}

@@ -206,14 +206,20 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::try_args().unwrap().collect();
     if args.len() < 3 { return Err("usage: rattle-wasm file.mir crate::function ...".into()); }
     let compact = args[1] == "--compact";
-    if compact || args[1] == "--memory" {
-        if args.len() < 5 { return Err("expected core MIR, crate MIR, and an item".into()); }
-        let (config, unit) = read(&args[3])?;
-        let (other, core) = read(&args[2])?;
-        if config.max_type_depth() != other.max_type_depth() {
-            return Err("incompatible MIR limits".into());
+    let arena = args[1] == "--arena";
+    if compact || arena || args[1] == "--memory" {
+        let input = if arena { 6 } else { 3 };
+        if args.len() < input + 2 { return Err("expected library MIR, crate MIR, and an item".into()); }
+        let (config, unit) = read(&args[input])?;
+        let mut units = vec![unit];
+        for path in &args[2..input] {
+            let (other, library) = read(path)?;
+            if config.max_type_depth() != other.max_type_depth() {
+                return Err("incompatible MIR limits".into());
+            }
+            units.push(library);
         }
-        let wat = memory::compile(config, &[unit, core], &args[4..], compact)?;
+        let wat = memory::compile(config, &units, &args[input + 1..], compact, arena)?;
         println!("{wat}");
         return Ok(());
     }
