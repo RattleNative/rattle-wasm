@@ -1,12 +1,14 @@
 // Each full window belongs to this request. The synchronous consumer returns
 // the number of bytes it accepted. Zero rejects the upload. Return the final
 // partial window at EOF so each application can validate its own framing.
-export async function readWindows(body, size, consume, { lengthHint, byob = true } = {}) {
+export async function readWindows(body, size, consume, { lengthHint, byob = true, windowsPerRead = 1 } = {}) {
   if (!Number.isSafeInteger(size) || size < 1) throw new RangeError("Invalid window size");
+  if (!Number.isSafeInteger(windowsPerRead) || windowsPerRead < 1 || !Number.isSafeInteger(size * windowsPerRead)) {
+    throw new RangeError("Invalid windows per read");
+  }
   if (!body) return new Uint8Array();
   const length = Number(lengthHint);
-  const small = Number.isInteger(length) && length > 0 && length < size - 1;
-  let block = new Uint8Array(small ? length + 1 : size);
+  let block;
   let used = 0;
 
   function advance() {
@@ -17,11 +19,17 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
       block = full;
       return true;
     }
-    const n = consume(block);
-    if (n === 0) return false;
-    if (!Number.isInteger(n) || n < 0 || n > size) throw new RangeError("Invalid consumed length");
-    used -= n;
-    if (used) block.copyWithin(0, n);
+    // Keep the kernel's input limit independent of the transport buffer.
+    // Drain a short final read too. Move the unfinished suffix only once.
+    let start = 0;
+    while (used - start >= size) {
+      const n = consume(block.length === size ? block : block.subarray(start, start + size));
+      if (n === 0) return false;
+      if (!Number.isInteger(n) || n < 0 || n > size) throw new RangeError("Invalid consumed length");
+      start += n;
+    }
+    if (used > start) block.copyWithin(0, start, used);
+    used -= start;
     return true;
   }
 
@@ -36,6 +44,10 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
   }
   if (!byob) reader = body.getReader();
   try {
+    // Only readAtLeast can fill a larger target in one awaited read.
+    const capacity = byob && reader.readAtLeast ? size * windowsPerRead : size;
+    const small = Number.isInteger(length) && length > 0 && length < capacity - 1;
+    block = new Uint8Array(small ? length + 1 : capacity);
     reading: for (;;) {
       if (byob) {
         // BYOB transfers the entire buffer, including any unfinished record.
@@ -49,7 +61,7 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
         block = new Uint8Array(value.buffer);
         used += value.length;
         // Only Workers' readAtLeast treats a short read as EOF.
-        if (used === block.length && !advance()) break;
+        if ((used === block.length || used >= size) && !advance()) break;
         if (done || (reader.readAtLeast && value.length < requested)) return block.subarray(0, used);
       } else {
         const { value, done } = await reader.read();

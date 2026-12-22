@@ -39,3 +39,58 @@ test("empty EOF after a transferred BYOB buffer never emits a spurious block", a
   const tail = await readWindows(body, 32, () => assert.fail("Unexpected full block"));
   assert.equal(tail.length, 0);
 });
+
+function transferReader(bytes) {
+  let offset = 0;
+  const reads = [];
+  return {
+    reads, canceled: false, released: false,
+    getReader() { return this; },
+    readAtLeast(n, target) {
+      reads.push(n);
+      const start = target.byteOffset;
+      const count = bytes.copy(target, 0, offset, offset + n);
+      offset += count;
+      return { done: !count, value: new Uint8Array(target.buffer.transfer(), start, count) };
+    },
+    cancel() { this.canceled = true; },
+    releaseLock() { this.released = true; },
+  };
+}
+
+test("batched BYOB reads preserve every suffix and drain short final reads", async () => {
+  for (const size of [1, 7, 32]) {
+    for (const step of [1, size, Math.ceil(size / 2)]) {
+      for (let length = 0; length <= size * 9; length++) {
+        const input = Buffer.from(Array.from({ length }, (_, i) => i));
+        const body = transferReader(input);
+        const result = [];
+        const tail = await readWindows(body, size, block => {
+          assert.equal(block.length, size);
+          result.push(...block.subarray(0, step));
+          return step;
+        }, { windowsPerRead: 4 });
+        assert.ok(tail.length < size);
+        assert.equal(body.released, true);
+        assert.equal(body.canceled, false);
+        assert.deepEqual(Buffer.from([...result, ...tail]), input);
+        if (step === size) assert.equal(body.reads.length, Math.floor(length / (4 * size)) + 1);
+      }
+    }
+  }
+});
+
+test("batched reads validate configuration, recover from small hints and cancel on a later window", async () => {
+  for (const windowsPerRead of [0, -1, 1.5, NaN, Number.MAX_SAFE_INTEGER]) {
+    await assert.rejects(readWindows(null, 8, () => 1, { windowsPerRead }), /windows per read/);
+  }
+  for (const lengthHint of [undefined, 1, 10, 100]) {
+    const body = transferReader(Buffer.alloc(23, 42));
+    let calls = 0;
+    const tail = await readWindows(body, 8, () => ++calls === 2 ? 0 : 8, { lengthHint, windowsPerRead: 4 });
+    assert.equal(tail, null);
+    assert.equal(calls, 2);
+    assert.equal(body.canceled, true);
+    assert.equal(body.released, true);
+  }
+});
