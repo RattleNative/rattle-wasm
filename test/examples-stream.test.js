@@ -74,3 +74,43 @@ test("byte readers keep word boundaries through short reads and release the lock
     assert.ok(released);
   }
 });
+
+test("RGBA reductions preserve pixels across arbitrary chunks and reject truncated uploads", async t => {
+  const { rgbaWorker } = await import("../examples/rgba/stream.js");
+  const { summarize } = await import("../bench/bytes/rgba.js");
+  const module = new WebAssembly.Module(readFileSync("build/rgba.wasm"));
+  assert.equal(new WebAssembly.Instance(module).exports.memory.buffer.byteLength, 65536);
+  const app = rgbaWorker(module);
+  assert.equal((await app.fetch({ method: "GET" })).status, 405);
+  const colors = Buffer.from([255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 123, 255, 255, 255, 255]);
+  const expected = { pixels: 4, opaque: 2, luma: 510 };
+  assert.deepEqual(summarize(colors), expected);
+  const bytes = Buffer.alloc(65536, colors);
+  for (const split of [1, 2, 3, 32726, 32727, 32728, 32729]) {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, split));
+        controller.enqueue(bytes.subarray(split));
+        controller.close();
+      },
+    });
+    const response = await app.fetch({ method: "POST", body });
+    assert.deepEqual(await response.json(), summarize(bytes));
+  }
+  const server = createTestHarness({ workers: [{ configPath: "./examples/rgba/wrangler.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  await Promise.all([0, 1, 2, 3, 4, 32728, 32729, 32730, 32731, 1048576].map(async size => {
+    const input = Buffer.alloc(size, colors);
+    for (const reply of [await app.fetch(new Request(url, { method: "POST", body: input })),
+      await fetch(url, { method: "POST", body: input })]) {
+      if (size % 4) {
+        assert.equal(reply.status, 400);
+        assert.equal(await reply.text(), "Expected complete RGBA pixels.");
+      } else {
+        assert.equal(reply.status, 200);
+        assert.deepEqual(await reply.json(), summarize(input));
+      }
+    }
+  }));
+});

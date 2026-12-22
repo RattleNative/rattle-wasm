@@ -19,3 +19,17 @@ pub fn convert(pixels: &mut [u8]) -> bool {
     }
     true
 }
+
+// Reduce complete RGBA pixels without materializing a converted image.
+// The caller rejects an incomplete final pixel before invoking this export.
+pub fn summary(pixels: &[u8]) -> (usize, usize, usize) {
+    let mut luma = 0;
+    let mut opaque = 0;
+    let mut i = 0;
+    while pixels.len() - i >= 4 {
+        luma += gray(pixels[i], pixels[i + 1], pixels[i + 2]) as usize;
+        if pixels[i + 3] == 255 { opaque += 1; }
+        i += 4;
+    }
+    (i / 4, opaque, luma)
+}
