@@ -92,3 +92,28 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 Wait for each collection to succeed before continuing. The [client](client.js) uses each of the six variant orders once per input. Each run issues one initial request and six warm-ups per Worker. The timed bursts add 24 and 48 requests per Worker per input at four and eight clients, respectively. Together the runs issue 1,338 requests and upload about 1.09 GiB. The SQL query has a 1,500-row guard. Keep separate experiments in separate queries.
 
 Check the counts and outcomes with `node bench/staging/report.js --hybrid four.json eight.json metrics.json` from the repository root using the sanitized files. The mixed, exponent, and literal batches return the same number of bytes. Use the Ray ID joins for their CPU comparisons. The Analytics summary skips ambiguous response sizes. Remove all three new Workers by exact name, verify the account list against its initial state, and remove the private directory even if a step fails.
+
+### Shared runtime comparison
+
+The [three-workload trial](runtime.md) uses the same Hono router on every Worker. Follow the event Worker setup and use a current local SDK. From the repository root, build the three variants and use the printed directory as `BUILD`. Run the [local check](check.js) against the deployable bundles before creating any Cloudflare resources.
+
+```sh
+npm run bundle:runtime
+# Set BUILD to the directory printed by the preceding command.
+node bench/staging/check.js "$BUILD" --runtime
+sha256sum -c bench/results/runtime-stage.sha256
+```
+
+The local check starts three loopback workerd processes, verifies that unauthorized traffic returns 404, and checks 57 authorized responses. The hash file describes the binaries used for the published trial.
+
+For a live trial, use the same private directory, named profile, account checks, fresh key, and deployment commands as above. Use `hono standard wasm` as the loop list. Transfer only the three scripts and the `{hono,standard,wasm}/.cloudflare/output` directories. Store each HTTPS origin under its variant name in `endpoints.json`. The six inputs at two concurrency levels produce 1,338 requests and about 677 MiB of uploads. Wait for successful log collection before moving to the next client count.
+
+```sh
+node run.mjs 4 --runtime
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --runtime
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+Analytics can arrive after invocation logs. Check that the result covers the end of the second run and repeat the query until the sample count stabilizes. Run `node bench/staging/report.js --runtime four.json eight.json metrics.json` from the repository root. Delete the three temporary Workers by their exact names and verify the original deployment list. Remove the temporary directory, including the private key and identifiers, even if collection fails.

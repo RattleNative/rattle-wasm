@@ -67,4 +67,4 @@ sha256sum -c bench/results/scan-stream.sha256
 
 The [Node driver](scan.js) rotates six jobs through six warm-up and 18 measured rounds. The [samples](results/scan-stream.json) include all compact inputs. The [HTTP driver](scan.py) repeats each [block](scan-inputs.js) 64 times and checks status and response bytes for every request. Each variant uses a new workerd process per round, 48 warm-ups and 32 timed requests over loopback. The [HTTP samples](results/scan-stream-http.json) include Linux main-thread CPU, wall time, and peak RSS. Each variant starts first twice.
 
-Host details were AMD Ryzen AI Max+ 395, Node.js 26.13.1, Hono 5.0.3, workerd 2026-12-16, and V8 16.0.141.12. Other jobs ran on the shared host. Small differences can reflect scheduling and JIT variability. These results cover local execution only.
+Host details were AMD Ryzen AI Max+ 395, Node.js 26.13.1, Hono 5.0.3, workerd 2026-12-16, and V8 16.0.141.12. Other jobs ran on the shared host. Small differences can reflect scheduling and JIT variability. These results cover local execution only. The [Cloudflare runtime trial](staging/runtime.md) tests the shared reader on deployed Workers.

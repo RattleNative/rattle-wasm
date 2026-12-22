@@ -70,7 +70,7 @@ npm run dev:example -- words
 
 In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http://localhost:8787/`. The Worker returns `{"lines":1,"words":2,"bytes":12}`. Substitute `pagination` or `grayscale` in the dev command for the [scalar GET](examples/README.md#pagination) or [binary POST](examples/README.md#grayscale) Worker.
 
-Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README.md#streaming-rgba-summary). The [shared reader](worker/windows.js) also handles text and JSON Lines.
+Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README.md#streaming-rgba-summary). The [shared reader](worker/windows.js) also handles text and JSON Lines. See the [deployed CPU and memory comparison](bench/staging/runtime.md) for all three workloads.
 
 The optional [streaming word counter](examples/README.md#streaming-word-count) handles uploads larger than the Wasm page. In [local workerd](bench/scan.md), Hono used 2.88 to 4.33 times as much main-thread CPU on four large text inputs.
 
@@ -201,6 +201,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:json` | [Document and batch validation](test/json.test.js) against native Rattle, two Wasm memory profiles, and workerd. Requires the Rattle build tree and Akashi. |
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Field selection and native comparison](test/events.test.js), [streaming reductions and workerd](test/reports.test.js). Requires the Rattle build tree and Akashi. |
+| `npm run bundle:runtime` | Build and dry-run the [three-workload comparison](bench/staging/README.md#shared-runtime-comparison). Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:hybrid` | Build and dry-run the [Hono, Akashi, and Hybrid staging Workers](bench/staging/hybrid.md). Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:staging` | Build two [gated staging Workers](bench/staging/README.md) and perform dry runs. Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:reports` | Build the seven-rule [reports Worker](examples/reports/README.md) and run a Wrangler dry run. Requires Akashi. |
