@@ -1,0 +1,51 @@
+#![dialect(Rattle)]
+
+use std::simd::prelude::{SimdPartialEq, SimdUint, u8x16, u32x4};
+
+// Each call processes at most one host window. The JS adapter rejects
+// partial pixels. No lane can accumulate more than 8,182 pixels.
+pub fn report(pixels: &[u8]) -> (usize, usize, usize, usize, usize, usize, usize) {
+    let mut opaque = 0;
+    let mut sums = u32x4::splat(0);
+    let mut low = u32x4::splat(0);
+    let mut high = u32x4::splat(0);
+    let mut both = u32x4::splat(0);
+    let mut i = 0;
+    while pixels.len() - i >= 16 {
+        // SAFETY: The loop leaves 16 readable bytes at byte alignment.
+        // Each group of four bytes forms a little-endian RGBA word.
+        let bytes = u8x16::from_array(unsafe { *pixels.as_ptr().add(i).cast::<[u8; 16]>() });
+        let rgba: u32x4 = unsafe { std::mem::transmute(bytes) };
+        let y = super::luma4(rgba);
+        if crate::COMBINED {
+            sums = sums + y;
+            let full = bytes.simd_eq(u8x16::splat(255)).to_bitmask();
+            opaque += (full & 0x8888).count_ones() as usize;
+        }
+        // Count the two high bits and their intersection independently.
+        // This avoids a data-dependent histogram update for every pixel.
+        let a = (y >> u32x4::splat(6)) & u32x4::splat(1);
+        let b = y >> u32x4::splat(7);
+        low = low + a;
+        high = high + b;
+        both = both + (a & b);
+        i += 16;
+    }
+    let mut luma = sums.reduce_sum() as usize;
+    let mut last = both.reduce_sum() as usize;
+    let mut second = low.reduce_sum() as usize - last;
+    let mut third = high.reduce_sum() as usize - last;
+    while pixels.len() - i >= 4 {
+        let y = super::gray(pixels[i], pixels[i + 1], pixels[i + 2]) as usize;
+        if crate::COMBINED {
+            luma += y;
+            if pixels[i + 3] == 255 { opaque += 1; }
+        }
+        if y >= 192 { last += 1; }
+        else if y >= 128 { third += 1; }
+        else if y >= 64 { second += 1; }
+        i += 4;
+    }
+    let count = i / 4;
+    (count, opaque, luma, count - second - third - last, second, third, last)
+}

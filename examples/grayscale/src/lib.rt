@@ -22,6 +22,15 @@ pub fn convert(pixels: &mut [u8]) -> bool {
     true
 }
 
+fn luma4(rgba: u32x4) -> u32x4 {
+    // Multiply R + (B << 16) by 29 + (77 << 16). The low product
+    // 29*R cannot carry into the high half. The B*77 term wraps
+    // away, leaving 77*R + 29*B in bits 16..31 of each word.
+    let rb = (rgba & u32x4::splat(0xff00ff)) * u32x4::splat((77 << 16) | 29);
+    let g = (rgba & u32x4::splat(0xff00)) * u32x4::splat(150 << 8);
+    (rb + g + u32x4::splat(128 << 16)) >> u32x4::splat(24)
+}
+
 // Reduce complete RGBA pixels without materializing a converted image.
 // The caller rejects an incomplete final pixel before invoking this export.
 pub fn summary(pixels: &[u8]) -> (usize, usize, usize) {
@@ -40,12 +49,7 @@ pub fn summary(pixels: &[u8]) -> (usize, usize, usize) {
             let bytes = u8x16::from_array(unsafe { *pixels.as_ptr().add(i).cast::<[u8; 16]>() });
             let rgba: u32x4 = unsafe { std::mem::transmute(bytes) };
 
-            // Multiply R + (B << 16) by 29 + (77 << 16). The low product
-            // 29*R cannot carry into the high half. The B*77 term wraps
-            // away, leaving 77*R + 29*B in bits 16..31 of each word.
-            let rb = (rgba & u32x4::splat(0xff00ff)) * u32x4::splat((77 << 16) | 29);
-            let g = (rgba & u32x4::splat(0xff00)) * u32x4::splat(150 << 8);
-            sums = sums + ((rb + g + u32x4::splat(128 << 16)) >> u32x4::splat(24));
+            sums = sums + luma4(rgba);
             let full = bytes.simd_eq(u8x16::splat(255)).to_bitmask();
             opaque += (full & 0x8888).count_ones() as usize;
             i += 16;

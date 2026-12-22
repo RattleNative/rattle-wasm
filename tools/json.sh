@@ -17,7 +17,7 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --latency|--latency-generic|--latency-hybrid|--fused-hybrid|--fused-scalar-hybrid|--events|--events-generic|--events-raw|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
+    --latency|--latency-generic|--latency-hybrid|--fused-hybrid|--fused-scalar-hybrid|--fused-distribution-hybrid|--fused-separate-hybrid|--events|--events-generic|--events-raw|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
@@ -51,6 +51,22 @@ case ${1:-} in
                 fi
                 printf 'pub mod words;\npub mod rgba;\n' >>"$src/lib.rt"
                 items+=(words::count rgba::summary)
+                if [[ $1 == --fused-distribution-hybrid || $1 == --fused-separate-hybrid ]]; then
+                    # Keep the original example and its exports independent of this study.
+                    items=()
+                    combined=true
+                    if [[ $1 == --fused-separate-hybrid ]]; then
+                        combined=false
+                        items+=(latency::aggregate rgba::summary)
+                    fi
+                    printf 'const COMBINED: bool = %s;\n' "$combined" >>"$src/lib.rt"
+                    for kernel in latency rgba; do
+                        mkdir "$src/$kernel"
+                        cp "examples/distribution/$kernel.rt" "$src/$kernel/distribution.rt"
+                        printf '\npub mod distribution;\n' >>"$src/$kernel.rt"
+                        items+=("$kernel::distribution::report")
+                    done
+                fi
             fi
         fi
         if [[ $1 == --schemas* ]]; then
@@ -95,7 +111,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--latency[-generic|-hybrid] | --fused-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--latency[-generic|-hybrid] | --fused-hybrid | --fused-distribution-hybrid | --fused-separate-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 if [[ ${1:-} == *-hybrid ]]; then
     sed -i 's/array_step!(leaf,/array_step!(hybrid,/' "$src/scan.rt"
