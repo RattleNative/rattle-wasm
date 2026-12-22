@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { bindBytes } from "../examples/bytes.js";
+import { rgbaWorker } from "../examples/rgba/stream.js";
 import { bindPagination } from "../examples/pagination/pagination.js";
 
 function load(name) {
@@ -71,5 +72,16 @@ test("RGBA writes agree with native Rattle and leave malformed inputs untouched"
       assert.equal(bytes[i + 2], y);
       assert.equal(bytes[i + 3], input[i + 3]);
     }
+  }
+});
+
+test("streamed RGBA totals agree with one native pass through the entire upload", async () => {
+  const app = rgbaWorker(load("rgba"));
+  for (const n of [0, 4, 32724, 32728, 32732, 65536, 1048576]) {
+    const body = Uint8Array.from({ length: n }, (_, i) => (i * 73 + (i >> 3)) & 255);
+    const expected = numbers(native("rgba", body));
+    const reply = await app.fetch(new Request("https://test/", { method: "POST", body }));
+    const { pixels, opaque, luma } = await reply.json();
+    assert.deepEqual([pixels, opaque, luma], expected);
   }
 });

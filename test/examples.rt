@@ -22,6 +22,9 @@ fn main() {
     if name == "words" {
         let (lines, words, bytes) = words::count(&input);
         println!("{} {} {}", lines, words, bytes);
+    } else if name == "rgba" {
+        let (pixels, opaque, luma) = grayscale::summary(&input);
+        println!("{} {} {}", pixels, opaque, luma);
     } else {
         assert!(name == "grayscale");
         let valid = grayscale::convert(&mut input);

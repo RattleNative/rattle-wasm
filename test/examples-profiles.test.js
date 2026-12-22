@@ -14,13 +14,15 @@ function kernel(file, name) {
 
 for (const [name, symbol, other, size] of [
   ["words", "count", "--memory", 24],
+  ["rgba", "summary", "--memory", 24],
   ["grayscale", "convert", "--compact", 1],
 ]) {
   test(`${name} produces the same bytes and result in both memory profiles`, t => {
     const dir = mkdtempSync(join(tmpdir(), "rattle-profiles-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const output = join(dir, name + ".wasm");
-    execFileSync("tools/rt2wasm.sh", [other, `examples/${name}/src/lib.rt`, name, output, symbol]);
+    const source = name === "rgba" ? "grayscale" : name;
+    execFileSync("tools/rt2wasm.sh", [other, `examples/${source}/src/lib.rt`, name, output, symbol]);
     const entry = name + "::" + symbol;
     const normal = kernel(`build/${name}.wasm`, entry);
     const alternate = kernel(output, entry);
