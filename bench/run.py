@@ -115,7 +115,8 @@ def config(name, suite=SUITE):
 
     if suite == "groups":
         main = str(entry.relative_to(ROOT))
-        wasm = {"groups-hono": [], "groups-packed": ["groups-combined"]}.get(name, [name])
+        wasm = {"groups-hono": [], "groups-packed": ["groups-combined"],
+                "groups-reused": ["groups-output"]}.get(name, [name])
 
     if suite == "distribution":
         main = str(entry.relative_to(ROOT))
