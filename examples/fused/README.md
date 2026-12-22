@@ -1,0 +1,49 @@
+# Three streaming routes on one Wasm page
+
+The [Worker](worker.js) uses Hono for routing and exposes three POST endpoints. It compiles the existing Rattle sources together and creates one WebAssembly instance when the Worker module loads. All three routes use the [request-owned stream reader](../../worker/windows.js).
+
+| Route | Input | Response |
+| --- | --- | --- |
+| `/http/latency` | JSON Lines, up to 32,456 bytes per line | Record and match counts, sum, minimum, and maximum for [uncached successful requests](../reports/latency.rt) |
+| `/words` | Arbitrary bytes | LF, [word](../README.md#streaming-word-count), and byte counts |
+| `/rgba` | Complete four-byte RGBA pixels | Pixel count, opaque pixel count, and [summed luma](../README.md#streaming-rgba-summary) |
+
+An oversized JSON line returns 413. A partial final pixel returns 400. Both failures discard partial totals. The word and RGBA routes can accept more than one page per upload.
+
+## Run locally
+
+Follow the [event setup](../events/README.md) for Akashi and the SDK. The hybrid scanner is included in this repository. No Rason checkout is required.
+
+```sh
+npm run test:fused
+npm run bundle:fused
+npx wrangler dev --local --config examples/fused/wrangler.jsonc
+```
+
+The bundle command performs a dry run. In another terminal, try all three routes against the same running Worker.
+
+```sh
+printf '%s\n' '{"cached":false,"status":200,"duration_ms":7}' | curl -sS --data-binary @- http://localhost:8787/http/latency
+printf 'one two\n' | curl -sS --data-binary @- http://localhost:8787/words
+printf '\377\000\000\377' | curl -sS --data-binary @- http://localhost:8787/rgba
+```
+
+## How the instance is shared
+
+The [build script](../../tools/json.sh) stages the latency schema, word counter, and RGBA reducer as modules in the same crate. One backend invocation emits `build/fused-hybrid.wasm` using the compact profile. There are no runtime imports. This is a source-level build for these kernels. It cannot merge arbitrary precompiled Wasm files.
+
+The host region starts at byte 32,768. The following offsets are relative to that base.
+
+| Offsets | Use |
+| --- | --- |
+| 0–23 | Three word-count or RGBA result fields |
+| 24–39 | Cached slice descriptor shared by the two byte kernels |
+| 40–32,767 | Up to 32,728 input bytes for either byte kernel |
+| 56–103 | JSON report results, including the consumed length for prefix calls |
+| 104–119 | JSON slice descriptor, reconstructed on every call |
+| 311–32,767 | JSON prefix window with space for a terminating LF |
+| 312–32,767 | Final JSON input window |
+
+JSON scratch overlaps the byte input. The [report binding](../events/binding.js) rebuilds its descriptor after any byte input could have overwritten it. It leaves offsets 24–39 untouched so the [byte binding](../bytes.js) can reuse the last length even when a report intervenes. Both byte kernels use the same binding factory. Each callback consumes its result synchronously before any await. Only owned JavaScript totals and request-local input buffers survive the read loop.
+
+The [tests](../../test/fused.test.js) check instance count, page size, full windows, repeated lengths, invalid inputs, and interleaved requests. See the [paired measurements](../../bench/staging/fusion.md) for the tradeoffs.

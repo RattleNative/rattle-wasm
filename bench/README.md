@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [module fusion comparison](staging/fusion.md) measures three BYOB routes with either one shared Wasm page or three separate pages.
+
 The [Cloudflare runtime trial](staging/runtime.md) compares BYOB and default reads with identical Wasm and a Hono JavaScript control across JSON Lines, words, and RGBA.
 
 The [streaming comparison](scan.md) isolates reader overhead, SIMD word counting, trailing JSON whitespace, and host copies with matched Hono controls.

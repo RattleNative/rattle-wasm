@@ -72,6 +72,8 @@ In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http:/
 
 Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README.md#streaming-rgba-summary). The [shared reader](worker/windows.js) also handles text and JSON Lines. See the [deployed CPU and memory comparison](bench/staging/runtime.md) for all three workloads.
 
+The [fused Worker](examples/fused/README.md) combines the latency, word count, and RGBA routes on one 64 KiB Wasm page. The [Cloudflare comparison](bench/staging/fusion.md) found a lower fixed memory allocation and mixed CPU results.
+
 The optional [streaming word counter](examples/README.md#streaming-word-count) handles uploads larger than the Wasm page. In [local workerd](bench/scan.md), Hono used 2.88 to 4.33 times as much main-thread CPU on four large text inputs.
 
 The [SIMD word counter](bench/blocks.md) processed 16 KiB 13.15× faster than the previous scalar Wasm build in Node.js. In local workerd, the same input used 15.7% less main-thread CPU time per request than the previous Worker.
@@ -201,6 +203,9 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run test:json` | [Document and batch validation](test/json.test.js) against native Rattle, two Wasm memory profiles, and workerd. Requires the Rattle build tree and Akashi. |
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Field selection and native comparison](test/events.test.js), [streaming reductions and workerd](test/reports.test.js). Requires the Rattle build tree and Akashi. |
+| `npm run bundle:fused` | Build the [one-page three-route Worker](examples/fused/README.md) and perform a Wrangler dry run. Use `npm run test:fused` to exercise the shared instance. |
+| `npm run bench:fusion` | Measure precompiled instance creation and mixed-route calls locally. Requires Akashi. |
+| `npm run bundle:fusion` | Build both sides of the [split versus fused comparison](bench/staging/fusion.md) with the Cloudflare CLI. |
 | `npm run bundle:runtime` | Build and dry-run the [three-workload comparison](bench/staging/README.md#shared-runtime-comparison). Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:hybrid` | Build and dry-run the [Hono, Akashi, and Hybrid staging Workers](bench/staging/hybrid.md). Requires the Cloudflare CLI and Akashi. |
 | `npm run bundle:staging` | Build two [gated staging Workers](bench/staging/README.md) and perform dry runs. Requires the Cloudflare CLI and Akashi. |

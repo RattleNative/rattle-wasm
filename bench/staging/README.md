@@ -117,3 +117,19 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 Analytics can arrive after invocation logs. Check that the result covers the end of the second run and repeat the query until the sample count stabilizes. Run `node bench/staging/report.js --runtime four.json eight.json metrics.json` from the repository root. Delete the three temporary Workers by their exact names and verify the original deployment list. Remove the temporary directory, including the private key and identifiers, even if collection fails.
+
+### Split and fused Wasm comparison
+
+Use `npm run bundle:fusion` to build the [paired trial](fusion.md). Save the final directory path as `BUILD`. Run `node bench/staging/check.js "$BUILD" --fusion` to verify 38 responses locally and check that the gate rejects requests without the key. The [hash file](../results/fusion.sha256) covers the three control modules and the single fused module.
+
+For live measurements, follow the account and key procedure above. Transfer only the three scripts and `{split,fused}/.cloudflare/output`. Use `split fused` for the deployment loop and those exact keys in the private endpoints file. Both variants use Hono and BYOB. They share the [six runtime inputs](stats.js) and alternate order for eight rounds per input.
+
+```sh
+node run.mjs 4 --fusion
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --fusion
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+Wait for each collector to finish successfully. The pair receives 1,180 requests including initial and warm-up calls. Allow Analytics to stabilize, delete just the two temporary deployments, compare the final Worker list with the original, and remove the private directory. Run `node bench/staging/report.js --fusion four.json eight.json metrics.json` on the sanitized files from the repository root.
