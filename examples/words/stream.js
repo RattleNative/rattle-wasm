@@ -43,7 +43,9 @@ export function wordStreamHandler({ run, capacity }, options) {
   return {
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-      return countStream(request.body, capacity, count, options);
+      const read = options?.windowsPerRead > 1
+        ? { ...options, lengthHint: request.headers.get("Content-Length") } : options;
+      return countStream(request.body, capacity, count, read);
     },
   };
 }

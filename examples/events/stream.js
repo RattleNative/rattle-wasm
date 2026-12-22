@@ -1,6 +1,6 @@
 import { readWindows } from "../../worker/windows.js";
 
-export async function aggregateStream(body, kernel, lengthHint, byob) {
+export async function aggregateStream(body, kernel, lengthHint, byob, windowsPerRead) {
   const size = kernel.capacity + 1;
   let records = 0;
   let matched = 0;
@@ -24,7 +24,7 @@ export async function aggregateStream(body, kernel, lengthHint, byob) {
     const part = kernel.prefix(block);
     if (part.consumed) add(part);
     return part.consumed;
-  }, { lengthHint, byob });
+  }, { lengthHint, byob, windowsPerRead });
   if (!tail) return new Response(null, { status: 413 });
   if (tail.length) add(kernel.aggregate(tail));
   // Preserve the exact decimal JSON number even beyond Number.MAX_SAFE_INTEGER.

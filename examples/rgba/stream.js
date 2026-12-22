@@ -32,7 +32,9 @@ export function rgbaHandler({ run, capacity }, options) {
   return {
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-      return summarizeStream(request.body, capacity, summarize, options);
+      const read = options?.windowsPerRead > 1
+        ? { ...options, lengthHint: request.headers.get("Content-Length") } : options;
+      return summarizeStream(request.body, capacity, summarize, read);
     },
   };
 }

@@ -76,3 +76,40 @@ test("concurrent fragmented requests stay independent after failed and successfu
     }));
   }
 });
+
+test("batched reads share one page across routes and reject incomplete inputs", async () => {
+  const app = fusedWorker(module, { windowsPerRead: 4 });
+  const cases = [...fixtures,
+    { path: "/rgba", body: Buffer.alloc(32728 * 3 + 3), status: 400, expected: "Expected complete RGBA pixels." },
+    { path: "/http/latency", body: "{}\n".repeat(12000) + " ".repeat(bodyLimit + 1), status: 413, expected: "" },
+  ];
+  await Promise.all(cases.map(async ({ path, body, status, expected }) => {
+    const bytes = Buffer.from(body);
+    let offset = 0;
+    let reads = 0;
+    let canceled = false;
+    let released = false;
+    const request = new Request("http://localhost" + path, {
+      method: "POST", headers: { "Content-Length": String(bytes.length) },
+    });
+    const stream = { getReader: () => ({
+      async readAtLeast(n, target) {
+        reads++;
+        await Promise.resolve();
+        const start = target.byteOffset;
+        const count = bytes.copy(target, 0, offset, offset + n);
+        offset += count;
+        return { done: !count, value: new Uint8Array(target.buffer.transfer(), start, count) };
+      },
+      cancel() { canceled = true; },
+      releaseLock() { released = true; },
+    }) };
+    Object.defineProperty(request, "body", { value: stream });
+    const reply = await app.fetch(request);
+    assert.equal(reply.status, status);
+    assert.equal(await reply.text(), expected);
+    assert.equal(reads, bytes.length === 1048576 ? 9 : 1);
+    assert.equal(canceled, status === 413);
+    assert.equal(released, true);
+  }));
+});
