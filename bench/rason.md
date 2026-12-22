@@ -1,5 +1,7 @@
 # What helps Rason Direct on Workers?
 
+The [two-page follow-up](mixed.md) extends the scanner to signed decimals and mixed arrays and rechecks memory use.
+
 For a 1 MiB report with 1,024 ignored integers per row, the original Direct Worker used **12.48–12.55 times** the main-thread CPU of the [batch Worker](../examples/rason/README.md#batch-experiments). The ratio fell below 2 for eight integers per row. Keep the specialized Akashi scanner for ordinary latency reports. The batch Worker is worth considering for feeds with large, compact integer arrays that the application can skip.
 
 ## Isolating the changes
