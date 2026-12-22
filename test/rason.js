@@ -186,18 +186,28 @@ test("the Worker accepts a full line when LF arrives in the next chunk", async (
   assert.deepEqual(await response.json(), { ...hit, records: 2, matched: 2, count: 2, sum: 14 });
 });
 
-test("workerd streams concurrent Rason reports and enforces the shared per-line limit", async t => {
-  const server = createTestHarness({ workers: [{ configPath: "./examples/rason/wrangler.jsonc" }] });
-  t.after(() => server.close());
-  const { url } = await server.listen();
-  const path = new URL("/http/latency", url);
-  assert.equal((await fetch(url)).status, 404);
-  assert.equal((await fetch(path)).status, 405);
-  const post = body => fetch(path, { method: "POST", body });
-  assert.equal((await post(" ".repeat(bodyLimit + 1))).status, 413);
-  await Promise.all([...statsInputs, ...nestedInputs].map(async ({ body, expected }) => {
-    const response = await post(body);
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), JSON.parse(expected));
-  }));
-});
+for (const config of ["wrangler", "wrangler.batch"]) {
+  test(config + " streams concurrent reports and enforces the shared per-line limit in workerd", async t => {
+    const configPath = "./examples/rason/" + config + ".jsonc";
+    const server = createTestHarness({ workers: [{ configPath }] });
+    t.after(() => server.close());
+    const { url } = await server.listen();
+    const path = new URL("/http/latency", url);
+    assert.equal((await fetch(url)).status, 404);
+    assert.equal((await fetch(path)).status, 405);
+    const post = body => fetch(path, { method: "POST", body });
+    assert.equal((await post(" ".repeat(bodyLimit + 1))).status, 413);
+    const numbers = JSON.stringify(Array.from({ length: 128 }, (_, i) => i));
+    const block = '{"x":' + numbers + ',' + fields + '}\n' +
+      '{"x":[1,00],' + fields + '}\n' + '{"x":[1,false],' + fields + '}\n';
+    const mixed = {
+      body: block.repeat(512),
+      expected: JSON.stringify({ ...hit, records: 1536, matched: 1024, count: 1024, sum: 7168 }),
+    };
+    await Promise.all([...statsInputs, ...nestedInputs, mixed].map(async ({ body, expected }) => {
+      const response = await post(body);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), JSON.parse(expected));
+    }));
+  });
+}
