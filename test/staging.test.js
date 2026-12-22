@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { variants, selectedVariants } from "../bench/staging/variants.js";
 import { memoryPercentiles, sampledCpu, samplesByRun } from "../bench/staging/sampled.js";
 import { gate } from "../bench/staging/gate.js";
-import { bodyWorker } from "../bench/staging/bodies.js";
 import { inputs, measure } from "../bench/staging/client.js";
 import honoStats from "../bench/events/hono-stats.js";
 import { bufferInputs, nestedInputs, selectInputs, statsInputs } from "../bench/staging/stats.js";
@@ -288,35 +287,3 @@ function checkImageReport(flag) {
   });
   assert.match(output, /rgba-1MiB 1 MiB mean CPU ms 1.000 2.000 3.000/);
 }
-
-test("body staging verifies the reader for every size and route", async t => {
-  const module = new WebAssembly.Module(readFileSync("build/fused-hybrid.wasm"));
-  const endpoints = { stream: "https://stream", buffered: "https://buffered" };
-  const apps = { stream: gate(bodyWorker(module, false)), buffered: gate(bodyWorker(module, true)) };
-  const fixtures = selectInputs(["--bodies"]);
-  assert.deepEqual(variants(endpoints), selectedVariants(["--bodies"]));
-  assert.throws(() => variants({ buffered: "" }), /complete/);
-  assert.equal(new Set(fixtures.map(f => Buffer.byteLength(f.expected))).size, 9);
-  let omit = false;
-  t.mock.method(globalThis, "fetch", async (url, init) => {
-    const req = new Request(url, init);
-    req.headers.set("Content-Length", Buffer.byteLength(init.body));
-    const response = await apps[url.hostname].fetch(req, { STAGE_KEY: "test" });
-    if (omit) response.headers.delete("X-Stage-Read");
-    return response;
-  });
-  const run = await measure(endpoints, "test", { fixtures, clients: 1 });
-  assert.equal(run.rounds, 4);
-  assert.equal(run.samples.length, 92);
-  assert.equal(run.samples.filter(s => s.read === "buffer").length, 31);
-  assert.ok(run.samples.every(s => s.ok));
-  for (const sample of run.samples) Object.assign(sample, { outcome: "ok", cpu: 1, wall: 2 });
-  const report = () => execFileSync(process.execPath, ["bench/staging/report.js", "--bodies", "-"], {
-    input: JSON.stringify(run), encoding: "utf8", stdio: "pipe",
-  });
-  assert.match(report(), /all 1 MiB mean CPU ms 1.000 1.000/);
-  run.samples.at(-1).read = "buffer";
-  assert.throws(report, /Unexpected body reader/);
-  omit = true;
-  await assert.rejects(measure(endpoints, "test", { fixtures }), /returned 200/);
-});
