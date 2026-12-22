@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [RGBA SIMD comparison](pixels.md) measures the cost of copies and complete requests against scalar Wasm and two Hono JavaScript implementations.
+
 The [adaptive BYOB trial](staging/adaptive.md) separates live request sizes from a controlled overlap check in one local isolate.
 
 The [deployed read size comparison](staging/handoff.md) covers CPU, isolate memory, and client latency with one, two, or four windows per read.

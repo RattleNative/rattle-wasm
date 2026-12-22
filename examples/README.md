@@ -82,7 +82,7 @@ printf '\377\000\000\377\000\377\000\100' | curl -sS --data-binary @- http://loc
 # {"pixels":2,"opaque":1,"luma":226}
 ```
 
-The [Rattle implementation](grayscale/src/lib.rt) shares the grayscale conversion formula. The compact build exports only `rgba::summary`. One 32,728-byte window holds 8,182 pixels. The [streaming adapter](rgba/stream.js) keeps only three totals between windows, so the upload can span many pages without enlarging Wasm memory.
+The [Rattle implementation](grayscale/src/lib.rt) shares the grayscale conversion formula. It uses Wasm SIMD to summarize four pixels at a time, then processes the remaining complete pixels individually. See the [kernel and HTTP measurements](../bench/pixels.md). The compact build exports only `rgba::summary`. One 32,728-byte window holds 8,182 pixels. The [streaming adapter](rgba/stream.js) keeps only three totals between windows, so the upload can span many pages without enlarging Wasm memory.
 
 ## Memory and request lifetime
 

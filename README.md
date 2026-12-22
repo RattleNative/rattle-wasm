@@ -70,7 +70,7 @@ npm run dev:example -- words
 
 In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http://localhost:8787/`. The Worker returns `{"lines":1,"words":2,"bytes":12}`. Substitute `pagination` or `grayscale` in the dev command for the [scalar GET](examples/README.md#pagination) or [binary POST](examples/README.md#grayscale) Worker.
 
-Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README.md#streaming-rgba-summary). The [shared reader](worker/windows.js) also handles text and JSON Lines. See the [deployed CPU and memory comparison](bench/staging/runtime.md) for all three workloads.
+Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README.md#streaming-rgba-summary). The [shared reader](worker/windows.js) also handles text and JSON Lines. The [RGBA SIMD benchmark](bench/pixels.md) compares the current kernel with scalar Wasm and two Hono JavaScript controls. The [deployed CPU and memory comparison](bench/staging/runtime.md) covers all three workloads before the RGBA SIMD change.
 
 The [fused Worker](examples/fused/README.md) combines the latency, word count, and RGBA routes on one 64 KiB Wasm page. The [Cloudflare comparison](bench/staging/fusion.md) found a lower fixed memory allocation and mixed CPU results.
 
@@ -207,6 +207,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:fused` | Build the [one-page three-route Worker](examples/fused/README.md) and perform a Wrangler dry run. Use `npm run test:fused` to exercise the shared instance. |
 | `npm run bundle:adaptive` | Build and dry-run [adaptive and fixed read widths](bench/staging/adaptive.md). Requires Akashi and cf. |
 | `npm run bundle:handoff` | Build and dry-run the [three gated read size variants](bench/staging/handoff.md). Requires Akashi and cf. |
+| `npm run bench:pixels` | [Compare RGBA kernels, copies, and complete requests](bench/pixels.md). Requires Akashi, Linux procfs, Python 3.9+, and Git history containing `d8ddb0f`. |
 | `npm run bench:handoff` | [Compare batched reads and JS/Wasm costs](bench/handoff.md) in local workerd. Use `npm run bench:handoff:calls` for synchronous replay. Requires Akashi. |
 | `npm run bench:fusion` | Measure precompiled instance creation and mixed-route calls locally. Requires Akashi. |
 | `npm run bundle:fusion` | Build both sides of the [split versus fused comparison](bench/staging/fusion.md) with the Cloudflare CLI. |
