@@ -13,6 +13,8 @@ function percentiles(rows, key) {
 
 const fixtures = selectInputs(process.argv, inputs);
 const names = selectedVariants(process.argv);
+const large = new Set(fixtures.filter(f => Buffer.byteLength(f.body) === 1048576).map(f => f.label));
+const pooled = [];
 for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
@@ -52,5 +54,23 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
       console.log(label, variant, ...["ms", "cpu", "wall"].map(k => percentiles(rows, k).join("/")),
         "mean CPU", avg.toFixed(2), "first", rows.filter(r => r.first).length);
     }
+  }
+  if (names.includes("hybrid")) {
+    for (const variant of names) {
+      const rows = timed.filter(r => r.variant === variant && large.has(r.label));
+      pooled.push(...rows);
+      const wall = rows.reduce((sum, r) => sum + r.wall, 0) / rows.length;
+      console.log(variant, "1 MiB client ms", percentiles(rows, "ms").join("/"), "mean wall ms", wall.toFixed(3));
+    }
+  }
+}
+
+if (pooled.length) {
+  for (const label of [...large, "all"]) {
+    const means = names.map(variant => {
+      const rows = pooled.filter(r => r.variant === variant && (label === "all" || r.label === label));
+      return rows.reduce((sum, r) => sum + r.cpu, 0) / rows.length;
+    });
+    console.log(label, "1 MiB mean CPU ms", ...means.map(n => n.toFixed(3)));
   }
 }

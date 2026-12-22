@@ -120,7 +120,9 @@ test("hybrid staging rotates through all six orders and checks exact JSON", asyn
   const report = () => execFileSync(process.execPath, ["bench/staging/report.js", "--hybrid", "-"], {
     input: JSON.stringify(run), stdio: "pipe", encoding: "utf8",
   });
-  assert.match(report(), /mixed hybrid .*mean CPU 1.00/);
+  const output = report();
+  assert.match(output, /mixed hybrid .*mean CPU 1.00/);
+  assert.match(output, /all 1 MiB mean CPU ms 1.000 1.000 1.000/);
   const last = samples.pop();
   assert.throws(report, /Incomplete or duplicate/);
   samples.push(samples.at(-1));
