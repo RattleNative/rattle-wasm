@@ -130,3 +130,22 @@ test("specialized and generic windows agree on partial lines, rejected rows, and
     assert.deepEqual(candidate.aggregate(data), generic.aggregate(data), row);
   }
 });
+
+test("trailing JSON whitespace validates every lane and scalar tail after the object", () => {
+  const row = '{"ok":true,"value":42}';
+  for (const size of [0, 1, 7, 8, 9, 15, 16, 31, 32, 33, 63, 64, 65, 129]) {
+    const bytes = Buffer.from(row + " ".repeat(size));
+    assert.deepEqual(candidate.aggregate(bytes), { records: 1, matched: 1, sum: 42 });
+    for (let pos = row.length; pos < bytes.length; pos++) {
+      for (const byte of [0, 9, 10, 11, 12, 13, 33, 125, 255]) {
+        bytes[pos] = byte;
+        assert.deepEqual(candidate.aggregate(bytes), generic.aggregate(bytes), [size, pos, byte].join("/"));
+      }
+      bytes[pos] = 32;
+    }
+  }
+  const full = Buffer.from(row.padEnd(bodyLimit));
+  assert.equal(candidate.aggregate(full).sum, 42);
+  full[bodyLimit - 1] = 0;
+  assert.equal(candidate.aggregate(full).sum, 0);
+});

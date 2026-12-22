@@ -326,6 +326,21 @@ pub(crate) fn unsigned(bytes: &[u8], mut pos: usize) -> (u64, usize) {
     (value, pos)
 }
 
+// Consume blocks of ASCII padding after the root object. A different byte
+// still needs the full JSON whitespace check, including tabs and CR.
+fn trailing_space(bytes: &[u8], mut pos: usize) -> bool {
+    while bytes.len() - pos >= 32 {
+        let block = u8x32::from_slice(&bytes[pos..]);
+        if block.simd_eq(u8x32::splat(32)).to_bitmask() != 0xffffffff { break; }
+        pos += 32;
+    }
+    while let Some((word, _)) = bytes[pos..].split_first_chunk::<8>() {
+        if u64::from_le_bytes(*word) != 0x2020202020202020 { break; }
+        pos += 8;
+    }
+    spaces(bytes, pos) == bytes.len()
+}
+
 // Each qualifying row contributes one to a count, even without a measure.
 pub(crate) fn initial<R: Rule>() -> u64 {
     if R::operation() == COUNT { 1 } else { MISSING }
@@ -388,7 +403,7 @@ fn reading<R: Rule>(bytes: &[u8]) -> u64 {
         if pos < bytes.len() && bytes[pos] <= 32 { pos = spaces(bytes, pos); }
         if pos == bytes.len() { return MISSING; }
         if bytes[pos] == b'}' {
-            if seen == R::required() && (pos + 1 == bytes.len() || spaces(bytes, pos + 1) == bytes.len()) { return value; }
+            if seen == R::required() && (pos + 1 == bytes.len() || trailing_space(bytes, pos + 1)) { return value; }
             return MISSING;
         }
         if bytes[pos] != b',' { return R::generic(bytes, member, prior_seen, prior_value); }
