@@ -205,9 +205,11 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Field selection and native comparison](test/events.test.js), [streaming reductions and workerd](test/reports.test.js). Requires the Rattle build tree and Akashi. |
 | `npm run bundle:fused` | Build the [one-page three-route Worker](examples/fused/README.md) and perform a Wrangler dry run. Use `npm run test:fused` to exercise the shared instance. |
+| `npm run bundle:pixels:transport` | Build and dry-run the [Fetch and BYOB staging comparison](bench/staging/transport.md). Requires Akashi and cf. |
 | `npm run bundle:pixels` | Build and dry-run the [three deployed RGBA variants](bench/staging/pixels.md). Requires Akashi, cf, and Git history containing `d8ddb0f`. |
 | `npm run bundle:adaptive` | Build and dry-run [adaptive and fixed read widths](bench/staging/adaptive.md). Requires Akashi and cf. |
 | `npm run bundle:handoff` | Build and dry-run the [three gated read size variants](bench/staging/handoff.md). Requires Akashi and cf. |
+| `npm run bench:pixels:transport` | [Compare literal Fetch, Hono, and five reader strategies](bench/transport.md). Add `-- --sizes` to compare buffering and BYOB at eight sizes. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bench:pixels:stages` | [Separate stream reads, copies, calls, and SIMD computation](bench/pixels.md#streaming-and-call-costs). Requires Akashi, Linux procfs, Python 3.9+, and Node.js with thread CPU timing. |
 | `npm run bench:pixels` | [Compare RGBA kernels, copies, and complete requests](bench/pixels.md). Requires Akashi, Linux procfs, Python 3.9+, and Git history containing `d8ddb0f`. |
 | `npm run bench:handoff` | [Compare batched reads and JS/Wasm costs](bench/handoff.md) in local workerd. Use `npm run bench:handoff:calls` for synchronous replay. Requires Akashi. |

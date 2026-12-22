@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [local transport study](transport.md) compares five RGBA reader strategies with Hono and direct Fetch. The [Cloudflare trial](staging/transport.md) separates samples by recorded startup CPU.
+
 The [deployed RGBA comparison](staging/pixels.md) covers CPU, client latency, and isolate memory for packed JavaScript, scalar Wasm, and SIMD Wasm.
 
 The [RGBA SIMD comparison](pixels.md) measures the cost of copies and complete requests against scalar Wasm and two Hono JavaScript implementations.

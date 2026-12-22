@@ -204,3 +204,26 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 Wait for successful collection before starting the next run. Repeat the Analytics query until the sample count stabilizes and timestamps cover the last request. Delete only the three new deployments, check the original Worker list, and remove all private files even if the trial fails. Run `node bench/staging/report.js --pixels four.json eight.json metrics.json` on the sanitized results.
+
+### Compare Fetch dispatch and RGBA readers
+
+The [transport trial](transport.md) compares Hono, direct Fetch, and Hono with an adjusted BYOB reader. Build with the [fused prerequisites](../../examples/fused/README.md).
+
+```sh
+npm run bundle:pixels:transport
+# Set BUILD to the directory printed above.
+node bench/staging/check.js "$BUILD" --transport
+sha256sum build/fused-hybrid.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+All four hashes should match. The loopback check verifies rejection without a key, 21 initial checks, and 450 requests using the two client counts. Use the [account and private deployment procedure](#run-another-comparison) with names `hono direct aligned`. Transfer only the client scripts and those three `.cloudflare/output` directories.
+
+```sh
+node run.mjs 4 --transport --paced
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --transport --paced
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+Wait for successful log collection after each client run. The two runs issue 450 requests including 222 large uploads. Wait for Analytics to stabilize before removing the three new Workers and private files. Verify the original Worker list. Run `node bench/staging/report.js --transport four.json eight.json metrics.json` on sanitized results.
