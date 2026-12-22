@@ -18,15 +18,18 @@ src="$stage/src"
 grep -qx 'pub const MAX_DEPTH: u8 = 127;' "$src/lib.rt"
 sed -i 's/^pub const MAX_DEPTH: u8 = 127;$/pub const MAX_DEPTH: u8 = 64;/' "$src/lib.rt"
 cp examples/json/batch.rt examples/rason/latency.rt "$src/"
+# Reject a stale substitution instead of measuring a second copy of the control.
 if [[ $output == rason-cache || $output == rason-both ]]; then
     cat examples/rason/cache.rt >>"$src/parser/direct.rt"
     sed -i -e 's/Input, from_slice/Input, Window/' \
         -e '/while start < bytes.len()/i\    let mut window = Window::new();' \
         -e 's/from_slice::<Event>(row)/window.read::<Event>(row)/' "$src/latency.rt"
+    grep -Fq 'window.read::<Event>(row)' "$src/latency.rt"
 fi
 if [[ $output == rason-numbers || $output == rason-both ]]; then
     cat examples/rason/numbers.rt >>"$src/parser/direct.rt"
     sed -i 's/input.skip()?/input.skip_integers()?/' "$src/latency.rt"
+    grep -Fq 'input.skip_integers()?' "$src/latency.rt"
 fi
 cat >>"$src/lib.rt" <<'RT'
 
