@@ -170,3 +170,32 @@ test("adaptive reads cap extra buffers across routes and release them after a sl
   assert.equal((await b.reply).status, 200);
   assert.equal(b.stream.released, true);
 });
+
+test("RGBA benchmark stages separate copies, calls, and computation across read widths", async () => {
+  const { pixelStage } = await import("../bench/pixel-stages.js");
+  const { rgbaHandler } = await import("../examples/rgba/stream.js");
+  const { body, expected } = fixtures.find(f => f.label === "rgba-1MiB");
+  const symbol = "akashi::rgba::summary";
+  for (const mode of ["read", "copy", "empty", "full"]) {
+    for (const width of [1, 2, 4, 8]) {
+      const api = new WebAssembly.Instance(module).exports;
+      const sizes = [];
+      const stage = pixelStage({ ...api, [symbol](base, descriptor) {
+        sizes.push(Number(new DataView(api.memory.buffer).getBigUint64(descriptor + 8, true)));
+        api[symbol](base, descriptor);
+      } }, mode);
+      const stream = transferReader(body);
+      const app = rgbaHandler(stage, { windowsPerRead: width });
+      const reply = await app.fetch({ method: "POST", headers: new Headers(), body: stream });
+      assert.equal(reply.status, 200);
+      assert.deepEqual(await reply.json(), mode === "full" ? JSON.parse(expected)
+        : { pixels: 262144, opaque: 0, luma: 0 });
+      assert.equal(stream.reads.length, Math.ceil(body.length / (width * stage.capacity)));
+      assert.deepEqual(sizes, mode === "full" ? [...Array(32).fill(32728), 1280]
+        : mode === "empty" ? Array(33).fill(0) : []);
+      const stored = new Uint8Array(api.memory.buffer, api.__input_base.value + 40, 1280);
+      assert.deepEqual(stored, mode === "read" ? new Uint8Array(1280) : new Uint8Array(body.subarray(-1280)));
+    }
+  }
+  assert.throws(() => pixelStage(new WebAssembly.Instance(module).exports, "unknown"), /Unknown/);
+});

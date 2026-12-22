@@ -21,6 +21,9 @@ def worker(name):
         if mode == "js-packed":
             imports.append('import { summarizePacked } from "../../bench/bytes/rgba.js";')
             handler = f"javascript({width}, summarizePacked)"
+    elif mode.startswith("pixel-"):
+        imports.append('import { pixelWorker } from "../../bench/pixel-stages.js";')
+        handler = f'pixelWorker(module, "{mode.removeprefix("pixel-")}", {width})'
     elif mode in ("wasm", "scalar"):
         if mode == "scalar":
             imports = ['import module from "../../build/fused-scalar-hybrid.wasm";']
