@@ -168,3 +168,27 @@ test("a group Worker lends one cleared BYOB buffer across routes and replaces lo
   await post(inputs[1]);
   assert.deepEqual(decisions, [true, false, true, false, true]);
 });
+
+test("group reuse staging requires a decision and rejects hits on a fresh instance", async t => {
+  const { selectedVariants, variants } = await import("../bench/staging/variants.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { measure } = await import("../bench/staging/client.js");
+  const args = ["--group-reuse"];
+  const names = selectedVariants(args);
+  const endpoints = Object.fromEntries(names.map(name => [name, "https://" + name]));
+  assert.deepEqual(variants(endpoints), ["hono", "combined", "output", "reused"]);
+  const fixtures = selectInputs(args);
+  assert.equal(fixtures.length, 4);
+  const headers = { "X-Stage-First": "1" };
+  t.mock.method(globalThis, "fetch", async url => {
+    const input = fixtures.find(f => f.path === url.pathname);
+    return new Response(input.expected, { headers });
+  });
+  const run = () => measure(endpoints, "local", { fixtures, clients: 1, rounds: 1 });
+  await assert.rejects(run(), /reused/);
+  headers["X-Stage-Spare"] = "hit";
+  await assert.rejects(run(), /reused/);
+  headers["X-Stage-First"] = "0";
+  const { samples } = await run();
+  assert.ok(samples.every(s => s.ok && s.spare === (s.variant === "reused" ? "hit" : undefined)));
+});

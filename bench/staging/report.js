@@ -30,7 +30,7 @@ const pooled = [];
 const windows = [];
 const skew = process.argv.find(arg => arg.startsWith("--clock-skew-ms="));
 const skewMs = skew ? Number(skew.slice("--clock-skew-ms=".length)) : 0;
-for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output", "--group-reuse"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
@@ -82,6 +82,12 @@ for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stat
       if (names.includes("buffered")) {
         const read = variant === "buffered" && !large.has(label) ? "buffer" : "stream";
         if (rows.some(row => row.read !== read)) throw new Error("Unexpected body reader");
+      }
+      if (variant === "reused") {
+        if (rows.some(r => !["hit", "miss"].includes(r.spare) || (r.first && r.spare === "hit"))) {
+          throw new Error("Invalid buffer reuse measurement");
+        }
+        console.log(label, "reused buffers", rows.filter(r => r.spare === "hit").length, "of", rows.length);
       }
       if (variant === "adaptive") {
         console.log(label, "adaptive double", rows.filter(r => r.width === 2).length, "of", rows.length);

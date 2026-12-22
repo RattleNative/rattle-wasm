@@ -39,9 +39,11 @@ export async function measure(endpoints, key, { rounds, clients = 4, fixtures = 
       : width === (variant === "single" ? 1 : 2));
     const read = bodies ? response.headers.get("X-Stage-Read") : undefined;
     const expected = variant === "buffered" && Buffer.byteLength(input.body) <= 65536 ? "buffer" : "stream";
-    const ok = (!bodies || read === expected) && validWidth && response.status === input.status && body === input.expected && ["0", "1"].includes(first);
+    const spare = variant === "reused" ? response.headers.get("X-Stage-Spare") : undefined;
+    const validSpare = variant !== "reused" || spare === "miss" || (spare === "hit" && first === "0");
+    const ok = validSpare && (!bodies || read === expected) && validWidth && response.status === input.status && body === input.expected && ["0", "1"].includes(first);
     samples.push({ variant, label: input.label, phase, index, ms: +ms.toFixed(3),
-      status: response.status, ok, first: first === "1", ray, colo, width, read });
+      status: response.status, ok, first: first === "1", ray, colo, width, read, spare });
     if (!ok && phase !== "timed") throw new Error(`${variant} ${input.label} returned ${response.status}`);
   }
 

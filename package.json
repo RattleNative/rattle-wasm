@@ -43,6 +43,7 @@
     "build:groups:output": "bash tools/json.sh --groups-output-hybrid build/grouped-output.wasm examples/groups/latency.rt",
     "bundle:groups:output": "npm run build:groups:output && wrangler deploy --config examples/groups/wrangler.output.jsonc --dry-run --outdir ../../dist/groups-output",
     "bench:groups:output": "npm run build:groups:bench && node bench/groups/heap.js && python3 bench/groups.py --output",
+    "bundle:groups:reuse:stage": "npm run build:groups:bench && node bench/staging/build.js --group-reuse",
     "bundle:groups:output:stage": "npm run build:groups:bench && node bench/staging/build.js --group-output",
     "build:groups:bench": "bash tools/groups.sh",
     "test:groups": "npm run build:groups && npm run build:groups:output && npm run build:groups:bench && node --test test/groups.test.js test/group-output.test.js",

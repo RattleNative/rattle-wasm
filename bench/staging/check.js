@@ -13,9 +13,10 @@ import { selectedVariants } from "./variants.js";
 
 // Exercise a single local isolate with uploads held below the first read
 // threshold. A normal burst can finish without overlapping in one isolate.
-async function checkOverlap(origin, count) {
-  const uploads = Array.from({ length: count }, () => request(new URL("/words", origin), {
-    method: "POST", headers: { "X-Stage-Key": "local", "Content-Length": 1048576 },
+async function checkOverlap(origin, count, fixture) {
+  const body = fixture ? Buffer.from(fixture.body) : Buffer.alloc(1048576, 65);
+  const uploads = Array.from({ length: count }, () => request(new URL(fixture?.path ?? "/words", origin), {
+    method: "POST", headers: { "X-Stage-Key": "local", "Content-Length": body.length },
     signal: AbortSignal.timeout(10000),
   }));
   try {
@@ -24,15 +25,25 @@ async function checkOverlap(origin, count) {
       assert.equal(response.statusCode, 200);
       let text = "";
       for await (const chunk of response) text += chunk;
+      if (fixture) {
+        assert.equal(text, fixture.expected);
+        return response.headers["x-stage-spare"];
+      }
       assert.deepEqual(JSON.parse(text), { lines: 0, words: 1, bytes: 1048576 });
       return Number(response.headers["x-stage-width"]);
     });
-    for (const upload of uploads) upload.write(Buffer.alloc(4096, 65));
+    for (const upload of uploads) upload.write(body.subarray(0, 4096));
     const finish = delay(150).then(() => {
-      const rest = Buffer.alloc(1048576 - 4096, 65);
+      const rest = body.subarray(4096);
       for (const upload of uploads) upload.end(rest);
     });
-    const [widths] = await Promise.all([Promise.all(replies), finish]);
+    const [results] = await Promise.all([Promise.all(replies), finish]);
+    if (fixture) {
+      assert.deepEqual(results.sort(), ["hit", ...Array(count - 1).fill("miss")]);
+      console.log(count, "overlapping uploads, one reused buffer");
+      return;
+    }
+    const widths = results;
     assert.deepEqual(widths.sort(), Array.from({ length: count }, (_, i) => i < count - 2 ? 1 : 2));
     console.log(count, "overlapping uploads,", widths.filter(n => n === 2).length, "double reads");
   } finally {
@@ -82,6 +93,10 @@ const config :Workerd.Config = (
       assert.ok(run.samples.every(s => s.ok));
       console.log(clients, "clients,", run.samples.length, "verified local transport responses");
     }
+  }
+  if (endpoints.reused) {
+    const fixture = selectInputs(process.argv).at(-1);
+    for (const count of [1, 4, 8]) await checkOverlap(endpoints.reused, count, fixture);
   }
   if (endpoints.adaptive) {
     for (const count of [1, 2, 4, 8]) await checkOverlap(endpoints.adaptive, count);
