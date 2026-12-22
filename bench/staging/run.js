@@ -18,7 +18,7 @@ if (variants(endpoints).join() !== selectedVariants(process.argv).join()) {
   throw new Error("Staging deployment does not match the selected benchmark");
 }
 const fixtures = selectInputs(process.argv);
-const result = await measure(endpoints, STAGE_KEY, { clients, fixtures });
+const result = await measure(endpoints, STAGE_KEY, { clients, fixtures, paced: process.argv.includes("--paced") });
 writeFileSync("samples.json", JSON.stringify(result));
 console.log("Samples", result.samples.length, "failed", result.samples.filter(s => !s.ok).length);
 if (result.samples.some(s => !s.ok)) process.exitCode = 1;

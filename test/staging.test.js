@@ -214,3 +214,21 @@ test("adaptive staging records selected widths and rejects missing or inconsiste
   missing = true;
   await assert.rejects(measure(endpoints, "test", { fixtures }), /single stats-16KiB/);
 });
+
+test("paced staging waits once per large burst and preserves the number of lanes", async t => {
+  const waits = [];
+  const timeouts = [];
+  t.mock.method(globalThis, "setTimeout", (callback, ms) => { waits.push(ms); callback(); });
+  t.mock.method(AbortSignal, "timeout", ms => { timeouts.push(ms); return new AbortController().signal; });
+  t.mock.method(globalThis, "fetch", async () => new Response("ok", { headers: { "X-Stage-First": "0" } }));
+  const fixtures = [16, 1048576].map(size => ({
+    label: String(size), path: "/", body: "x".repeat(size), status: 200, expected: "ok",
+  }));
+  const result = await measure({ hono: "https://hono", wasm: "https://wasm" }, "test",
+    { clients: 8, rounds: 2, paced: true, fixtures });
+  assert.equal(result.paced, true);
+  assert.deepEqual(waits, [500, 500, 500, 500]);
+  assert.equal(result.samples.filter(s => s.phase === "timed").length, 64);
+  assert.equal(timeouts.length, 70);
+  assert.ok(timeouts.every(ms => ms === 75000));
+});

@@ -17,7 +17,7 @@ export const inputs = [
   batch(1), batch(64),
 ];
 
-export async function measure(endpoints, key, { rounds = variants(endpoints).length === 3 ? 6 : 8, clients = 4, fixtures = inputs } = {}) {
+export async function measure(endpoints, key, { rounds = variants(endpoints).length === 3 ? 6 : 8, clients = 4, fixtures = inputs, paced = false } = {}) {
   const started = Date.now();
   const samples = [];
   async function request(variant, input, phase, index) {
@@ -26,7 +26,7 @@ export async function measure(endpoints, key, { rounds = variants(endpoints).len
     const start = performance.now();
     const response = await fetch(url, {
       method: "POST", body: input.body, redirect: "error",
-      headers: { "X-Stage-Key": key }, signal: AbortSignal.timeout(30000),
+      headers: { "X-Stage-Key": key }, signal: AbortSignal.timeout(paced ? 75000 : 30000),
     });
     const body = await response.text();
     const ms = performance.now() - start;
@@ -53,10 +53,15 @@ export async function measure(endpoints, key, { rounds = variants(endpoints).len
   for (const [i, input] of fixtures.entries()) {
     for (let round = 0; round < rounds; round++) {
       for (const variant of schedule[round % schedule.length]) {
+        // Space out large bursts without changing concurrency or timing
+        // the pause as part of a request.
+        if (paced && Buffer.byteLength(input.body) >= 1048576) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
         await Promise.all(Array.from({ length: clients }, (_, lane) =>
           request(variant, input, "timed", fixtures.length + 1 + (i * rounds + round) * clients + lane)));
       }
     }
   }
-  return { started, ended: Date.now(), clients, rounds, samples };
+  return { started, ended: Date.now(), clients, rounds, ...(paced ? { paced } : {}), samples };
 }

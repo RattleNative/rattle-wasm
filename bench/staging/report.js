@@ -62,6 +62,7 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
     throw new Error("Incomplete or duplicate timed samples");
   }
   console.log(clients, "clients", rounds, "rounds", samples.length, "requests");
+  if (data.paced) console.log("Paced run with 500 ms before each large burst and a 75 s request timeout");
   for (const { label } of fixtures) {
     for (const variant of names) {
       const rows = timed.filter(r => r.label === label && r.variant === variant);
