@@ -1,5 +1,9 @@
 import { variableWords } from "./text.js";
 
+function sizeLabel(blocks) {
+  return blocks === 64 ? "1MiB" : blocks * 16 + "KiB";
+}
+
 // Each four-line group is 256 bytes. One rejection fails each predicate.
 export function latencyBatch(blocks) {
   const group = [
@@ -10,7 +14,7 @@ export function latencyBatch(blocks) {
   ].map(row => JSON.stringify(row).padEnd(63) + "\n").join("");
   const groups = 64 * blocks;
   return {
-    label: blocks === 1 ? "stats-16KiB" : "stats-1MiB", path: "/http/latency", status: 200,
+    label: "stats-" + sizeLabel(blocks), path: "/http/latency", status: 200,
     body: group.repeat(groups),
     expected: JSON.stringify({
       records: groups * 4, matched: groups * 2, count: groups * 2, sum: groups * 44, min: 7, max: 37,
@@ -71,10 +75,10 @@ export const hybridInputs = [
   arrayBatch("literals", Array(42).fill("false,true,null").join(",")),
 ];
 
-function runtimeInputs() {
-  const fixtures = [...statsInputs];
-  for (const blocks of [1, 64]) {
-    const size = blocks === 1 ? "16KiB" : "1MiB";
+export function runtimeInputs(counts = [1, 64]) {
+  const fixtures = counts.map(latencyBatch);
+  for (const blocks of counts) {
+    const size = sizeLabel(blocks);
     const text = variableWords().repeat(blocks);
     fixtures.push({
       label: "words-" + size, path: "/words", status: 200, body: text,
@@ -95,6 +99,7 @@ function runtimeInputs() {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--bodies")) return runtimeInputs([1, 4, 64]);
   if (args.includes("--pixels") || args.includes("--transport")) return runtimeInputs().filter(input => input.path === "/rgba");
   if (["--runtime", "--fusion", "--handoff", "--adaptive"].some(flag => args.includes(flag))) return runtimeInputs();
   if (args.includes("--hybrid")) return hybridInputs;

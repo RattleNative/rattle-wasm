@@ -131,7 +131,7 @@ export default latencyWorker(module, "{namespace}");
     return configs
 
 
-def measure(path, body, expected, requests, route="/http/latency"):
+def measure(path, body, expected, requests, route="/http/latency", *, stage_read=None):
     command = [BIN / "workerd", "serve", "--control-fd=1", path]
     if WORKERD_CPUS:
         command = ["taskset", "-c", WORKERD_CPUS, *command]
@@ -141,10 +141,14 @@ def measure(path, body, expected, requests, route="/http/latency"):
         conn = HTTPConnection("127.0.0.1", port, timeout=30)
         answer = expected if isinstance(expected, bytes) else json.dumps(expected, separators=(",", ":")).encode()
 
+        headers = {"X-Stage-Bytes": str(len(body))} if stage_read else {}
+
         def post():
-            conn.request("POST", route, body=body)
+            conn.request("POST", route, body=body, headers=headers)
             response = conn.getresponse()
             contents = response.read()
+            if stage_read and response.getheader("X-Stage-Read") != stage_read:
+                raise ValueError("Unexpected request body reader")
             if response.status != 200 or contents != answer:
                 raise ValueError((response.status, contents[:200], answer))
 

@@ -17,16 +17,18 @@ export const inputs = [
   batch(1), batch(64),
 ];
 
-export async function measure(endpoints, key, { rounds = variants(endpoints).length === 3 ? 6 : 8, clients = 4, fixtures = inputs, paced = false } = {}) {
+export async function measure(endpoints, key, { rounds, clients = 4, fixtures = inputs, paced = false } = {}) {
   const started = Date.now();
   const samples = [];
   async function request(variant, input, phase, index) {
     const url = new URL(input.path, endpoints[variant]);
     url.searchParams.set("sample", index);
+    const headers = { "X-Stage-Key": key };
+    if (bodies) headers["X-Stage-Bytes"] = String(Buffer.byteLength(input.body));
     const start = performance.now();
     const response = await fetch(url, {
       method: "POST", body: input.body, redirect: "error",
-      headers: { "X-Stage-Key": key }, signal: AbortSignal.timeout(paced ? 75000 : 30000),
+      headers, signal: AbortSignal.timeout(paced ? 75000 : 30000),
     });
     const body = await response.text();
     const ms = performance.now() - start;
@@ -35,13 +37,17 @@ export async function measure(endpoints, key, { rounds = variants(endpoints).len
     const width = order.includes("adaptive") ? Number(response.headers.get("X-Stage-Width")) : undefined;
     const validWidth = width === undefined || (variant === "adaptive" ? [1, 2].includes(width)
       : width === (variant === "single" ? 1 : 2));
-    const ok = validWidth && response.status === input.status && body === input.expected && ["0", "1"].includes(first);
+    const read = bodies ? response.headers.get("X-Stage-Read") : undefined;
+    const expected = variant === "buffered" && Buffer.byteLength(input.body) <= 65536 ? "buffer" : "stream";
+    const ok = (!bodies || read === expected) && validWidth && response.status === input.status && body === input.expected && ["0", "1"].includes(first);
     samples.push({ variant, label: input.label, phase, index, ms: +ms.toFixed(3),
-      status: response.status, ok, first: first === "1", ray, colo, width });
+      status: response.status, ok, first: first === "1", ray, colo, width, read });
     if (!ok && phase !== "timed") throw new Error(`${variant} ${input.label} returned ${response.status}`);
   }
 
   const order = variants(endpoints);
+  const bodies = order.includes("buffered");
+  rounds ??= bodies ? 4 : order.length === 3 ? 6 : 8;
   // Each variant occupies each position equally over a complete cycle.
   const [a, b, c] = order;
   const schedule = c ? [[a, b, c], [c, b, a], [b, c, a], [a, c, b], [c, a, b], [b, a, c]]

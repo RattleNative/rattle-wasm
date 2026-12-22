@@ -45,6 +45,10 @@ const extra = hybridInputs.filter(input => ["mixed", "exponents"].includes(input
 const inputs = [...selectInputs(["--runtime"]), ...extra];
 console.log(JSON.stringify(inputs));
 """
+    yield from load_inputs(script)
+
+
+def load_inputs(script):
     data = sp.check_output(["node", "--input-type=module", "-e", script], cwd=ROOT)
     for case in json.loads(data):
         body = case["body"]
