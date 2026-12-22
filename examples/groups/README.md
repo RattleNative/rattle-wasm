@@ -1,0 +1,58 @@
+# Declarative grouped statistics
+
+Use `stats` with `by` when several ranges of the same measurement share a filter. The [example](latency.rt) reports uncached successful requests by latency in milliseconds.
+
+```rust
+crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"duration_ms" by [
+    0..=9, 10..=99, 100..=999, 1000..=4294967295,
+]);
+```
+
+Rattle expands the [schema macro](../events/schema.rt) into one row matcher and a sequence of range checks. Each qualifying row is parsed once. Each matching range receives a count, sum, minimum, and maximum. The reduction still performs more comparisons as the number of ranges grows.
+
+- Declare 1–16 inclusive unsigned 32-bit ranges in response order. Reversed bounds and more than 16 groups fail compilation.
+- Ranges can overlap. For example, with `[0..=9, 0..=99]` a 7 ms measurement updates both groups. A value in a gap contributes to neither. Adding the counts only gives a total for a complete, disjoint partition.
+- All ranges share the predicates and one numeric field. To change the predicates or field, declare another schema. The original scalar and ungrouped statistics syntax is unchanged.
+
+## Run the example
+
+Follow the [event example setup](../events/README.md#run-locally). From the repository root, run the following commands.
+
+```sh
+npm run test:groups
+npm run bundle:groups
+npx wrangler dev --local --config examples/groups/wrangler.jsonc
+```
+
+The bundle command performs a dry run. In a second terminal, send JSON Lines to the running Worker.
+
+```sh
+printf '%s\n' '{"cached":false,"status":200,"duration_ms":9}' '{"cached":false,"status":204,"duration_ms":10}' |
+  curl -sS --data-binary @- http://localhost:8787/latency
+```
+
+The response preserves declaration order. Empty groups use null extrema.
+
+```json
+{
+  "records": 2,
+  "groups": [
+    {"lo":0,"hi":9,"count":1,"sum":9,"min":9,"max":9},
+    {"lo":10,"hi":99,"count":1,"sum":10,"min":10,"max":10},
+    {"lo":100,"hi":999,"count":0,"sum":0,"min":null,"max":null},
+    {"lo":1000,"hi":4294967295,"count":0,"sum":0,"min":null,"max":null}
+  ]
+}
+```
+
+Blank, malformed, and rejected rows count toward `records`. The matcher follows the [event rules](../events/README.md#api-contract). A final LF is optional. The grouped adapter accepts up to **32,191 bytes before LF** including a possible CR. A longer row discards all totals and returns 413. Sums are emitted as exact decimal JSON numbers. Use a decoder that preserves large integers when needed.
+
+## Build a custom Worker
+
+```sh
+bash tools/json.sh --groups-hybrid build/grouped-latency.wasm examples/groups/latency.rt
+```
+
+Supply one or more schema files and pass their basenames without `.rt` to [groupedWorker](worker.js). Each name registers one POST route. A module shares one 64 KiB page across routes. The binding reads `ranges` once per schema at startup. Each request holds its own totals and reads up to four 32,192-byte windows at a time into request-local storage. Only synchronous processing touches the shared input.
+
+Relative to the host base, the first 520 bytes hold a record count and up to 16 groups of four little-endian u64 values. The benchmark control uses offsets 528 and 532 for range arguments. The slice descriptor begins at 544, and the input begins at 576. The input and results stay disjoint even at 16 groups. See the [CPU and memory measurements](../../bench/groups/README.md).

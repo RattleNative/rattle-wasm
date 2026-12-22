@@ -72,6 +72,8 @@ In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http:/
 
 Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README.md#streaming-rgba-summary). The [shared reader](worker/windows.js) also handles text and JSON Lines. The [deployed RGBA trial](bench/staging/pixels.md) found 31.4% lower weighted mean CPU for SIMD than scalar Wasm on 1 MiB uploads. The [local study](bench/pixels.md) isolates the stream and kernel costs. The [deployed CPU and memory comparison](bench/staging/runtime.md) covers all three workloads before the RGBA SIMD change.
 
+The [grouped stats Worker](examples/groups/README.md) expands `event_schema!` into a single pass for up to 16 overlapping measurement ranges. The [scaling study](bench/groups/README.md) compares one parsing pass against repeated Wasm scans and JavaScript.
+
 The [distribution Worker](examples/distribution/README.md) computes summary statistics and a histogram together for latency and RGBA streams. The [comparison](bench/distribution/README.md) measures one scan against two scans of the same Wasm input and one JavaScript scan.
 
 The [fused Worker](examples/fused/README.md) combines the latency, word count, and RGBA routes on one 64 KiB Wasm page. The [Cloudflare comparison](bench/staging/fusion.md) found a lower fixed memory allocation and mixed CPU results.
@@ -207,6 +209,9 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Field selection and native comparison](test/events.test.js), [streaming reductions and workerd](test/reports.test.js). Requires the Rattle build tree and Akashi. |
 | `npm run bundle:fused` | Build the [one-page three-route Worker](examples/fused/README.md) and perform a Wrangler dry run. Use `npm run test:fused` to exercise the shared instance. |
+| `npm run bundle:groups` | Dry-run the [grouped latency Worker](examples/groups/README.md). Use `npm run test:groups` to verify the declarations and controls. |
+| `npm run bench:groups` | Compare [2, 4, 8, and 16 ranges](bench/groups/README.md) locally. Requires Akashi, Linux procfs, and Python 3.9+. |
+| `npm run bundle:groups:stage` | Build and dry-run the [grouped stats trial](bench/staging/README.md#compare-grouped-statistics). Requires Akashi and cf. |
 | `npm run bundle:distribution` | Dry-run the [one-pass reports](examples/distribution/README.md). Use `npm run test:distribution` to check both builds. |
 | `npm run bench:distribution` | Compare [one and two passes](bench/distribution/README.md) with Hono JS. Add `-- --varied` for nested rows and mixed pixels. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:distribution:stage` | Build and dry-run the [three staged variants](bench/staging/README.md#compare-distribution-kernels). Requires Akashi and cf. |

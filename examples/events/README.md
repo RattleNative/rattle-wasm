@@ -48,7 +48,7 @@ The request contains JSON Lines. LF ends a record, CRLF is accepted, and the las
 | `matched` | Valid root objects whose first `ok` is the boolean `true` and whose first `value` is an unsigned decimal integer token from 0 through 4,294,967,295. |
 | `sum` | Exact sum over matched records, emitted as a decimal JSON number. Use a lossless JSON parser for totals above 9,007,199,254,740,991. |
 
-An invalid UTF-8 sequence, malformed JSON, or schema mismatch excludes that row from both `matched` and `sum`. A string such as `"42"`, a negative number including `-0`, a decimal point, or an exponent disqualifies the reading. Nested fields never qualify. The [event declaration](events.rt) uses the [event_schema! macro](schema.rt) to generate a matcher and streaming exports. See the [reports Worker](../reports/README.md) for additional rules.
+An invalid UTF-8 sequence, malformed JSON, or schema mismatch excludes that row from both `matched` and `sum`. A string such as `"42"`, a negative number including `-0`, a decimal point, or an exponent disqualifies the reading. Nested fields never qualify. The [event declaration](events.rt) uses the [event_schema! macro](schema.rt) to generate a matcher and streaming exports. See the [reports Worker](../reports/README.md) for additional rules. The [grouped stats Worker](../groups/README.md) supports multiple ranges in one scan with its own build command and window size.
 
 ## Implementation and verification
 

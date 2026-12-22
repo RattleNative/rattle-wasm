@@ -273,3 +273,26 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 A full comparison issues 894 requests. Repeat the metrics query until the sample count stabilizes. Remove the temporary deployments and private files, verify the original Worker list, and run `node bench/staging/report.js --distribution four.json eight.json metrics.json` on sanitized files.
+
+### Compare grouped statistics
+
+Build the four [group counts](../groups/README.md) into each Worker using the [grouped example setup](../../examples/groups/README.md#run-the-example).
+
+```sh
+npm run bundle:groups:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --groups
+sha256sum build/groups-{separate,combined}.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Check for 39 verified responses and two matching pairs of hashes. Follow the [private deployment procedure](#run-another-comparison) for `hono separate combined`. Transfer the client scripts and only these three prebuilt output directories. Allow the Workers to become available, then collect logs for each run before starting the next.
+
+```sh
+node run.mjs 4 --groups
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --groups
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+A complete run issues 894 requests of 256 KiB each. Repeat the metrics query until samples stabilize. Delete the three temporary Workers and private files and verify the original Worker list. Run `node bench/staging/report.js --groups four.json eight.json metrics.json` on sanitized files.
