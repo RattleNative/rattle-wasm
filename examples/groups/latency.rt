@@ -1,0 +1,6 @@
+#![dialect(Rattle)]
+
+// Independent latency ranges in milliseconds for successful uncached requests.
+crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"duration_ms" by [
+    0..=9, 10..=99, 100..=999, 1000..=4294967295,
+]);

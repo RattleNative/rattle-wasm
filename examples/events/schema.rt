@@ -77,6 +77,24 @@ pub(crate) const COUNT: u32 = 1;
 pub(crate) const MINIMUM: u32 = 2;
 pub(crate) const MAXIMUM: u32 = 3;
 pub(crate) const STATS: u32 = 4;
+pub(crate) const GROUPED: u32 = 5;
+
+pub(crate) const fn check_ranges(bounds: &[(u32, u32)]) -> usize {
+    assert!(bounds.len() > 0 && bounds.len() <= 16);
+    let mut i = 0;
+    while i < bounds.len() {
+        assert!(bounds[i].0 <= bounds[i].1);
+        i += 1;
+    }
+    bounds.len()
+}
+
+pub(crate) fn add_stats(out: &mut [u64], index: usize, value: u64) {
+    if out[index] == 0 || value < out[index + 2] { out[index + 2] = value; }
+    if value > out[index + 3] { out[index + 3] = value; }
+    out[index] += 1;
+    out[index + 1] += value;
+}
 
 // A declaration becomes a distinct matcher and two streaming exports. All
 // byte patterns and lengths are evaluated by the Rattle frontend.
@@ -107,6 +125,62 @@ macro_rules! event_schema {
     };
     (@next $rules:tt $bit:tt, stats $amount:literal) => {
         crate::event_schema!(@rule $rules STATS $amount);
+    };
+    // Each inclusive range owns independent count, sum, min, and max words.
+    // Allow overlap so a row can contribute to several reports.
+    (@next $rules:tt $bit:tt, stats $amount:literal by [$($lo:literal ..= $hi:literal),+ $(,)?]) => {
+        crate::event_schema!(@rule $rules GROUPED $amount);
+        const BOUNDS: &[(u32, u32)] = &[$(($lo, $hi)),+];
+        const N: usize = crate::schema::check_ranges(BOUNDS);
+
+        pub fn ranges() -> [u64; 1 + N * 2] {
+            [N as u64, $($lo, $hi),+]
+        }
+
+        pub fn aggregate(bytes: &[u8]) -> [u64; 1 + N * 4] {
+            let mut out = [0u64; 1 + N * 4];
+            let mut start = 0;
+            let mut offset = 0;
+            let mut mask = 0u64;
+            while start < bytes.len() {
+                let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
+                offset = next;
+                mask = remaining;
+                let value = crate::schema::reading::<Row>(&bytes[start..end]);
+                if value <= 4294967295 {
+                    let mut index = 1;
+                    $(
+                        if value >= $lo && value <= $hi {
+                            crate::schema::add_stats(&mut out, index, value);
+                        }
+                        index += 4;
+                    )+
+                }
+                out[0] += 1;
+                start = end + 1;
+            }
+            out
+        }
+
+        // A single range per scan is the benchmark control.
+        pub fn single(bytes: &[u8], lo: u32, hi: u32) -> [u64; 5] {
+            let mut out = [0u64; 5];
+            let mut start = 0;
+            let mut offset = 0;
+            let mut mask = 0u64;
+            while start < bytes.len() {
+                let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
+                offset = next;
+                mask = remaining;
+                let value = crate::schema::reading::<Row>(&bytes[start..end]);
+                if value >= lo as u64 && value <= hi as u64 {
+                    crate::schema::add_stats(&mut out, 1, value);
+                }
+                out[0] += 1;
+                start = end + 1;
+            }
+            out
+        }
     };
     (@rule [$(($bit:tt $key:literal $boolean:literal $expected:literal $lo:literal $hi:literal))+] $op:ident $amount:literal) => {
         const OP: u32 = crate::schema::$op;
@@ -193,6 +267,7 @@ macro_rules! event_schema {
 
         crate::event_schema!(@exports $op);
     };
+    (@exports GROUPED) => {};
     // Stats uses the match count as the count of valid measurements.
     (@exports STATS) => {
         pub fn prefix(bytes: &[u8]) -> (usize, usize, u64, u64, u64, usize) {
