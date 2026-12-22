@@ -51,6 +51,9 @@ def config(name, suite=SUITE):
         name = {"router": "direct", "large": "indexed", "json": "wasm"}[suite]
     if suite in ("json", "events"):
         entry = ROOT / (f"examples/{suite}/worker.js" if name in ("reference", "wasm") else f"bench/{suite}/{name}.js")
+    elif suite == "word-stream":
+        root = OUT / "scan" if name == "iterator-stream" else ROOT
+        entry = root / ("bench/bytes/words-stream.js" if name == "hono-stream" else "examples/words/stream-worker.js")
     elif suite == "blocks" and name.startswith("hono-"):
         entry = ROOT / f"bench/bytes/{name.removeprefix('hono-')}.js"
     elif suite == "blocks":
@@ -94,6 +97,11 @@ def config(name, suite=SUITE):
         main = f"examples/{suite}/worker.js"
         if name in ("reference", "wasm"):
             wasm = [suite]
+
+    if suite == "word-stream":
+        main = str(entry.relative_to(root))
+        if name != "hono-stream":
+            wasm = ["words"]
 
     if suite == "boundary":
         main = "bench/events/transport.js"
