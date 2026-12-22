@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [adaptive BYOB trial](staging/adaptive.md) separates live request sizes from a controlled overlap check in one local isolate.
+
 The [deployed read size comparison](staging/handoff.md) covers CPU, isolate memory, and client latency with one, two, or four windows per read.
 
 The [batched read comparison](handoff.md) measures transport, copies, empty calls, and complete JSON, text, and RGBA requests at four buffer sizes.

@@ -50,7 +50,7 @@ export default fusedWorker(module, { windowsPerRead: "adaptive" });
 
 The [reader](../../worker/windows.js) selects a width once per upload. A Workers BYOB reader can use two windows when the declared body length is at least two kernel windows and fewer than two other reads on this Worker instance hold the extra space. The length thresholds are 64,914 bytes for JSON and 65,456 for words or RGBA. Unknown lengths, smaller inputs, ordinary readers, and excess uploads use one window immediately. Actual data still determines EOF and line validation.
 
-Two simultaneous extra windows cost at most 65,456 bytes in total on top of the ordinary per-request buffers. This bound covers the extra buffer capacity on one instance. It excludes other allocations and the separate 64 KiB Wasm page. A slow request can hold a slot until the reader finishes. The reader releases it on success, cancellation, or error. In-flight uploads never switch widths.
+Two simultaneous extra windows cost at most 65,456 bytes in total on top of the ordinary per-request buffers. This bound covers the extra buffer capacity on one instance. It excludes other allocations and the separate 64 KiB Wasm page. A slow request can hold a slot until the reader finishes. The reader releases it on success, cancellation, or error. In-flight uploads never switch widths. The [Cloudflare comparison](../../bench/staging/adaptive.md) reports the selected widths and a local test of eight overlapping uploads.
 
 ## How the instance is shared
 

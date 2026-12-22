@@ -177,3 +177,7 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 Complete each log collection before starting another run. Use the same request counts and cleanup procedure as the fixed-width comparison. Run `node bench/staging/report.js --adaptive four.json eight.json metrics.json` on the sanitized files. The report shows how many timed requests per input used two windows. Client concurrency alone cannot tell how many reads overlapped in one isolate.
+
+For a constrained uplink, append `--paced` to the client command. This adds a 500 ms pause before each timed burst of 1 MiB requests and raises the per-request timeout from 30 to 75 seconds. Every lane in a burst still starts together. The pause is outside the measured request interval. The result records the setting. Compare variants within each run since pacing can affect overlap, connection reuse, and isolate lifetime.
+
+If an interrupted trial falls between successful client runs, collect Analytics separately with `node metrics.mjs "$PROFILE" four.json` and `node metrics.mjs "$PROFILE" eight.json`. Check that each set contains only the matching UTC seconds, then concatenate the two arrays for the report. This excludes any intervening traffic on the same deployment versions.
