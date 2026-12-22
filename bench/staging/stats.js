@@ -95,6 +95,7 @@ function runtimeInputs() {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--pixels")) return runtimeInputs().filter(input => input.path === "/rgba");
   if (["--runtime", "--fusion", "--handoff", "--adaptive"].some(flag => args.includes(flag))) return runtimeInputs();
   if (args.includes("--hybrid")) return hybridInputs;
   if (args.includes("--buffers")) return bufferInputs;

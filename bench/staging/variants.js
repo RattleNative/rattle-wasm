@@ -1,6 +1,7 @@
 // Only use known variants when constructing the staging hostname pattern.
 export function variants(endpoints) {
-  const names = Object.hasOwn(endpoints, "adaptive") ? ["single", "double", "adaptive"]
+  const names = Object.hasOwn(endpoints, "simd") ? ["packed", "scalar", "simd"]
+    : Object.hasOwn(endpoints, "adaptive") ? ["single", "double", "adaptive"]
     : Object.hasOwn(endpoints, "quad") ? ["single", "double", "quad"]
     : Object.hasOwn(endpoints, "fused") ? ["split", "fused"]
     : Object.hasOwn(endpoints, "standard") ? ["hono", "standard", "wasm"]
@@ -13,6 +14,7 @@ export function variants(endpoints) {
 }
 
 export function selectedVariants(args) {
+  if (args.includes("--pixels")) return ["packed", "scalar", "simd"];
   if (args.includes("--adaptive")) return ["single", "double", "adaptive"];
   if (args.includes("--handoff")) return ["single", "double", "quad"];
   if (args.includes("--fusion")) return ["split", "fused"];

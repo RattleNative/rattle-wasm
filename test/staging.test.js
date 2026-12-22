@@ -232,3 +232,29 @@ test("paced staging waits once per large burst and preserves the number of lanes
   assert.equal(timeouts.length, 70);
   assert.ok(timeouts.every(ms => ms === 75000));
 });
+
+test("pixel staging pairs both image sizes with scalar Wasm, SIMD, and packed JS", async () => {
+  const { default: packed } = await import("../bench/staging/packed.js");
+  const names = selectedVariants(["--pixels"]);
+  const cases = selectInputs(["--pixels"]);
+  assert.deepEqual(names, ["packed", "scalar", "simd"]);
+  assert.deepEqual(variants({ simd: "", packed: "", scalar: "" }), names);
+  assert.throws(() => variants({ simd: "", packed: "" }), /complete/);
+  assert.throws(() => variants({ simd: "", packed: "", scalar: "", wasm: "" }), /complete/);
+  assert.deepEqual(cases.map(input => input.label), ["rgba-16KiB", "rgba-1MiB"]);
+  assert.notEqual(cases[0].expected.length, cases[1].expected.length);
+  for (const input of cases) {
+    const reply = await packed.request(input.path, { method: "POST", body: input.body,
+      headers: { "Content-Length": String(input.body.length) } });
+    assert.equal(reply.status, 200);
+    assert.equal(await reply.text(), input.expected);
+  }
+  const samples = names.flatMap((variant, i) => cases.map(({ label }, index) => ({
+    variant, label, index, cpu: index ? i + 1 : 99, wall: 5, ms: 10,
+    phase: "timed", ok: true, outcome: "ok",
+  })));
+  const output = execFileSync(process.execPath, ["bench/staging/report.js", "--pixels", "-"], {
+    input: JSON.stringify({ clients: 1, rounds: 1, samples }), encoding: "utf8",
+  });
+  assert.match(output, /rgba-1MiB 1 MiB mean CPU ms 1.000 2.000 3.000/);
+});

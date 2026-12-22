@@ -14,7 +14,9 @@ let entries = process.argv.includes("--stats")
   : [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]];
 
 const adaptive = process.argv.includes("--adaptive");
-if (adaptive) {
+if (process.argv.includes("--pixels")) {
+  entries = [["packed", "bench/staging/packed.js"], ["scalar", 4], ["simd", 4]];
+} else if (adaptive) {
   entries = [["single", 1], ["double", 2], ["adaptive", "adaptive"]];
 } else if (process.argv.includes("--handoff")) {
   entries = [["single", 1], ["double", 2], ["quad", 4]];
@@ -48,12 +50,13 @@ for (const [variant, entry] of entries) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
+  const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
   const handler = adaptive ? `
     import module from "../../../../build/fused-hybrid.wasm";
     import { observedWorker } from "../../../../bench/staging/adaptive.js";
     const worker = observedWorker(module, ${JSON.stringify(entry)});
   ` : typeof entry === "number" ? `
-    import module from "../../../../build/fused-hybrid.wasm";
+    import module from "../../../../build/${fused}.wasm";
     import { fusedWorker } from "../../../../examples/fused/http.js";
     const worker = fusedWorker(module, { windowsPerRead: ${entry} });
   ` : entry === "runtime" ? `
