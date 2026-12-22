@@ -42,11 +42,13 @@ export class HybridReads {
 
   acquire(request) {
     const length = request.headers.get("Content-Length");
-    if (!request.body || this.#active >= this.maxConcurrent || !/^[1-9][0-9]*$/.test(length)
+    if (!request.body || !/^[1-9][0-9]*$/.test(length)
         || Number(length) > this.maxBytes || request.headers.has("Content-Encoding")
         || request.headers.has("Transfer-Encoding")) return 0;
     const limit = this.boundFor(request);
     if (!Number.isSafeInteger(limit) || limit < Number(length) || limit > this.maxBytes) return 0;
+    // The callback can synchronously start another request on this instance.
+    if (this.#active >= this.maxConcurrent) return 0;
     this.#active++;
     return limit;
   }

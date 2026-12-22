@@ -143,3 +143,20 @@ test("body staging verifies the reader for every size and route", async t => {
   omit = true;
   await assert.rejects(measure(endpoints, "test", { fixtures }), /returned 200/);
 });
+
+test("a nested request from the bound callback also shares the read limit", async () => {
+  const buffered = [];
+  const outer = post("/words", "one two");
+  const inner = post("/rgba", Buffer.alloc(4));
+  let nested;
+  const app = fusedWorker(module, { hybrid: {
+    maxBytes, maxConcurrent: 1, onBuffered: req => buffered.push(req),
+    boundFor(request) {
+      if (request === outer) nested = app.fetch(inner);
+      return maxBytes;
+    },
+  } });
+  assert.equal((await (await app.fetch(outer)).json()).words, 2);
+  assert.equal((await (await nested).json()).pixels, 1);
+  assert.deepEqual(buffered, [inner]);
+});
