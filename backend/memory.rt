@@ -816,7 +816,9 @@ impl<'a, 'b> Frame<'a, 'b> {
                     if !src.vector || src.size != count { return Err("vector sizes differ".into()); }
                     format!("(v128.not {})", src.get(i))
                 }
-                VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr | BinaryOp::BitAnd, Ty::Int(IntTy::U8 | IntTy::I8), Operand::Copy(a), Operand::Copy(b))) |
+                VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr | BinaryOp::BitAnd |
+                    BinaryOp::Add(mir::Mode::Wrapping) | BinaryOp::Sub(mir::Mode::Wrapping),
+                    Ty::Int(IntTy::U8 | IntTy::I8), Operand::Copy(a), Operand::Copy(b))) |
                 VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Ge | BinaryOp::Eq | BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le, Ty::Int(IntTy::U8 | IntTy::I8), Operand::Copy(a), Operand::Copy(b))) => {
                     let left = self.slots[*a as usize];
                     let right = self.slots[*b as usize];
@@ -825,7 +827,9 @@ impl<'a, 'b> Frame<'a, 'b> {
                     }
                     let code = match &op {
                         VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitAnd, ..)) => "v128.and",
-                        VectorOp::EachLane(_) => "v128.or",
+                        VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr, ..)) => "v128.or",
+                        VectorOp::EachLane(Rvalue::Binary(BinaryOp::Add(_), ..)) => "i8x16.add",
+                        VectorOp::EachLane(Rvalue::Binary(BinaryOp::Sub(_), ..)) => "i8x16.sub",
                         VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Le, Ty::Int(IntTy::I8), ..)) => "i8x16.le_s",
                         VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Le, ..)) => "i8x16.le_u",
                         VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Lt, Ty::Int(IntTy::I8), ..)) => "i8x16.lt_s",

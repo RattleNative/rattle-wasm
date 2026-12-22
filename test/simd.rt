@@ -34,3 +34,12 @@ pub fn fill(byte: u8) -> [u8; 64] {
 pub fn population(word: u64) -> u32 {
     word.count_ones()
 }
+
+// Byte arithmetic wraps independently at each lane, even across v128 blocks.
+pub fn add_bytes(left: u8x64, right: u8x64) -> u8x64 {
+    left + right
+}
+
+pub fn sub_bytes(left: u8x64, right: u8x64) -> u8x64 {
+    left - right
+}

@@ -490,13 +490,29 @@ test("SIMD calls use v128 internally and preserve address-based inputs and resul
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const flags of [[], ["--optimize"]]) {
     const out = join(dir, "simd.wasm");
-    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "merge", "update", "reverse", "fill"]);
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "merge", "update", "reverse", "fill",
+      "add_bytes", "sub_bytes"]);
     const wat = readFileSync(join(dir, "simd.wat"), "utf8");
     assert.match(wat, /\(param \$v0_0 v128\)/);
     assert.match(wat, /\(result v128\)/);
     const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
     const base = api.__input_base.value;
     const data = new Uint8Array(api.memory.buffer, base);
+    assert.match(wat, /i8x16\.add/);
+    assert.match(wat, /i8x16\.sub/);
+    // Exercise all 65,536 pairs, including underflow and overflow at block edges.
+    for (let x = 0; x < 256; x++) {
+      data.fill(x, 0, 64);
+      for (let y = 0; y < 256; y += 64) {
+        for (let i = 0; i < 64; i++) data[64 + i] = y + i;
+        api["vectors::add_bytes"](base + 128, base, base + 64);
+        api["vectors::sub_bytes"](base + 192, base, base + 64);
+        for (let i = 0; i < 64; i++) {
+          assert.equal(data[128 + i], (x + y + i) & 255);
+          assert.equal(data[192 + i], (x - y - i) & 255);
+        }
+      }
+    }
     for (let i = 0; i < 128; i++) data[i] = (i * 17 + 33) & 255;
     const expected = data.slice(0, 64).map((v, i) => v | data[64 + i]);
     // Deliberately overlap the output with both input ranges.
