@@ -18,6 +18,13 @@ function memoryMiB(rows) {
 const fixtures = selectInputs(process.argv, inputs);
 const names = selectedVariants(process.argv);
 const large = new Set(fixtures.filter(f => Buffer.byteLength(f.body) === 1048576).map(f => f.label));
+function reportCpu(variant, rows) {
+  for (const { label, count, meanUs, p50Us, p95Us } of sampledCpu(rows, fixtures)) {
+    console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1),
+      "p50/p95", [p50Us, p95Us].join("/"));
+  }
+}
+
 const pooled = [];
 const windows = [];
 for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels"].includes(arg))) {
@@ -27,11 +34,10 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
     for (const variant of names) {
       const rows = data.filter(r => r.variant === variant);
       if (!rows.length) throw new Error("Missing Analytics variant");
-      for (const { label, count, meanUs } of sampledCpu(rows, fixtures)) {
-        console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
-      }
+      reportCpu(variant, rows);
       if ((names.includes("single") || names.includes("simd")) && windows.length) {
         for (const { clients, group } of samplesByRun(rows, windows)) {
+          if (names.includes("simd")) reportCpu(variant + " " + clients + " clients", group);
           console.log(variant, clients, "clients", group.length, "samples, memory MiB", memoryMiB(group));
         }
       }

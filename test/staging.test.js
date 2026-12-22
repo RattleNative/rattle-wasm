@@ -86,7 +86,10 @@ test("analytics weights only successful samples with an unambiguous response", (
   const sample = { responseBodyBytes: "3", httpResponseStatus: 200, status: "success", cpuTimeUs: 10, sampleInterval: "1" };
   const rows = [sample, { ...sample, sampleInterval: "3", cpuTimeUs: 30 },
     { ...sample, status: "canceled" }, { ...sample, httpResponseStatus: 400 }];
-  assert.deepEqual(sampledCpu(rows, [input]), [{ label: "one", count: 2, meanUs: 25 }]);
+  assert.deepEqual(sampledCpu(rows, [input]), [{ label: "one", count: 2, meanUs: 25, p50Us: 30, p95Us: 30 }]);
+  const uneven = [sample, { ...sample, cpuTimeUs: 50, sampleInterval: "2" }, { ...sample, cpuTimeUs: 20, sampleInterval: "17" }];
+  assert.deepEqual(sampledCpu(uneven, [input]), [{ label: "one", count: 3, meanUs: 22.5, p50Us: 20, p95Us: 50 }]);
+  assert.throws(() => sampledCpu([{ ...sample, cpuTimeUs: -1 }], [input]), /Invalid CPU/);
   assert.deepEqual(sampledCpu(rows, [input, { ...input, expected: "abc" }]), []);
   assert.deepEqual(sampledCpu(rows, [{ ...input, expected: "x" }]), []);
   assert.throws(() => sampledCpu([{ ...sample, sampleInterval: "0" }], [input]), /Invalid/);

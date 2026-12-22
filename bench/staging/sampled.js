@@ -23,27 +23,32 @@ export function sampledCpu(rows, inputs) {
     let weighted = 0;
     let total = 0;
     for (const row of group) {
-      if (!Number.isFinite(row.cpuTimeUs)) throw new Error("Invalid CPU measurement");
+      if (!Number.isFinite(row.cpuTimeUs) || row.cpuTimeUs < 0) throw new Error("Invalid CPU measurement");
       const n = weight(row);
       weighted += n * row.cpuTimeUs;
       total += n;
     }
-    results.push({ label, count: group.length, meanUs: weighted / total });
+    const [p50Us, p95Us] = weightedPercentiles(group, "cpuTimeUs");
+    results.push({ label, count: group.length, meanUs: weighted / total, p50Us, p95Us });
   }
   return results;
 }
 
-// Nearest ranks after accounting for the number of invocations represented
-// by each sample. Return bytes so callers choose the display precision.
 export function memoryPercentiles(rows) {
   if (!rows.length || rows.some(r => !Number.isFinite(r.memoryUsageBytes) || r.memoryUsageBytes < 0)) {
     throw new Error("Invalid memory measurement");
   }
-  const sorted = rows.toSorted((a, b) => a.memoryUsageBytes - b.memoryUsageBytes);
+  return weightedPercentiles(rows, "memoryUsageBytes");
+}
+
+// Nearest ranks after accounting for the number of invocations represented
+// by each sample. Preserve the original unit and precision.
+function weightedPercentiles(rows, key) {
+  const sorted = rows.toSorted((a, b) => a[key] - b[key]);
   const total = rows.reduce((n, row) => n + weight(row), 0);
   return [0.5, 0.95].map(p => {
     let n = 0;
-    return sorted.find(row => (n += weight(row)) >= total * p).memoryUsageBytes;
+    return sorted.find(row => (n += weight(row)) >= total * p)[key];
   });
 }
 
