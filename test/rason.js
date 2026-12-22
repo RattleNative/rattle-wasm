@@ -246,7 +246,7 @@ test("the Worker accepts a full line when LF arrives in the next chunk", async (
   assert.deepEqual(await response.json(), { ...hit, records: 2, matched: 2, count: 2, sum: 14 });
 });
 
-for (const config of ["wrangler", "wrangler.batch"]) {
+for (const config of ["wrangler", "wrangler.batch", "wrangler.mixed"]) {
   test(config + " streams concurrent reports and enforces the shared per-line limit in workerd", async t => {
     const configPath = "./examples/rason/" + config + ".jsonc";
     const server = createTestHarness({ workers: [{ configPath }] });
@@ -264,7 +264,13 @@ for (const config of ["wrangler", "wrangler.batch"]) {
       body: block.repeat(512),
       expected: JSON.stringify({ ...hit, records: 1536, matched: 1024, count: 1024, sum: 7168 }),
     };
-    await Promise.all([...statsInputs, ...nestedInputs, mixed].map(async ({ body, expected }) => {
+    const run = "-0.12,93,-0,".repeat(12);
+    const decimals = {
+      body: ('{"x":[' + run + 'null,1e-10,{"a":[0.1]},' + run + '-0.5],' + fields + '}\n' +
+        '{"x":[' + run + '-01.9],' + fields + '}\n').repeat(512),
+      expected: JSON.stringify({ ...hit, records: 1024, matched: 512, count: 512, sum: 3584 }),
+    };
+    await Promise.all([...statsInputs, ...nestedInputs, mixed, decimals].map(async ({ body, expected }) => {
       const response = await post(body);
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), JSON.parse(expected));
