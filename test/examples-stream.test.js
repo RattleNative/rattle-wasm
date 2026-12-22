@@ -20,7 +20,14 @@ test("word streams preserve runs across empty chunks, multibyte splits, and full
   const runs = Buffer.concat([Buffer.alloc(capacity * 2 + 1, 65), Buffer.from("\n雪\t\r a\fb\v")]);
   for (const bytes of [Buffer.alloc(0), runs, Buffer.alloc(2 * capacity, 10), Buffer.from([0, 32, 255, 10, 13])]) {
     for (const split of [0, 1, capacity - 1, capacity, capacity + 1, bytes.length - 8, bytes.length]) {
-      const body = [bytes.subarray(0, split), Buffer.alloc(0), bytes.subarray(split)];
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.subarray(0, split));
+          controller.enqueue(Buffer.alloc(0));
+          controller.enqueue(bytes.subarray(split));
+          controller.close();
+        },
+      });
       const response = await worker.fetch({ method: "POST", body });
       assert.deepEqual(await response.json(), expected(bytes));
     }
@@ -40,4 +47,30 @@ test("concurrent workerd and Hono uploads count complete streams beyond one page
     assert.deepEqual(await reply.json(), expected(bytes));
     assert.deepEqual(await control.json(), expected(bytes));
   }));
+});
+
+test("byte readers keep word boundaries through short reads and release the lock on errors", async () => {
+  for (const atLeast of [true, false]) {
+    let calls = 0;
+    let released = false;
+    const reader = {
+      async read(block) {
+        assert.equal(block.length, 32728);
+        if (calls++ === 0) return { value: block.fill(65), done: false };
+        if (calls === 2) return { value: block.subarray(0, 3).fill(66), done: false };
+        return { done: true };
+      },
+      releaseLock() { released = true; },
+    };
+    if (atLeast) reader.readAtLeast = (length, block) => reader.read(block);
+    const body = { getReader: () => reader };
+    const reply = await worker.fetch({ method: "POST", body });
+    assert.deepEqual(await reply.json(), { lines: 0, words: 1, bytes: 32731 });
+    assert.equal(calls, atLeast ? 2 : 3);
+    assert.ok(released);
+    released = false;
+    reader.read = async () => { throw new Error("Interrupted upload"); };
+    await assert.rejects(worker.fetch({ method: "POST", body }), /Interrupted/);
+    assert.ok(released);
+  }
 });

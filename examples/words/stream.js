@@ -11,17 +11,43 @@ export async function countStream(body, capacity, count) {
   let words = 0;
   let bytes = 0;
   let inside = false;
+  function add(block) {
+    const part = count(block);
+    lines += part.lines;
+    words += part.words;
+    bytes += block.length;
+    // Each call counts a nonempty leading word as a new one.
+    if (inside && wordByte(block[0])) words--;
+    inside = wordByte(block[block.length - 1]);
+  }
+
   if (body) {
-    for await (const chunk of body) {
-      for (let offset = 0; offset < chunk.length; offset += capacity) {
-        const block = chunk.subarray(offset, offset + capacity);
-        const part = count(block);
-        lines += part.lines;
-        words += part.words;
-        bytes += block.length;
-        // Each call counts a nonempty leading word as a new one.
-        if (inside && wordByte(block[0])) words--;
-        inside = wordByte(block[block.length - 1]);
+    let reader;
+    try {
+      reader = body.getReader({ mode: "byob" });
+    } catch {
+      // A non-byte stream may yield a chunk larger than the Wasm window.
+      for await (const chunk of body) {
+        for (let offset = 0; offset < chunk.length; offset += capacity) {
+          add(chunk.subarray(offset, offset + capacity));
+        }
+      }
+    }
+    if (reader) {
+      try {
+        // A BYOB read transfers the request-owned buffer. Reuse it after
+        // each synchronous count, including partial reads in standard Fetch.
+        let block = new Uint8Array(capacity);
+        for (;;) {
+          const { value, done } = reader.readAtLeast
+            ? await reader.readAtLeast(capacity, block)
+            : await reader.read(block);
+          if (value?.length) add(value);
+          if (done || (reader.readAtLeast && value.length < capacity)) break;
+          block = new Uint8Array(value.buffer);
+        }
+      } finally {
+        reader.releaseLock();
       }
     }
   }
