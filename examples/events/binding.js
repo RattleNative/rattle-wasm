@@ -3,6 +3,16 @@ export const keyLimit = 256;
 export const bodyLimit = 32768 - 24 - 32 - keyLimit;
 
 export function bindEvents(module) {
+  const { schema, field } = bindings(module, "akashi");
+  return { ...schema("events"), schema, field };
+}
+
+// A single report needs no field-selection or default event exports.
+export function bindReport(module, name, namespace = "akashi") {
+  return bindings(module, namespace).schema(name);
+}
+
+function bindings(module, namespace) {
   const api = new WebAssembly.Instance(module).exports;
   const base = api.__input_base?.value ?? 65536;
   const view = new DataView(api.memory.buffer, base);
@@ -23,11 +33,11 @@ export function bindEvents(module) {
   // Resolve exports once per route. Every pair shares this instance and
   // returns owned scalars before the next request can reuse the page.
   function schema(name) {
-    const prefix = api[`akashi::${name}::prefix`];
-    const aggregate = api[`akashi::${name}::aggregate`];
+    const prefix = api[`${namespace}::${name}::prefix`];
+    const aggregate = api[`${namespace}::${name}::aggregate`];
     if (!prefix || !aggregate) throw new Error("Unknown event schema: " + name);
     // Original sum-only modules have no operation export.
-    const describe = api[`akashi::${name}::operation`];
+    const describe = api[`${namespace}::${name}::operation`];
     let operation = "sum";
     if (describe) {
       describe(base);
@@ -77,7 +87,6 @@ export function bindEvents(module) {
   }
 
   return {
-    ...schema("events"),
     schema,
     field(bytes, name) {
       const encoded = encoder.encodeInto(name, key);

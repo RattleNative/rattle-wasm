@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { bindEvents, bodyLimit } from "../examples/events/binding.js";
+import { bindEvents, bindReport, bodyLimit } from "../examples/events/binding.js";
 import { createWorker } from "../examples/events/fetch.js";
 import { aggregateStream } from "../examples/events/stream.js";
 
@@ -235,6 +235,7 @@ test("counts need no measure and extrema ignore invalid or missing first values"
   ]) {
     const kernel = api.schema(name);
     assert.deepEqual(kernel.aggregate(Buffer.from(rows.join("\n"))), expected);
+    assert.deepEqual(bindReport(reports, name).aggregate(Buffer.from(rows.join("\n"))), expected);
     const block = Buffer.from(rows.join("\n") + "\n");
     assert.deepEqual(kernel.prefix(Buffer.concat([block, Buffer.from("{}")])), { ...expected, consumed: block.length });
   }
