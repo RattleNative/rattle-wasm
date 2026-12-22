@@ -25,6 +25,8 @@
     "bench:rason:mixed": "npm run build:parsers && npm run build:rason:variants && node bench/blocks.js --mixed",
     "bench:rason:mixed:http": "npm run build:parsers && npm run build:rason:variants && ROUNDS=${ROUNDS:-6} python3 bench/boundary.py --mixed",
     "build:hybrid": "bash tools/json.sh --latency && bash tools/json.sh --latency-hybrid && bash tools/rason.sh --mixed",
+    "bench:numeric": "bash bench/scan.sh --numeric && node bench/scan.js --numeric",
+    "bench:numeric:http": "bash bench/scan.sh --numeric && ROUNDS=${ROUNDS:-6} python3 bench/scan.py --numeric",
     "bench:scan": "bash bench/scan.sh && node bench/scan.js",
     "bench:scan:http": "bash bench/scan.sh && ROUNDS=${ROUNDS:-6} python3 bench/scan.py",
     "bench:hybrid": "npm run build:hybrid && node bench/blocks.js --hybrid",

@@ -8,6 +8,7 @@ import { stats } from "./events/stats.js";
 import { count } from "./bytes/count.js";
 import { inputs } from "./scan-inputs.js";
 
+const numeric = process.argv.includes("--numeric");
 const report = {
   baseline: readFileSync("build/scan/revision", "utf8").trim(),
   cpu: cpus()[0].model, node: process.version, modules: {}, cases: [],
@@ -83,5 +84,5 @@ function measure(label, body, words) {
   report.cases.push({ label, bytes: input.length, expected, medians, samples });
 }
 
-for (const { label, body, words } of inputs()) measure(label, body, words);
-writeFileSync("build/scan-stream.json", JSON.stringify(report, null, 2) + "\n");
+for (const { label, body, words } of inputs(numeric)) measure(label, body, words);
+writeFileSync(numeric ? "build/numeric.json" : "build/scan-stream.json", JSON.stringify(report, null, 2) + "\n");
