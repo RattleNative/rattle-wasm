@@ -113,6 +113,7 @@ def hybrid_fixtures():
         text = '{"x":[' + numbers + '],"cached":false,"status":200,"duration_ms":7}'
         yield padded_fixture(label, text, 1024)
     yield array_fixture("alternating", [7, True] * 64, 1024)
+    yield array_fixture("literals", [False, True, None] * 42, 1024)
 
 
 def parser_workers(variants):

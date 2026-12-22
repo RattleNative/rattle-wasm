@@ -367,3 +367,35 @@ test("the one-page hybrid Worker runs every report without host imports", async 
   assert.equal(new WebAssembly.Instance(module).exports.memory.buffer.byteLength, 65536);
   await checkReportWorker(t, "./examples/reports/wrangler.hybrid.jsonc");
 });
+
+test("hybrid literal runs retain separators, full spellings, and the final value", t => {
+  const hybrid = bindReport(compile("-hybrid", "examples/reports/latency.rt"), "latency");
+  const original = api.schema("latency");
+  const fields = '"cached":false,"status":200,"duration_ms":7';
+  const run = "true,0,false,1,null,9,".repeat(4);
+  const accepted = { records: 1, matched: 1, count: 1, sum: 7, min: 7, max: 7 };
+  const rejected = { records: 1, matched: 0, count: 0, sum: 0, min: null, max: null };
+  for (const tail of ["false", "true", "0", "null", "{}", "-2.3e+5", '"x,]"', "[null]", "1,2,3"]) {
+    for (let padding = 0; padding < 32; padding++) {
+      const input = Buffer.from("{" + fields + ',"x":[' + run + tail + "]}" + " ".repeat(padding));
+      assert.deepEqual(hybrid.aggregate(input), accepted);
+    }
+  }
+  for (const tail of ["", ",0", "00", "fals", "falsE", "truee", "nul", "null,", "0false", "1]", "null\0"]) {
+    const input = Buffer.from('{"x":[' + run + tail + '],' + fields + "}");
+    assert.deepEqual(hybrid.aggregate(input), rejected);
+  }
+  const bytes = Buffer.from('{"x":[' + run + 'false,0,1],' + fields + "}");
+  const end = bytes.indexOf("]");
+  let cases = 0;
+  for (let i = bytes.indexOf("["); i <= end; i++) {
+    const saved = bytes[i];
+    for (let b = 0; b < 256; b++) {
+      bytes[i] = b;
+      assert.deepEqual(hybrid.aggregate(bytes), original.aggregate(bytes), "offset " + i + " byte " + b);
+      cases++;
+    }
+    bytes[i] = saved;
+  }
+  t.diagnostic("Literal byte edits checked " + cases);
+});

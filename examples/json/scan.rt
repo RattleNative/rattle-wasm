@@ -122,6 +122,27 @@ fn brackets(v: u8x32) -> u64 {
         | folded.simd_eq(u8x32::splat(b'}')).to_bitmask()
 }
 
+// A run of small scalars can have too few adjacent digits to benefit
+// from another vector scan. Commit only after checking the delimiter.
+fn scalar_run(bytes: &[u8], mut pos: usize) -> usize {
+    // Each comparison includes the comma. Leave the last element and
+    // any incomplete word to the structural scanner.
+    while let Some((chunk, _)) = bytes[pos..].split_first_chunk::<8>() {
+        let word = u64::from_le_bytes(*chunk);
+        let token = word & 0xffffffffff;
+        if token == u64::from_le_bytes(*b"true,\0\0\0") || token == u64::from_le_bytes(*b"null,\0\0\0") {
+            pos += 5;
+        } else if word & 0xffffffffffff == u64::from_le_bytes(*b"false,\0\0") {
+            pos += 6;
+        } else if word & 0xff00 == 0x2c00 && word & 255 >= b'0' as u64 && word & 255 <= b'9' as u64 {
+            pos += 2;
+        } else {
+            break;
+        }
+    }
+    pos
+}
+
 // A zero result rejects invalid input. Otherwise the cursor either stays
 // put, follows a validated comma, or follows the closing bracket.
 fn array_run(bytes: &[u8], pos: usize, first: bool) -> usize {
@@ -133,6 +154,9 @@ fn array_run(bytes: &[u8], pos: usize, first: bool) -> usize {
         let (end, closed) = runs::decimal_run(bytes, pos);
         if closed { return end; }
         next = end;
+    }
+    if next < bytes.len() && matches!(bytes[next], b't' | b'f' | b'n') {
+        return scalar_run(bytes, next);
     }
     // The original numeric scanner understands whitespace and exponents.
     // Try the full leaf at most once per opening bracket.

@@ -132,7 +132,8 @@ if (rason) {
   if (hybrid) {
     cases.push(["spaces", "[" + numbers.join(", ") + "]"],
       ["exponents", "[" + numbers.map(n => n + "e+2").join(",") + "]"],
-      ["alternating", numbers.map(n => n % 2 ? true : 7)]);
+      ["alternating", numbers.map(n => n % 2 ? true : 7)],
+      ["literals", numbers.slice(0, 126).map(n => [false, true, null][n % 3])]);
   }
   for (const [label, values] of cases) {
     const array = typeof values === "string" ? values : JSON.stringify(values);
