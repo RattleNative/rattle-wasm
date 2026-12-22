@@ -6,7 +6,7 @@ import { bindReport, bodyLimit } from "../examples/events/binding.js";
 import { latencyWorker } from "../examples/rason/http.js";
 import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
 
-const parsers = ["latency", "latency-generic", "rason", "rason-cache"].map(name => {
+const parsers = ["latency", "latency-generic", "rason", "rason-cache", "rason-numbers", "rason-both"].map(name => {
   const module = new WebAssembly.Module(readFileSync("build/" + name + ".wasm"));
   const rason = name.startsWith("rason");
   assert.deepEqual(WebAssembly.Module.imports(module), []);
@@ -130,6 +130,40 @@ test("window hints require exact keys across malformed rows, collisions, and reo
       assert.deepEqual(parser.aggregate(Buffer.from('{"cached":false}')), empty);
     }
   }
+});
+
+test("integer arrays reject empty elements and leading zeros at every SIMD offset", t => {
+  let cases = 0;
+  function check(text, valid) {
+    const bytes = Buffer.from(text);
+    for (const parser of parsers) {
+      assert.deepEqual(parser.aggregate(bytes), valid ? hit : empty, text);
+    }
+    cases++;
+  }
+  // Place the array before or after the matched fields so its closer can
+  // land either inside a SIMD block or in the scalar tail.
+  for (let width = 1; width <= 96; width++) {
+    const digits = "9".repeat(width);
+    for (const [suffix, valid] of [
+      [",0,10,100", true], [",0", true], [",", false], [",,1", false],
+      [",00", false], [",01", false], [",0,01", false], [",1 2", false],
+      [",1.5,-2,0e+2", true], [",0, null, [2], true", true],
+      [",0e", false], [",+1", false], [",1.", false], [",\t0", true],
+      ["", true], [",0,-0", true], [",1,2\0", false],
+    ]) {
+      const value = "[" + digits + suffix + "]";
+      check('{"x":' + value + ',' + fields + '}', valid);
+      check('{' + fields + ',"x":' + value + '}', valid);
+    }
+  }
+  for (const [value, valid] of [
+    ["[]", true], ["[,1]", false], ["[01]", false], ["[1]0", false],
+    ["[0]null", false], ["[0,1", false], ["[1,2,3]]", false],
+    ["[" + "1,".repeat(16000) + "0]", true],
+    ["[" + "1,".repeat(16000) + "00]", false],
+  ]) check('{"x":' + value + ',' + fields + '}', valid);
+  t.diagnostic("Array cases checked " + cases);
 });
 
 test("the Worker accepts a full line when LF arrives in the next chunk", async () => {
