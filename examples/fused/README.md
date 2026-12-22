@@ -52,6 +52,39 @@ The [reader](../../worker/windows.js) selects a width once per upload. A Workers
 
 Two simultaneous extra windows cost at most 65,456 bytes in total on top of the ordinary per-request buffers. This bound covers the extra buffer capacity on one instance. It excludes other allocations and the separate 64 KiB Wasm page. A slow request can hold a slot until the reader finishes. The reader releases it on success, cancellation, or error. In-flight uploads never switch widths. The [Cloudflare comparison](../../bench/staging/adaptive.md) reports the selected widths and a local test of eight overlapping uploads.
 
+### Buffer small requests with an enforced upper bound
+
+The default Worker streams all uploads. If your service already enforces a small byte limit before the Worker reads the body, you can opt into `Request.arrayBuffer()` for those requests. For example, a producer that creates and enforces a fixed-length body can associate the limit with that exact request.
+
+```js
+const limits = new WeakMap();
+const app = fusedWorker(module, {
+  windowsPerRead: 4,
+  hybrid: {
+    maxBytes: 65536,
+    maxConcurrent: 2,
+    boundFor: request => limits.get(request),
+  },
+});
+
+// Call this from a trusted producer that owns the bytes.
+export function countWords(bytes) {
+  const request = new Request("https://internal/words", {
+    method: "POST", body: bytes,
+  });
+  limits.set(request, bytes.byteLength);
+  return app.fetch(request);
+}
+```
+
+The example takes a `Uint8Array` that the producer already holds. Avoid reading an incoming stream just to compute a size. Workers also supports a [FixedLengthStream](https://developers.cloudflare.com/workers/runtime-apis/streams/transformstream/#fixedlengthstream) for producers that know the exact byte count. The [Request API](https://developers.cloudflare.com/workers/runtime-apis/request/) describes how the runtime assigns the length.
+
+`boundFor` must synchronously return an independently enforced byte limit or leave it undefined. Never derive the bound from a public request header. A positive decimal Content-Length must fit the bound, which must fit `maxBytes`. Missing or invalid lengths, encoded bodies, and uploads beyond the concurrency budget use the configured stream reader. The limit selects a reader. It does not reject larger uploads.
+
+Two slots by default cover pending whole-body reads across all three routes in one instance. At 64 KiB per slot this permits 128 KiB of payload, excluding streaming buffers, retained views, runtime copies, and the shared Wasm page. A post-read check returns 413 if the actual body exceeds the supplied bound. It cannot prevent the allocation. Buffering also delays malformed-input rejection until the entire body arrives. The optional `onBuffered(request)` callback runs just before the read.
+
+See the [CPU and memory measurements](../../bench/bodies.md) for the tested sizes and concurrency settings.
+
 ## How the instance is shared
 
 The [build script](../../tools/json.sh) stages the latency schema, word counter, and RGBA reducer as modules in the same crate. One backend invocation emits `build/fused-hybrid.wasm` using the compact profile. There are no runtime imports. This is a source-level build for these kernels. It cannot merge arbitrary precompiled Wasm files.

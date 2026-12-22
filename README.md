@@ -205,6 +205,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:json` | [Validation performance](bench/json/README.md) against Akashi, Hono, and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm run test:events` | [Field selection and native comparison](test/events.test.js), [streaming reductions and workerd](test/reports.test.js). Requires the Rattle build tree and Akashi. |
 | `npm run bundle:fused` | Build the [one-page three-route Worker](examples/fused/README.md) and perform a Wrangler dry run. Use `npm run test:fused` to exercise the shared instance. |
+| `npm run bundle:bodies` | Build and dry-run the [bounded body comparison](bench/staging/README.md#compare-bounded-body-reads). Requires Akashi and cf. |
+| `npm run bench:bodies` | [Compare whole-body reads and streaming](bench/bodies.md) on JSON, text, and RGBA. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:pixels:transport` | Build and dry-run the [Fetch and BYOB staging comparison](bench/staging/transport.md). Requires Akashi and cf. |
 | `npm run bundle:pixels` | Build and dry-run the [three deployed RGBA variants](bench/staging/pixels.md). Requires Akashi, cf, and Git history containing `d8ddb0f`. |
 | `npm run bundle:adaptive` | Build and dry-run [adaptive and fixed read widths](bench/staging/adaptive.md). Requires Akashi and cf. |

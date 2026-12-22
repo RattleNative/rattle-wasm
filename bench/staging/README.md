@@ -227,3 +227,26 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 Wait for successful log collection after each client run. The two runs issue 450 requests including 222 large uploads. Wait for Analytics to stabilize before removing the three new Workers and private files. Verify the original Worker list. Run `node bench/staging/report.js --transport four.json eight.json metrics.json` on sanitized results.
+
+### Compare bounded body reads
+
+Use the [fused prerequisites](../../examples/fused/README.md) to compare four-window streaming with a [hybrid reader](../bodies.md). The authenticated fixture generator supplies the actual byte count in `X-Stage-Bytes`. This fixture convention is only valid for the controlled client. Keep the gate in place and never use that header as an application limit.
+
+```sh
+npm run bundle:bodies
+# Set BUILD to the directory printed above.
+node bench/staging/check.js "$BUILD" --bodies
+sha256sum build/fused-hybrid.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Check for 56 successful responses and three identical hashes. Follow the [private staging procedure](#run-another-comparison) with variant names `stream buffered`. Transfer the client scripts and only those two output directories. In the private directory, run the following commands, waiting for successful log collection before starting the second run.
+
+```sh
+node run.mjs 4 --bodies --paced
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --bodies --paced
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+The two runs make 904 requests. Repeat the metrics query until the sample count stabilizes. Remove both temporary deployments and the private directory, and verify the original Worker list. Run `node bench/staging/report.js --bodies four.json eight.json metrics.json` on sanitized files.

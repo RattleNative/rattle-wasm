@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [bounded body study](bodies.md) checks when whole-body reads help JSON, text, and RGBA uploads on workerd and Cloudflare.
+
 The [local transport study](transport.md) compares five RGBA reader strategies with Hono and direct Fetch. The [Cloudflare trial](staging/transport.md) separates samples by recorded startup CPU.
 
 The [deployed RGBA comparison](staging/pixels.md) covers CPU, client latency, and isolate memory for packed JavaScript, scalar Wasm, and SIMD Wasm.
