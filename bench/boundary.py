@@ -58,12 +58,24 @@ def rason_fixtures():
     for label, body, expected in fixtures():
         if len(body) == 1048576:
             yield label, body, expected
-    for label, tail in [("numbers", []), ("late fallback", [False])]:
-        row = dict(x=list(range(128)) + tail, cached=False, status=200, duration_ms=7)
-        line = json.dumps(row, separators=(",", ":")).encode().ljust(511) + b"\n"
-        assert len(line) == 512
-        count = 1048576 // len(line)
-        yield label, line * count, dict(records=count, matched=count, count=count, sum=count * 7, min=7, max=7)
+    yield integer_fixture("numbers", 128, 512)
+    yield integer_fixture("late fallback", 128, 512, mixed=True)
+
+
+def integer_fixture(label, length, width, last=False, mixed=False):
+    fields = dict(cached=False, status=200, duration_ms=7)
+    array = dict(x=list(range(length)) + ([False] if mixed else []))
+    row = fields | array if last else array | fields
+    line = json.dumps(row, separators=(",", ":")).encode().ljust(width - 1) + b"\n"
+    assert len(line) == width and 1048576 % width == 0
+    count = 1048576 // width
+    return label, line * count, dict(records=count, matched=count, count=count, sum=count * 7, min=7, max=7)
+
+
+def array_fixtures():
+    for length, width in [(8, 128), (128, 512), (1024, 4096)]:
+        for position in ["first", "last"]:
+            yield integer_fixture(f"{length} {position}", length, width, last=position == "last")
 
 
 def parser_workers(variants):
@@ -123,14 +135,22 @@ def main():
     group.add_argument("--lowering", action="store_true", help="Compare Wasm backends with Hono JS")
     group.add_argument("--parsers", action="store_true", help="Compare Rason Direct and both Akashi scanners")
     group.add_argument("--rason", action="store_true", help="Isolate header reuse and integer array skipping")
+    group.add_argument("--arrays", action="store_true", help="Vary the skipped array size and key position")
     args = parser.parse_args()
-    if args.parsers or args.rason:
+    inputs = fixtures
+    if args.parsers or args.rason or args.arrays:
         variants = ["latency", "latency-generic", "rason"]
-        if args.rason:
+        output = OUT / "parsers-http.json"
+        if args.arrays:
+            inputs = array_fixtures
+            variants = ["latency", "rason", "rason-both"]
+            output = OUT / "arrays-http.json"
+        elif args.rason:
+            inputs = rason_fixtures
+            output = OUT / "rason-http.json"
             variants.extend(["rason-cache", "rason-numbers", "rason-both"])
         configs = parser_workers(variants)
         baseline = (OUT / "rason.revision").read_text().strip()
-        output = OUT / ("rason-http.json" if args.rason else "parsers-http.json")
     elif args.lowering:
         variants = ["reports-before", "reports", "hono-stats"]
         configs = {name: config(name, "lowering") for name in variants}
@@ -142,7 +162,7 @@ def main():
         baseline = BASE
         output = OUT / "boundary-http.json"
     cases = []
-    for label, body, expected in (rason_fixtures() if args.rason else fixtures()):
+    for label, body, expected in inputs():
         requests = 32 if len(body) > 16384 else 512
         framed = dict(records=expected["records"], matched=0, count=0, sum=0, min=None, max=None)
         runs = {name: [] for name in variants}
