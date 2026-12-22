@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { variants, selectedVariants } from "../bench/staging/variants.js";
-import { sampledCpu } from "../bench/staging/sampled.js";
+import { memoryPercentiles, sampledCpu } from "../bench/staging/sampled.js";
 import { gate } from "../bench/staging/gate.js";
 import { inputs, measure } from "../bench/staging/client.js";
 import honoStats from "../bench/events/hono-stats.js";
@@ -142,4 +142,16 @@ test("runtime staging pairs JSON, text, and RGBA by unique response length", asy
     assert.equal(response.status, f.status);
     assert.equal(await response.text(), f.expected);
   }
+});
+
+test("isolate memory uses weighted nearest ranks and rejects invalid samples", () => {
+  const row = (memoryUsageBytes, sampleInterval) => ({ memoryUsageBytes, sampleInterval });
+  assert.deepEqual(memoryPercentiles([row(30, 1), row(10, "18"), row(20, 1)]), [10, 20]);
+  assert.deepEqual(memoryPercentiles([row(10, 1), row(20, 19)]), [20, 20]);
+  for (const rows of [[], [row(-1, 1)], [row(NaN, 1)], [row(10, 0)]]) {
+    assert.throws(() => memoryPercentiles(rows), /Invalid/);
+  }
+  const input = { label: "one", expected: "x", status: 200 };
+  const bad = { status: "success", responseBodyBytes: 1, httpResponseStatus: 200, sampleInterval: 1 };
+  assert.throws(() => sampledCpu([bad], [input]), /Invalid CPU/);
 });

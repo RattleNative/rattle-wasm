@@ -2,13 +2,17 @@ import { selectedVariants } from "./variants.js";
 import { selectInputs } from "./stats.js";
 import { readFileSync } from "node:fs";
 import { inputs } from "./client.js";
-import { sampledCpu } from "./sampled.js";
+import { memoryPercentiles, sampleGroups, sampledCpu } from "./sampled.js";
 
 function percentiles(rows, key) {
   if (!rows.length) return ["n/a", "n/a"];
   const values = rows.map(r => r[key]).sort((a, b) => a - b);
   if (values.some(n => !Number.isFinite(n))) throw new Error("Incomplete measurement");
   return [0.5, 0.95].map(p => values[Math.ceil(values.length * p) - 1]);
+}
+
+function memoryMiB(rows) {
+  return memoryPercentiles(rows).map(n => (n / 2 ** 20).toFixed(3)).join("/");
 }
 
 const fixtures = selectInputs(process.argv, inputs);
@@ -26,14 +30,12 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
         console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
       }
       const starts = rows.filter(r => r.startupCpuTimeUs > 0);
-      const sorted = rows.sort((a, b) => a.memoryUsageBytes - b.memoryUsageBytes);
-      const total = rows.reduce((n, r) => n + Number(r.sampleInterval), 0);
-      const memory = [0.5, 0.95].map(p => {
-        let n = 0;
-        const row = sorted.find(r => (n += Number(r.sampleInterval)) >= total * p);
-        return (row.memoryUsageBytes / 2 ** 20).toFixed(3);
-      });
-      console.log(variant, rows.length, "memory MiB", memory.join("/"), starts.length,
+      if (names.includes("standard")) {
+        for (const { label, group } of sampleGroups(rows, fixtures)) {
+          console.log(variant, label, group.length, "samples, memory MiB", memoryMiB(group));
+        }
+      }
+      console.log(variant, rows.length, "memory MiB", memoryMiB(rows), starts.length,
         "observed starts", "CPU us", percentiles(starts, "startupCpuTimeUs").join("/"));
     }
     continue;
@@ -55,7 +57,7 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
         "mean CPU", avg.toFixed(2), "first", rows.filter(r => r.first).length);
     }
   }
-  if (names.includes("hybrid")) {
+  if (names.length === 3) {
     for (const variant of names) {
       const rows = timed.filter(r => r.variant === variant && large.has(r.label));
       pooled.push(...rows);

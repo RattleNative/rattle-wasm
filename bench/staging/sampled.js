@@ -1,26 +1,48 @@
 // Workers Analytics has no request identifier for joining these samples to
 // the client. Group only inputs with a unique response length and status.
-export function sampledCpu(rows, inputs) {
-  const results = [];
+export function* sampleGroups(rows, inputs) {
   for (const input of inputs) {
     const bytes = Buffer.byteLength(input.expected);
     const same = other => other.status === input.status && Buffer.byteLength(other.expected) === bytes;
     if (inputs.filter(same).length !== 1) continue;
-    let count = 0;
+    const group = rows.filter(row => row.status === "success" && row.httpResponseStatus === input.status &&
+      Number(row.responseBodyBytes) === bytes);
+    if (group.length) yield { label: input.label, group };
+  }
+}
+
+function weight(row) {
+  const n = Number(row.sampleInterval);
+  if (!Number.isFinite(n) || n <= 0) throw new Error("Invalid sample weight");
+  return n;
+}
+
+export function sampledCpu(rows, inputs) {
+  const results = [];
+  for (const { label, group } of sampleGroups(rows, inputs)) {
     let weighted = 0;
     let total = 0;
-    for (const row of rows) {
-      if (row.status !== "success" || row.httpResponseStatus !== input.status ||
-          Number(row.responseBodyBytes) !== bytes) continue;
-      const weight = Number(row.sampleInterval);
-      if (!Number.isFinite(row.cpuTimeUs) || !Number.isFinite(weight) || weight <= 0) {
-        throw new Error("Invalid CPU measurement or sample weight");
-      }
-      count++;
-      weighted += weight * row.cpuTimeUs;
-      total += weight;
+    for (const row of group) {
+      if (!Number.isFinite(row.cpuTimeUs)) throw new Error("Invalid CPU measurement");
+      const n = weight(row);
+      weighted += n * row.cpuTimeUs;
+      total += n;
     }
-    if (count) results.push({ label: input.label, count, meanUs: weighted / total });
+    results.push({ label, count: group.length, meanUs: weighted / total });
   }
   return results;
+}
+
+// Nearest ranks after accounting for the number of invocations represented
+// by each sample. Return bytes so callers choose the display precision.
+export function memoryPercentiles(rows) {
+  if (!rows.length || rows.some(r => !Number.isFinite(r.memoryUsageBytes) || r.memoryUsageBytes < 0)) {
+    throw new Error("Invalid memory measurement");
+  }
+  const sorted = rows.toSorted((a, b) => a.memoryUsageBytes - b.memoryUsageBytes);
+  const total = rows.reduce((n, row) => n + weight(row), 0);
+  return [0.5, 0.95].map(p => {
+    let n = 0;
+    return sorted.find(row => (n += weight(row)) >= total * p).memoryUsageBytes;
+  });
 }
