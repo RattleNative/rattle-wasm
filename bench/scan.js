@@ -84,4 +84,4 @@ function measure(label, body, words) {
 }
 
 for (const { label, body, words } of inputs()) measure(label, body, words);
-writeFileSync("build/scan.json", JSON.stringify(report, null, 2) + "\n");
+writeFileSync("build/scan-stream.json", JSON.stringify(report, null, 2) + "\n");

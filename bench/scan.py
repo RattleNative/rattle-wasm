@@ -45,7 +45,7 @@ def main():
                   baseline=(OUT / "scan/revision").read_text().strip(), workerd_cpus=WORKERD_CPUS,
                   driver_cpus=sorted(os.sched_getaffinity(0)), rounds=ROUNDS, warmup=WARMUP, requests=32,
                   workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(), cases=cases)
-    (OUT / "scan-http.json").write_text(json.dumps(report, indent=2) + "\n")
+    (OUT / "scan-stream-http.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":
