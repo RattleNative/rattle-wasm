@@ -28,7 +28,26 @@ Median Node.js microseconds per call over 14 measured rounds after seven warm-up
 | 16,384 | 0.104 | 5.304 | 1.226 | 5.526 | 1.329 | 5.073 | 3.666 |
 | 32,728 | 0.333 | 10.759 | 2.527 | 11.056 | 2.821 | 10.547 | 7.396 |
 
-At full capacity, SIMD processes **11.6 GB/s** including the copy, up from 2.96 GB/s. The resident loop reaches 12.95 GB/s. These are effective input rates on repeated, cache-hot buffers. They do not measure sustained DRAM bandwidth. The isolated copy took about 12% of a full SIMD call. Eliminating that copy alone offers little room for another large speedup. A useful next measurement is the cost of reading and dispatching windows under overlapping uploads.
+At full capacity, SIMD processes **11.6 GB/s** including the copy, up from 2.96 GB/s. The resident loop reaches 12.95 GB/s. These are effective input rates on repeated, cache-hot buffers. They do not measure sustained DRAM bandwidth. The isolated copy took about 12% of a full SIMD call. Eliminating that copy alone offers little room for another large speedup. The [deployed comparison](staging/pixels.md) measures complete uploads with four and eight clients.
+
+## Streaming and call costs
+
+The [local workerd study](results/pixel-stages.json) measures a 1 MiB upload in twelve rotated rounds of fresh processes. All four [controls](pixel-stages.js) run the same Hono route, use the same SIMD module, and count complete pixels. Read drains the stream. Copy also writes each window to the shared page. Empty adds a zero-length summary call after every copy. Full runs the actual summary. The first three return zeros for opacity and luma. Each process receives 48 warm-ups and 64 timed requests with exact response checks.
+
+Median main-thread CPU in µs per request follows. The last column shows median peak RSS for the full process in KiB. The number of BYOB reads comes from the [transferring reader test](../test/fused.test.js).
+
+| Windows per read | Reads | Read | Copy | Empty | Full | Full peak RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 33 | 441.14 | 448.18 | 454.39 | 491.38 | 85,078 |
+| 2 | 17 | 393.90 | 406.51 | 405.70 | 450.52 | 84,506 |
+| 4 | 9 | 356.53 | 375.56 | 382.14 | 420.91 | 85,920 |
+| 8 | 5 | 355.18 | 375.91 | 378.98 | 418.09 | 94,662 |
+
+At four windows, just routing, reading, counting pixels, and returning JSON took 85% of the full CPU median. Differences of a few microseconds between independent processes are noisy. At two windows the empty-call median even fell below copy alone. Moving from one to four windows saved 14.3% of full CPU. Doubling the buffer again saved only 0.7% and increased median peak process RSS by 8,742 KiB. Four is a reasonable option for large uploads with buffer space available. This experiment leaves the production default unchanged.
+
+The [Node.js replay](pixel-calls.js) uses the same 32 full windows and 1,280-byte tail without Fetch. Across [25 measured rounds](results/pixel-calls.json), median main-thread CPU per upload was 0.24 µs for the control loop and 0.50 µs for 33 empty calls including binding and result handling. Copy alone took 11.68 µs, copy plus empty calls 11.70 µs, and the complete SIMD binding 85.80 µs. The empty calls use a cached zero length. This is a lower bound for the cost of handling actual windows. Reducing the number of asynchronous reads offers more leverage than combining the synchronous calls in this workload.
+
+To reproduce, use the setup below and run `ROUNDS=12 WORKERD_CPUS=9 taskset -c 14 npm run bench:pixels:stages`. The published replay ran separately on CPU 9 with `taskset -c 9 node bench/pixel-calls.js`. An exploratory wall-clock run on CPU 14 showed substantial timing variation, so the replay records both thread CPU and elapsed time. Avoid other workloads on the selected CPUs.
 
 ## Implementation and memory
 
