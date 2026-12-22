@@ -485,6 +485,32 @@ test("SIMD byte masks preserve lane order across 128-bit blocks", t => {
   }
 });
 
+test("SIMD words preserve wrapping arithmetic, independent shifts, and little-endian lanes", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-words-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "words.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/simd.rt", "vectors", out, "shift_words", "sum_words"]);
+    const wat = readFileSync(join(dir, "words.wat"), "utf8");
+    for (const op of ["i32x4.mul", "i32x4.add", "i32x4.shr_u", "v128.and"]) assert.ok(wat.includes(op));
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const base = api.__input_base.value + 1;
+    const view = new DataView(api.memory.buffer, base);
+    const words = [0xffffffff, 0x80000000, 0x01234567, 0x55555555];
+    words.forEach((word, i) => view.setUint32(i * 4, word, true));
+    for (const counts of [[0, 1, 17, 31], [32, 33, 63, 0xffffffff], [24, 24, 24, 24], [32, 32, 32, 32]]) {
+      counts.forEach((count, i) => view.setUint32(16 + i * 4, count, true));
+      api["vectors::shift_words"](base + 32, base, base + 16);
+      words.forEach((word, i) => assert.equal(view.getUint32(32 + i * 4, true), (word * 3 + 7) >>> counts[i]));
+    }
+    for (const mask of [0, 0x00ff00ff, 0x80000000, 0xffffffff]) {
+      view.setUint32(16, mask, true);
+      api["vectors::sum_words"](base + 20, base, base + 16);
+      assert.equal(view.getUint32(20, true), words.reduce((sum, word) => sum + (word & mask), 0) >>> 0);
+    }
+  }
+});
+
 test("SIMD calls use v128 internally and preserve address-based inputs and results", t => {
   const dir = mkdtempSync(join(tmpdir(), "rattle-v128-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

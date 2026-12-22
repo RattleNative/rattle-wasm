@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 
-use std::simd::prelude::{SimdPartialOrd, u8x16, u8x32, u8x64};
+use std::simd::prelude::{SimdPartialOrd, SimdUint, u8x16, u8x32, u8x64, u32x4};
+use std::simd::ToBytes;
 
 pub fn high_bits(bytes: &[u8]) -> (u64, u64, u64) {
     let a = u8x16::from_slice(bytes);
@@ -42,4 +43,13 @@ pub fn add_bytes(left: u8x64, right: u8x64) -> u8x64 {
 
 pub fn sub_bytes(left: u8x64, right: u8x64) -> u8x64 {
     left - right
+}
+
+pub fn shift_words(bytes: u8x16, counts: u32x4) -> [u32; 4] {
+    let words = u32x4::from_le_bytes(bytes);
+    ((words * u32x4::splat(3) + u32x4::splat(7)) >> counts).to_array()
+}
+
+pub fn sum_words(words: [u32; 4], mask: u32) -> u32 {
+    (u32x4::from_array(words) & u32x4::splat(mask)).reduce_sum()
 }

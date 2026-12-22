@@ -178,15 +178,15 @@ fn width(ty: Ty) -> Result<u64, String> {
     }
 }
 
-// Keep byte vectors, matching arrays, and transparent SIMD wrappers such
-// as Mask in v128 locals. This also makes array-to-vector conversion free.
+// Keep supported vectors, byte arrays, and transparent SIMD wrappers
+// such as Mask in v128 locals. Word arrays stay in linear memory.
 // Other records use the word ABI or linear memory, including records that
 // mix vector and scalar fields.
-fn vector_size(types: &mut Types, ty: Concrete) -> Option<u64> {
+fn vector_kind(types: &mut Types, ty: Concrete) -> Option<IntTy> {
     let inner = match types.view(ty) {
         View::Simd(_, _) => ty,
         View::Array(element, count) if matches!(count, 16 | 32 | 64)
-            && matches!(types.view(element), View::Scalar(Ty::Int(IntTy::U8))) => return Some(count),
+            && matches!(types.view(element), View::Scalar(Ty::Int(IntTy::U8))) => return Some(IntTy::U8),
         View::Instance(_) => {
             types.layout(ty).ok()?;
             let shape = types.try_shape(ty)?;
@@ -199,12 +199,31 @@ fn vector_size(types: &mut Types, ty: Concrete) -> Option<u64> {
         _ => return None,
     };
     let View::Simd(element, count) = types.view(inner) else { return None; };
-    if matches!(count, 16 | 32 | 64)
-        && matches!(types.view(element), View::Scalar(Ty::Int(IntTy::I8 | IntTy::U8)))
-        && types.layout(ty).ok()?.size() == count {
-        return Some(count);
+    let View::Scalar(Ty::Int(kind)) = types.view(element) else { return None; };
+    let size = match kind {
+        IntTy::U8 | IntTy::I8 if matches!(count, 16 | 32 | 64) => count,
+        IntTy::U32 if count == 4 => 16,
+        _ => return None,
+    };
+    if types.layout(ty).ok()?.size() == size { Some(kind) } else { None }
+}
+
+fn vector_size(types: &mut Types, ty: Concrete) -> Option<u64> {
+    vector_kind(types, ty)?;
+    Some(types.layout(ty).ok()?.size())
+}
+
+// Wasm shifts all four words by one count. Preserve independent wrapping
+// counts in the fallback. Binaryen folds the test away for constant splats.
+fn shift_words(value: &str, counts: &str) -> String {
+    let first = format!("(i32x4.extract_lane 0 {counts})");
+    let uniform = format!("(i32x4.all_true (i32x4.eq {counts} (i32x4.splat {first})))");
+    let mut varied = String::from("(v128.const i32x4 0 0 0 0)");
+    for lane in 0..4 {
+        let part = format!("(i32.shr_u (i32x4.extract_lane {lane} {value}) (i32x4.extract_lane {lane} {counts}))");
+        varied = format!("(i32x4.replace_lane {lane} {varied} {part})");
     }
-    None
+    format!("(if (result v128) {uniform} (then (i32x4.shr_u {value} {first})) (else {varied}))\n")
 }
 
 fn direct_slot(types: &mut Types, ty: Concrete, index: usize) -> Option<Slot> {
@@ -556,6 +575,10 @@ impl<'a, 'b> Frame<'a, 'b> {
                     return Ok(());
                 }
             }
+            Rvalue::Intrinsic(Intrinsic::Transmute(_, _), mut args) if slot.vector => {
+                let Some(Operand::Copy(n)) = args.next() else { return Err("expected vector".into()); };
+                return self.vector_copy(slot, self.slots[n as usize]);
+            }
             Rvalue::Intrinsic(Intrinsic::Transmute(_, to), mut args) if unsigned(to) => {
                 // A fixed byte array has the same bit order as a Wasm
                 // little-endian load of the matching unsigned width.
@@ -774,13 +797,23 @@ impl<'a, 'b> Frame<'a, 'b> {
         self.module.intern(Instance { id, args })
     }
 
+    // Vectors and their arrays share a little-endian bit representation.
+    fn vector_copy(&mut self, dst: Slot, src: Slot) -> Result<(), String> {
+        if !src.vector || !dst.vector || src.size != dst.size { return Err("vector sizes differ".into()); }
+        for i in 0..src.lanes() { self.wat.push_str(&format!("{}\n", src.get(i))); }
+        dst.receive(&mut self.wat);
+        Ok(())
+    }
+
     // Split wider byte vectors into consecutive Wasm SIMD blocks. Each
     // operation reads the entire block before overwriting its destination.
     fn vector(&mut self, dst: Slot, op: VectorOp) -> Result<(), String> {
         if let VectorOp::ToBitmask(Operand::Copy(n)) = op {
             let src = self.slots[n as usize];
             let count = src.size;
-            if !src.vector { return Err("expected a byte vector".into()); }
+            if !matches!(vector_kind(&mut self.module.types, src.ty), Some(IntTy::U8 | IntTy::I8)) {
+                return Err("expected a byte vector".into());
+            }
             let mut bits = String::from("(i64.const 0)");
             for i in 0..count / 16 {
                 let value = src.get(i);
@@ -789,16 +822,29 @@ impl<'a, 'b> Frame<'a, 'b> {
             }
             return self.set(dst, &bits, u64::MAX);
         }
-        if !dst.vector { return Err("expected a byte vector".into()); }
+        if let VectorOp::Fold(BinaryOp::Add(mir::Mode::Wrapping), start, Operand::Copy(n)) = op {
+            let src = self.slots[n as usize];
+            if !matches!(vector_kind(&mut self.module.types, src.ty), Some(IntTy::U32)) {
+                return Err("expected u32x4 for wrapping sum".into());
+            }
+            let mut sum = format!("(i32.wrap_i64 {})", self.scalar(start)?);
+            for lane in 0..4 {
+                sum = format!("(i32.add {sum} (i32x4.extract_lane {lane} {}))", src.get(0));
+            }
+            return self.set(dst, &format!("(i64.extend_i32_u {sum})"), u32::MAX as u64);
+        }
+        if let VectorOp::ToArray(Operand::Copy(n)) = op {
+            let src = self.slots[n as usize];
+            if !src.vector || src.size != dst.size { return Err("array size differs from vector".into()); }
+            if dst.local.is_none() { return self.write(&dst.addr(), Operand::Copy(n)); }
+            return self.vector_copy(dst, src);
+        }
+        if !dst.vector { return Err("expected a supported vector".into()); }
         let count = dst.size;
         if let VectorOp::FromArray(Operand::Copy(n)) = op {
             let src = self.slots[n as usize];
             if src.size != count { return Err("array size differs from vector".into()); }
-            if src.vector {
-                for i in 0..src.lanes() { self.wat.push_str(&format!("{}\n", src.get(i))); }
-                dst.receive(&mut self.wat);
-                return Ok(());
-            }
+            if src.vector { return self.vector_copy(dst, src); }
             return self.read_at(dst, &src.addr());
         }
         for i in 0..count / 16 {
@@ -809,13 +855,19 @@ impl<'a, 'b> Frame<'a, 'b> {
                     src.get(i)
                 }
                 VectorOp::EachLane(Rvalue::Operand(byte)) => {
-                    format!("(i8x16.splat (i32.wrap_i64 {}))", self.scalar(*byte)?)
+                    let code = if matches!(vector_kind(&mut self.module.types, dst.ty), Some(IntTy::U32)) {
+                        "i32x4"
+                    } else { "i8x16" };
+                    format!("({code}.splat (i32.wrap_i64 {}))", self.scalar(*byte)?)
                 }
                 VectorOp::EachLane(Rvalue::Unary(UnaryOp::Not, Ty::Int(IntTy::I8 | IntTy::U8), Operand::Copy(n))) => {
                     let src = self.slots[*n as usize];
                     if !src.vector || src.size != count { return Err("vector sizes differ".into()); }
                     format!("(v128.not {})", src.get(i))
                 }
+                VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitAnd | BinaryOp::Add(mir::Mode::Wrapping) |
+                    BinaryOp::Mul(mir::Mode::Wrapping) | BinaryOp::Shr(mir::Mode::Wrapping),
+                    Ty::Int(IntTy::U32), Operand::Copy(a), Operand::Copy(b))) |
                 VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr | BinaryOp::BitAnd |
                     BinaryOp::Add(mir::Mode::Wrapping) | BinaryOp::Sub(mir::Mode::Wrapping),
                     Ty::Int(IntTy::U8 | IntTy::I8), Operand::Copy(a), Operand::Copy(b))) |
@@ -825,7 +877,13 @@ impl<'a, 'b> Frame<'a, 'b> {
                     if !left.vector || !right.vector || left.size != count || right.size != count {
                         return Err("vector sizes differ".into());
                     }
+                    if matches!(&op, VectorOp::EachLane(Rvalue::Binary(BinaryOp::Shr(_), ..))) {
+                        self.wat.push_str(&shift_words(&left.get(i), &right.get(i)));
+                        continue;
+                    }
                     let code = match &op {
+                        VectorOp::EachLane(Rvalue::Binary(BinaryOp::Mul(_), ..)) => "i32x4.mul",
+                        VectorOp::EachLane(Rvalue::Binary(BinaryOp::Add(_), Ty::Int(IntTy::U32), ..)) => "i32x4.add",
                         VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitAnd, ..)) => "v128.and",
                         VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr, ..)) => "v128.or",
                         VectorOp::EachLane(Rvalue::Binary(BinaryOp::Add(_), ..)) => "i8x16.add",
@@ -842,7 +900,7 @@ impl<'a, 'b> Frame<'a, 'b> {
                     };
                     format!("({code} {} {})", left.get(i), right.get(i))
                 }
-                _ => return Err(format!("unsupported byte vector operation {op:?}")),
+                _ => return Err(format!("unsupported vector operation {op:?}")),
             };
             self.wat.push_str(&format!("{value}\n"));
         }
