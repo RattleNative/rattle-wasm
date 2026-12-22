@@ -320,9 +320,9 @@ test("report routes resolve at startup and preserve the original event API", asy
   assert.deepEqual(await (await app.fetch(request)).json(), { records: 1, matched: 1, sum: 11 });
 });
 
-test("workerd shares one module across concurrent streaming routes", async t => {
+async function checkReportWorker(t, configPath) {
   const { createTestHarness } = await import("wrangler");
-  const server = createTestHarness({ workers: [{ configPath: "./examples/reports/wrangler.jsonc" }] });
+  const server = createTestHarness({ workers: [{ configPath }] });
   t.after(() => server.close());
   const { url } = await server.listen();
   const post = (path, body) => fetch(new URL(path, url), { method: "POST", body });
@@ -344,6 +344,7 @@ test("workerd shares one module across concurrent streaming routes", async t => 
     const [path, operation] = routes[index];
     const status = index >= 4 ? 201 : 501;
     const row = JSON.stringify({
+      ignored: [...Array(12).fill(-0.1), { labels: ["x,]", false] }, ...Array(10).fill(23)],
       ok: true, value: i, cached: false, response_bytes: i + 1, status, duration_ms: i + 2,
     });
     const last = JSON.stringify({ cached: false, status, duration_ms: i });
@@ -353,4 +354,16 @@ test("workerd shares one module across concurrent streaming routes", async t => 
     assert.deepEqual(await response.json(), { records: count, matched: count, [operation]: expected[index] });
     assert.equal(await (await post("/field?key=status", row)).text(), String(status));
   }));
+}
+
+test("workerd shares one module across concurrent streaming routes", t =>
+  checkReportWorker(t, "./examples/reports/wrangler.jsonc"));
+
+test("the one-page hybrid Worker runs every report without host imports", async t => {
+  const file = "build/reports-hybrid.wasm";
+  execFileSync("bash", ["tools/json.sh", "--schemas-hybrid", file, ...modules]);
+  const module = new WebAssembly.Module(readFileSync(file));
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  assert.equal(new WebAssembly.Instance(module).exports.memory.buffer.byteLength, 65536);
+  await checkReportWorker(t, "./examples/reports/wrangler.hybrid.jsonc");
 });

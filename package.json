@@ -30,6 +30,8 @@
     "bench:parsers": "npm run build:parsers && node bench/blocks.js --parsers",
     "bench:parsers:http": "npm run build:parsers && python3 bench/boundary.py --parsers",
     "build:reports": "bash tools/json.sh --schemas build/reports.wasm examples/reports/*.rt",
+    "build:reports:hybrid": "bash tools/json.sh --schemas-hybrid build/reports-hybrid.wasm examples/reports/*.rt",
+    "bundle:reports:hybrid": "npm run build:reports:hybrid && wrangler deploy --config examples/reports/wrangler.hybrid.jsonc --dry-run --outdir ../../dist/reports-hybrid",
     "dev:reports": "npm run build:reports && wrangler dev --config examples/reports/wrangler.jsonc --local",
     "bundle:reports": "npm run build:reports && wrangler deploy --config examples/reports/wrangler.jsonc --dry-run --outdir ../../dist/reports",
     "build:events": "bash tools/json.sh --events",

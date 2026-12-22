@@ -1,0 +1,6 @@
+{
+  "name": "rattle-wasm-reports-hybrid",
+  "main": "hybrid.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false
+}
