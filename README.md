@@ -192,6 +192,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:lowering:http` | [Compare both Wasm backends and Hono JS in local workerd](bench/lowering.md#local-http). Also requires Python 3 and Linux procfs. |
 | `npm run bench:backend` | [Paired comparison with the earlier backend](bench/backend.md) using identical MIR and JS. Requires Akashi and Git history containing `ba63840`. |
 | `npm run bundle:words:stream` | Build and dry-run the [streaming word counter](examples/README.md#streaming-word-count). |
+| `npm run bench:numeric:http` | [Compare both Hybrid scanners and Hono on mixed numeric arrays](bench/numeric.md). Use `npm run bench:numeric` for synchronous calls. Requires Akashi and Git history containing `51050fd`. |
 | `npm run bench:scan:http` | [Compare readers and scanning kernels](bench/scan.md) in local workerd. Use `npm run bench:scan` for synchronous calls. Requires Akashi and Git history containing `1061338` and `d27df74`. |
 | `npm run bench:blocks` | [Compare SIMD and scalar loops with and without Binaryen](bench/blocks.md). Requires Akashi and Git history containing `9d1508f`. |
 | `npm run bench:blocks:http` | [Measure word count, grayscale, and reports against Hono JS](bench/blocks.md#local-http). Also requires Python 3 and Linux procfs. |
