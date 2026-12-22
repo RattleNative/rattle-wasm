@@ -18,6 +18,48 @@ export class AdaptiveReads {
   }
 }
 
+// The caller must enforce the byte bound independently of Content-Length.
+// A check after arrayBuffer() cannot protect against an unbounded allocation.
+class BufferedBody {
+  constructor(request, policy) {
+    this.request = request;
+    this.policy = policy;
+  }
+}
+
+export class HybridReads {
+  #active = 0;
+
+  constructor({ maxBytes, boundFor, maxConcurrent = 2, onBuffered }) {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 ||
+        !Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1 ||
+        typeof boundFor !== "function") throw new RangeError("Invalid buffering policy");
+    this.maxBytes = maxBytes;
+    this.boundFor = boundFor;
+    this.maxConcurrent = maxConcurrent;
+    this.onBuffered = onBuffered;
+  }
+
+  acquire(request) {
+    const length = request.headers.get("Content-Length");
+    if (!request.body || this.#active >= this.maxConcurrent || !/^[1-9][0-9]*$/.test(length)
+        || Number(length) > this.maxBytes || request.headers.has("Content-Encoding")
+        || request.headers.has("Transfer-Encoding")) return 0;
+    const limit = this.boundFor(request);
+    if (!Number.isSafeInteger(limit) || limit < Number(length) || limit > this.maxBytes) return 0;
+    this.#active++;
+    return limit;
+  }
+
+  release() {
+    this.#active--;
+  }
+}
+
+export function requestBody(request, hybrid) {
+  return hybrid ? new BufferedBody(request, hybrid) : request.body;
+}
+
 export function requestReadOptions(request, options) {
   const width = options?.windowsPerRead;
   if (width instanceof AdaptiveReads || width > 1) {
@@ -41,6 +83,38 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
   let block;
   let used = 0;
 
+  // Both readers must honor a partial consumption, such as a JSON line
+  // crossing the end of a window. Buffered input never needs compaction.
+  function drain() {
+    let start = 0;
+    while (used - start >= size) {
+      const n = consume(block.length === size ? block : block.subarray(start, start + size));
+      if (n === 0) return -1;
+      if (!Number.isInteger(n) || n < 0 || n > size) throw new RangeError("Invalid consumed length");
+      start += n;
+    }
+    return start;
+  }
+
+  if (body instanceof BufferedBody) {
+    const { request, policy } = body;
+    const limit = policy.acquire(request);
+    if (limit) {
+      try {
+        policy.onBuffered?.(request);
+        block = new Uint8Array(await request.arrayBuffer());
+        used = block.length;
+        if (used > limit) return null;
+        const start = drain();
+        return start < 0 ? null : block.subarray(start);
+      } finally {
+        policy.release();
+      }
+    }
+    body = request.body;
+    if (!body) return new Uint8Array();
+  }
+
   function advance() {
     // A length hint only sizes the first allocation. Grow once on overflow.
     if (block.length < size) {
@@ -51,13 +125,8 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
     }
     // Keep the kernel's input limit independent of the transport buffer.
     // Drain a short final read too. Move the unfinished suffix only once.
-    let start = 0;
-    while (used - start >= size) {
-      const n = consume(block.length === size ? block : block.subarray(start, start + size));
-      if (n === 0) return false;
-      if (!Number.isInteger(n) || n < 0 || n > size) throw new RangeError("Invalid consumed length");
-      start += n;
-    }
+    const start = drain();
+    if (start < 0) return false;
     if (used > start) block.copyWithin(0, start, used);
     used -= start;
     return true;

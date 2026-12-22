@@ -1,5 +1,5 @@
 import { bindBytes } from "../bytes.js";
-import { readWindows, requestReadOptions } from "../../worker/windows.js";
+import { readWindows, requestBody, requestReadOptions } from "../../worker/windows.js";
 
 // Each full block ends on a pixel boundary. A truncated last pixel
 // invalidates the entire request, even after complete windows.
@@ -15,6 +15,7 @@ export async function summarizeStream(body, capacity, summarize, options) {
     return block.length;
   }
   const tail = await readWindows(body, capacity - capacity % 4, add, options);
+  if (!tail) return new Response(null, { status: 413 });
   if (tail.length % 4) return new Response("Expected complete RGBA pixels.", { status: 400 });
   if (tail.length) add(tail);
   return Response.json({ pixels, opaque, luma });
@@ -32,7 +33,7 @@ export function rgbaHandler({ run, capacity }, options) {
   return {
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-      return summarizeStream(request.body, capacity, summarize, requestReadOptions(request, options));
+      return summarizeStream(requestBody(request, options?.hybrid), capacity, summarize, requestReadOptions(request, options));
     },
   };
 }

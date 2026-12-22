@@ -41,7 +41,7 @@
     "build:events": "bash tools/json.sh --events",
     "build:fused": "bash tools/json.sh --fused-hybrid",
     "bundle:fused": "npm run build:fused && wrangler deploy --config examples/fused/wrangler.jsonc --dry-run --outdir ../../dist/fused",
-    "test:fused": "npm run build:fused && node --test test/fused.test.js",
+    "test:fused": "npm run build:fused && node --test test/fused.test.js test/hybrid-reads.test.js",
     "build:fusion": "npm run build:fused && bash tools/json.sh --latency-hybrid && bash tools/examples.sh build words rgba",
     "bench:pixels:transport": "npm run build:fused && python3 bench/transport.py",
     "bench:pixels:stages": "npm run build:fused && node bench/pixel-calls.js && python3 bench/pixels.py --stages",

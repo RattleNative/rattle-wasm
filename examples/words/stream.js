@@ -1,4 +1,4 @@
-import { readWindows, requestReadOptions } from "../../worker/windows.js";
+import { readWindows, requestBody, requestReadOptions } from "../../worker/windows.js";
 import { bindBytes } from "../bytes.js";
 
 function wordByte(byte) {
@@ -26,6 +26,7 @@ export async function countStream(body, capacity, count, options) {
     add(block);
     return block.length;
   }, options);
+  if (!tail) return new Response(null, { status: 413 });
   if (tail.length) add(tail);
   return Response.json({ lines, words, bytes });
 }
@@ -43,7 +44,7 @@ export function wordStreamHandler({ run, capacity }, options) {
   return {
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-      return countStream(request.body, capacity, count, requestReadOptions(request, options));
+      return countStream(requestBody(request, options?.hybrid), capacity, count, requestReadOptions(request, options));
     },
   };
 }
