@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { createTestHarness } from "wrangler";
 import { bindByteExports } from "../examples/bytes.js";
 import { bindSharedReport, bodyLimit } from "../examples/events/binding.js";
+import { transferReader } from "./transfer-reader.js";
+import { aggregateStream } from "../examples/events/stream.js";
 import { fusedWorker } from "../examples/fused/http.js";
 import { selectInputs } from "../bench/staging/stats.js";
 
@@ -85,31 +87,39 @@ test("batched reads share one page across routes and reject incomplete inputs", 
   ];
   await Promise.all(cases.map(async ({ path, body, status, expected }) => {
     const bytes = Buffer.from(body);
-    let offset = 0;
-    let reads = 0;
-    let canceled = false;
-    let released = false;
+    const stream = transferReader(bytes);
     const request = new Request("http://localhost" + path, {
       method: "POST", headers: { "Content-Length": String(bytes.length) },
     });
-    const stream = { getReader: () => ({
-      async readAtLeast(n, target) {
-        reads++;
-        await Promise.resolve();
-        const start = target.byteOffset;
-        const count = bytes.copy(target, 0, offset, offset + n);
-        offset += count;
-        return { done: !count, value: new Uint8Array(target.buffer.transfer(), start, count) };
-      },
-      cancel() { canceled = true; },
-      releaseLock() { released = true; },
-    }) };
     Object.defineProperty(request, "body", { value: stream });
     const reply = await app.fetch(request);
     assert.equal(reply.status, status);
     assert.equal(await reply.text(), expected);
-    assert.equal(reads, bytes.length === 1048576 ? 9 : 1);
-    assert.equal(canceled, status === 413);
-    assert.equal(released, true);
+    assert.equal(stream.reads.length, bytes.length === 1048576 ? 9 : 1);
+    assert.equal(stream.canceled, status === 413);
+    assert.equal(stream.released, true);
   }));
+});
+
+test("batching changes transport reads while preserving the JSON binding calls and copy volume", async () => {
+  const { body, expected } = fixtures.find(input => input.label === "stats-1MiB");
+  const api = new WebAssembly.Instance(module).exports;
+  const report = bindSharedReport(api, "latency");
+  const bytes = Buffer.from(body);
+  for (const [width, reads] of [[1, 33], [2, 17], [4, 9], [8, 5]]) {
+    const stream = transferReader(bytes);
+    const sizes = [];
+    const kernel = {
+      ...report,
+      prefix(block) { sizes.push(block.length); return report.prefix(block); },
+      aggregate(block) { sizes.push(block.length); return report.aggregate(block); },
+    };
+    const response = await aggregateStream(stream, kernel, bytes.length, true, width);
+    assert.equal(await response.text(), expected);
+    assert.equal(stream.reads.length, reads);
+    assert.equal(stream.reads[0], width * (bodyLimit + 1));
+    // Each full window includes nine bytes of the next 64-byte row.
+    assert.deepEqual(sizes, [...Array(32).fill(bodyLimit + 1), 10240]);
+    assert.equal(sizes.reduce((a, b) => a + b), bytes.length + 32 * 9);
+  }
 });

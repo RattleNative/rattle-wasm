@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { transferReader } from "./transfer-reader.js";
 import { readWindows } from "../worker/windows.js";
 
 test("stream windows preserve suffixes through transfer, growth, and ordinary reads", async () => {
@@ -39,24 +40,6 @@ test("empty EOF after a transferred BYOB buffer never emits a spurious block", a
   const tail = await readWindows(body, 32, () => assert.fail("Unexpected full block"));
   assert.equal(tail.length, 0);
 });
-
-function transferReader(bytes) {
-  let offset = 0;
-  const reads = [];
-  return {
-    reads, canceled: false, released: false,
-    getReader() { return this; },
-    readAtLeast(n, target) {
-      reads.push(n);
-      const start = target.byteOffset;
-      const count = bytes.copy(target, 0, offset, offset + n);
-      offset += count;
-      return { done: !count, value: new Uint8Array(target.buffer.transfer(), start, count) };
-    },
-    cancel() { this.canceled = true; },
-    releaseLock() { this.released = true; },
-  };
-}
 
 test("batched BYOB reads preserve every suffix and drain short final reads", async () => {
   for (const size of [1, 7, 32]) {
