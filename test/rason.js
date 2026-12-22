@@ -219,6 +219,10 @@ test("signed decimals, exponents, and mixed runs resume only at a validated sepa
     if (left) for (const ch of "01-.,e+") visit(prefix + ch, left - 1);
   }
   visit("", 4);
+  // Padding leaves the malformed token in a full vector even at the end.
+  for (const tail of ["00", "1.3.4", "--4", "-0.", "5e-", ","]) {
+    check("0.1,".repeat(8000) + tail + " ".repeat(36), false);
+  }
   t.diagnostic("Mixed cases checked " + cases);
 });
 

@@ -26,9 +26,10 @@ fn decimal_run(bytes: &[u8], start: usize) -> (usize, bool) {
         let permits = (0xffffffffu64 ^ (dots | commas)) + ((commas << 1) | allow_dot);
         let bad = (signs & !starts) | ((commas | dots) & !follows_digit)
             | (digits & zero_ends) | (dots & !permits);
-        let n = (!(digits | commas | signs | dots)).trailing_zeros() as usize;
+        // Keep validated separators even on an invalid numeric token.
+        // Restarting the entire run here would rescan long malformed rows.
+        let n = (bad | !(digits | commas | signs | dots)).trailing_zeros() as usize;
         let stop = 1u64 << n;
-        if bad & (stop - 1) != 0 { return (start, false); }
         pos += n;
         if n < 32 {
             if bytes[pos] == b']' && follows_digit & stop != 0 { return (pos + 1, true); }
