@@ -25,6 +25,14 @@ function reportCpu(variant, rows) {
   }
 }
 
+// Give each group count an equal share even if Analytics sampled one
+// response length more frequently than another in the same run.
+function balancedCpu(rows) {
+  const byInput = sampledCpu(rows, fixtures);
+  if (byInput.length !== fixtures.length) throw new Error("Incomplete group CPU sample");
+  return (byInput.reduce((sum, r) => sum + r.meanUs, 0) / byInput.length).toFixed(1);
+}
+
 const detailed = names.includes("combined") || names.includes("buffered") || names.includes("simd") || names.includes("aligned");
 const pooled = [];
 const windows = [];
@@ -43,6 +51,10 @@ for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stat
       }
       if ((names.includes("single") || detailed) && windows.length) {
         for (const { clients, group } of samplesByRun(rows, windows, skewMs)) {
+          if (names.includes("reused")) {
+            console.log(variant, clients, "clients, balanced CPU us", balancedCpu(group),
+              "zero startup", balancedCpu(group.filter(r => r.startupCpuTimeUs === 0)));
+          }
           if (detailed) reportCpu(variant + " " + clients + " clients", group);
           console.log(variant, clients, "clients", group.length, "samples, memory MiB", memoryMiB(group));
         }
@@ -75,6 +87,10 @@ for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stat
   }
   console.log(clients, "clients", rounds, "rounds", samples.length, "requests");
   if (data.paced) console.log("Paced run with 500 ms before each large burst and a 75 s request timeout");
+  if (names.includes("reused")) {
+    const rows = timed.filter(r => r.variant === "reused");
+    console.log(clients, "clients, timed hits", rows.filter(r => r.spare === "hit").length, "of", rows.length);
+  }
   for (const { label } of fixtures) {
     for (const variant of names) {
       const rows = timed.filter(r => r.label === label && r.variant === variant);

@@ -192,3 +192,41 @@ test("group reuse staging requires a decision and rejects hits on a fresh instan
   const { samples } = await run();
   assert.ok(samples.every(s => s.ok && s.spare === (s.variant === "reused" ? "hit" : undefined)));
 });
+
+test("reuse reports weight group counts equally and require all four workloads", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "group-reuse-"));
+  const path = join(dir, "run.json");
+  const variants = ["hono", "combined", "output", "reused"];
+  const samples = [];
+  const rows = [];
+  for (const variant of variants) {
+    for (const [index, { label, expected }] of groupInputs().entries()) {
+      samples.push({ variant, label, phase: "timed", index, ms: 1, cpu: 1, wall: 1, ok: true,
+        first: false, outcome: "ok", spare: variant === "reused" ? "hit" : undefined });
+      rows.push({ variant, timestamp: "1970-01-01 00:00:01", status: "success", httpResponseStatus: 200,
+        responseBodyBytes: Buffer.byteLength(expected), cpuTimeUs: 100 * (index + 1),
+        sampleInterval: index + 1, startupCpuTimeUs: 0, memoryUsageBytes: 1048576 });
+    }
+  }
+  const run = () => {
+    writeFileSync(path, JSON.stringify({ samples, started: 1000, ended: 2000, clients: 1, rounds: 1 }));
+    return execFileSync(process.execPath, ["bench/staging/report.js", "--group-reuse", path, "-"], {
+      input: JSON.stringify(rows), encoding: "utf8", stdio: "pipe",
+    });
+  };
+  try {
+    const report = run();
+    assert.match(report, /timed hits 4 of 4/);
+    assert.match(report, /reused 1 clients, balanced CPU us 250.0 zero startup 250.0/);
+    rows.pop();
+    assert.throws(run, /Incomplete group CPU sample/);
+    samples.at(-1).first = true;
+    assert.throws(run, /Invalid buffer reuse measurement/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
