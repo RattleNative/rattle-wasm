@@ -1,6 +1,6 @@
 # Direct Rattle responses on Workers
 
-This experimental Worker calls [Akashi's lookup](https://github.com/relationalproof/akashi/blob/74d79b03fa2d20912eece099c9df1e67c092145b/src/router.rt) and writes the entire JSON response in Rattle. It uses one 64 KiB Wasm page, no imports, and no Rust toolchain. The [original Worker](../router/README.md) returns the same status, content type, and body using `Response.json()`. Both share the route table and GET policy.
+This experimental Worker calls [Akashi's lookup](https://github.com/relationalproof/akashi/blob/5b0e0112a2b2deefc75f1ce04a6750d537b19376/src/router.rt) and writes the entire JSON response in Rattle. It uses one 64 KiB Wasm page, no imports, and no Rust toolchain. The [original Worker](../router/README.md) returns the same status, content type, and body using `Response.json()`. Both share the route table and GET policy.
 
 ## Run
 

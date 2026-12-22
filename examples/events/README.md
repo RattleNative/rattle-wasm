@@ -4,7 +4,7 @@ This Worker uses the [SIMD JSON scanner](../json/scan.rt) to select a field or a
 
 ## Run locally
 
-Use the [SDK setup](../../README.md#quick-start) with [Akashi](https://github.com/relationalproof/akashi/tree/74d79b03fa2d20912eece099c9df1e67c092145b) at `../hono` or set `AKASHI` to the checkout root. Run these commands from the repository root.
+Use the [SDK setup](../../README.md#quick-start) with [Akashi](https://github.com/relationalproof/akashi/tree/5b0e0112a2b2deefc75f1ce04a6750d537b19376) at `../hono` or set `AKASHI` to the checkout root. Run these commands from the repository root.
 
 ```sh
 npm run build:events

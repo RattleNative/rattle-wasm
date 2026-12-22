@@ -1,6 +1,6 @@
 # Akashi lookup from Rattle MIR
 
-This Worker compiles [Akashi's lookup](https://github.com/relationalproof/akashi/blob/74d79b03fa2d20912eece099c9df1e67c092145b/src/router.rt) directly. It includes the reachable slice, iterator, and comparison functions from the SDK's matching core MIR. JavaScript handles Fetch and returns the matched handler ID and raw capture as JSON. There are no Wasm imports, Rust compilation steps, or edits to Akashi.
+This Worker compiles [Akashi's lookup](https://github.com/relationalproof/akashi/blob/5b0e0112a2b2deefc75f1ce04a6750d537b19376/src/router.rt) directly. It includes the reachable slice, iterator, and comparison functions from the SDK's matching core MIR. JavaScript handles Fetch and returns the matched handler ID and raw capture as JSON. There are no Wasm imports, Rust compilation steps, or edits to Akashi.
 
 Run the [SDK setup](../../README.md#quick-start) first. Set `AKASHI` to the Akashi checkout if it is outside `../hono`. Run these commands from the project root.
 

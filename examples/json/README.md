@@ -4,7 +4,7 @@ Use this Worker to check a UTF-8 document or count valid JSON Lines records. The
 
 ## Run locally
 
-Follow the [SDK setup](../../README.md#quick-start) and put [Akashi](https://github.com/relationalproof/akashi/tree/74d79b03fa2d20912eece099c9df1e67c092145b) at `../hono` or set `AKASHI` to its root. Run these commands from the rattle-wasm root. Building this Worker requires no Rust compiler.
+Follow the [SDK setup](../../README.md#quick-start) and put [Akashi](https://github.com/relationalproof/akashi/tree/5b0e0112a2b2deefc75f1ce04a6750d537b19376) at `../hono` or set `AKASHI` to its root. Run these commands from the rattle-wasm root. Building this Worker requires no Rust compiler.
 
 ```sh
 npm run build:json

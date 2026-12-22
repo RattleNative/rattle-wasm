@@ -76,7 +76,7 @@ The [SIMD word counter](bench/blocks.md) processed 16 KiB 13.15× faster than th
 
 The [memory backend](backend/memory.rt) supports a subset of MIR with slices, aggregate layouts, enum tags, statically resolved trait calls, and byte comparisons. Pass `--compact` (one initial page) or `--memory` (two initial pages) before the crate root to select the [address-based ABI](examples/router/README.md#memory-abi). This preserves 64-bit Rattle layouts in wasm32 linear memory. The [optional `--arena` profile](examples/rason/README.md#scratch-allocation) uses three pages for functions that need per-call allocation. The default scalar ABI is unchanged.
 
-With [Akashi](https://github.com/relationalproof/akashi/tree/74d79b03fa2d20912eece099c9df1e67c092145b) at `../hono` or `$AKASHI`, run the following after SDK setup.
+With [Akashi](https://github.com/relationalproof/akashi/tree/5b0e0112a2b2deefc75f1ce04a6750d537b19376) at `../hono` or `$AKASHI`, run the following after SDK setup.
 
 ```sh
 npm run build:router
@@ -128,7 +128,7 @@ Run `npm run dev:reports` with the same Akashi setup. See [how to add a route](e
 
 ## Akashi Worker
 
-Set `AKASHI` to a checkout of [Akashi](https://github.com/relationalproof/akashi/tree/74d79b03fa2d20912eece099c9df1e67c092145b) or use the default `../hono`. Building the Worker also requires Python 3, rustc, and the Wasm Rust standard library. The build checks `RUSTC`, then `~/.cargo/bin/rustc`, then PATH.
+Set `AKASHI` to a checkout of [Akashi](https://github.com/relationalproof/akashi/tree/5b0e0112a2b2deefc75f1ce04a6750d537b19376) or use the default `../hono`. Building the Worker also requires Python 3, rustc, and the Wasm Rust standard library. The build checks `RUSTC`, then `~/.cargo/bin/rustc`, then PATH.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -137,7 +137,7 @@ npm run bundle
 npm run dev
 ```
 
-Try the [hello routes](https://github.com/relationalproof/akashi/blob/74d79b03fa2d20912eece099c9df1e67c092145b/examples/hello/src/main.rt) and [two additional handlers](worker/routes.rt) in another terminal.
+Try the [hello routes](https://github.com/relationalproof/akashi/blob/5b0e0112a2b2deefc75f1ce04a6750d537b19376/examples/hello/src/main.rt) and [two additional handlers](worker/routes.rt) in another terminal.
 
 ```sh
 curl -i http://localhost:8787/health
