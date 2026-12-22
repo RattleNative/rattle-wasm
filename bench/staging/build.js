@@ -17,7 +17,10 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const probe = process.argv.includes("--byob");
-if (probe) {
+if (process.argv.includes("--distribution")) {
+  entries = [["hono", "bench/distribution/hono.js"], ["separate", "bench/distribution/separate.js"],
+    ["combined", "examples/distribution/worker.js"]];
+} else if (probe) {
   entries = [["probe", "bench/byob/worker.js"]];
 } else if (bodies) {
   entries = [["stream", false], ["buffered", true]];

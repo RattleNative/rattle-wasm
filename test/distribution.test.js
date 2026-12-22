@@ -99,3 +99,23 @@ test("workerd serves both one-pass reports on concurrent HTTP streams", async t 
     assert.equal(await response.text(), expected);
   }));
 });
+
+test("distribution staging selects three controls and preserves all size groups", async () => {
+  const { variants, selectedVariants } = await import("../bench/staging/variants.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { execFileSync } = await import("node:child_process");
+  const flag = "--distribution";
+  const names = selectedVariants([flag]);
+  assert.deepEqual(names, ["hono", "separate", "combined"]);
+  assert.deepEqual(variants({ combined: "", hono: "", separate: "" }), names);
+  assert.throws(() => variants({ combined: "", hono: "" }), /complete/);
+  assert.deepEqual(selectInputs([flag]), fixtures);
+  const samples = names.flatMap((variant, i) => fixtures.map(({ label }, index) => ({
+    variant, label, index, cpu: 3 - i, wall: 5, ms: 10, phase: "timed", ok: true, outcome: "ok",
+  })));
+  const output = execFileSync(process.execPath, ["bench/staging/report.js", flag, "-"], {
+    input: JSON.stringify({ clients: 1, rounds: 1, samples }), encoding: "utf8",
+  });
+  assert.match(output, /latency-1MiB 1 MiB mean CPU ms 3.000 2.000 1.000/);
+  assert.match(output, /rgba-1MiB 1 MiB mean CPU ms 3.000 2.000 1.000/);
+});

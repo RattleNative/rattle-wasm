@@ -25,10 +25,10 @@ function reportCpu(variant, rows) {
   }
 }
 
-const detailed = names.includes("buffered") || names.includes("simd") || names.includes("aligned");
+const detailed = names.includes("combined") || names.includes("buffered") || names.includes("simd") || names.includes("aligned");
 const pooled = [];
 const windows = [];
-for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
@@ -36,7 +36,7 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
       const rows = data.filter(r => r.variant === variant);
       if (!rows.length) throw new Error("Missing Analytics variant");
       reportCpu(variant, rows);
-      if (names.includes("aligned") || names.includes("buffered")) {
+      if (names.includes("combined") || names.includes("aligned") || names.includes("buffered")) {
         reportCpu(variant + " zero startup", rows.filter(row => row.startupCpuTimeUs === 0));
       }
       if ((names.includes("single") || detailed) && windows.length) {

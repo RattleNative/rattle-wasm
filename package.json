@@ -39,6 +39,8 @@
     "dev:reports": "npm run build:reports && wrangler dev --config examples/reports/wrangler.jsonc --local",
     "bundle:reports": "npm run build:reports && wrangler deploy --config examples/reports/wrangler.jsonc --dry-run --outdir ../../dist/reports",
     "build:events": "bash tools/json.sh --events",
+    "bench:distribution": "npm run build:distribution && python3 bench/distribution.py",
+    "bundle:distribution:stage": "npm run build:distribution && node bench/staging/build.js --distribution",
     "build:distribution": "bash tools/json.sh --fused-distribution-hybrid && bash tools/json.sh --fused-separate-hybrid",
     "bundle:distribution": "npm run build:distribution && wrangler deploy --config examples/distribution/wrangler.jsonc --dry-run --outdir ../../dist/distribution",
     "test:distribution": "npm run build:distribution && node --test test/distribution.test.js",

@@ -1,3 +1,4 @@
+import { distributions } from "../distribution/fixtures.js";
 import { variableWords } from "./text.js";
 
 function sizeLabel(blocks) {
@@ -99,6 +100,7 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--distribution")) return distributions();
   if (args.includes("--bodies")) return runtimeInputs([1, 4, 64]);
   if (args.includes("--pixels") || args.includes("--transport")) return runtimeInputs().filter(input => input.path === "/rgba");
   if (["--runtime", "--fusion", "--handoff", "--adaptive"].some(flag => args.includes(flag))) return runtimeInputs();
