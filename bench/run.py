@@ -62,7 +62,7 @@ def config(name, suite=SUITE):
         entry = root / f"examples/{example}/worker.js"
     elif suite == "lowering":
         entry = ROOT / ("bench/events/hono-stats.js" if name == "hono-stats" else "examples/reports/worker.js")
-    elif suite in ("boundary", "parsers"):
+    elif suite in ("boundary", "parsers", "handoff"):
         entry = OUT / suite / f"{name}.js"
     elif suite == "large":
         entry = ROOT / f"bench/lookup/{name}.js"
@@ -106,6 +106,11 @@ def config(name, suite=SUITE):
     if suite == "boundary":
         main = "bench/events/transport.js"
         wasm = ["reports"]
+
+    if suite == "handoff":
+        main = str(entry.relative_to(ROOT))
+        if not name.startswith("js-"):
+            wasm = ["fused-hybrid"]
 
     if suite == "parsers":
         main = "examples/rason/worker.js"
