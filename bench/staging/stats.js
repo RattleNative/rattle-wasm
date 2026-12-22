@@ -1,3 +1,4 @@
+import { groupInputs } from "../groups/fixtures.js";
 import { distributions } from "../distribution/fixtures.js";
 import { variableWords } from "./text.js";
 
@@ -100,6 +101,7 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--groups")) return groupInputs();
   if (args.includes("--distribution")) return distributions();
   if (args.includes("--bodies")) return runtimeInputs([1, 4, 64]);
   if (args.includes("--pixels") || args.includes("--transport")) return runtimeInputs().filter(input => input.path === "/rgba");

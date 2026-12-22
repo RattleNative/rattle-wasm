@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { createTestHarness } from "wrangler";
+import { groupInputs } from "../bench/groups/fixtures.js";
+import hono from "../bench/groups/hono.js";
+import { sizes } from "../bench/groups/limits.js";
+import { selectInputs } from "../bench/staging/stats.js";
+import { selectedVariants } from "../bench/staging/variants.js";
+import { groupRoutes, groupedWorker, groupWindow } from "../examples/groups/http.js";
+import { transferReader } from "./transfer-reader.js";
+
+const load = name => new WebAssembly.Module(readFileSync("build/" + name + ".wasm"));
+const latency = groupedWorker(load("grouped-latency"), ["latency"]);
+const modules = ["groups-combined", "groups-separate"].map(load);
+const apps = modules.map(module => groupedWorker(module, sizes.map(n => "g" + n)));
+
+async function post(app, path, body, status = 200) {
+  const response = await app.request(path, { method: "POST", body });
+  assert.equal(response.status, status);
+  return response.text();
+}
+
+test("compiled ranges preserve order, empty groups, endpoints, and wide sums", async () => {
+  const row = duration_ms => JSON.stringify({ cached: false, status: 200, duration_ms });
+  const lines = [row(0), row(9), row(10), row(99), row(1000), row(4294967295), row(4294967295),
+    row(4294967296), row(10.25), row(11) + "!", "", "null", row(100).replace("false", "true"),
+    row(10).replace("cached", "c\\u0061ched"), '{"status":200,"cached":false}'];
+  const actual = JSON.parse(await post(latency, "/latency", lines.join("\r\n")));
+  assert.deepEqual(actual, { records: lines.length, groups: [
+    { lo: 0, hi: 9, count: 2, sum: 9, min: 0, max: 9 },
+    { lo: 10, hi: 99, count: 3, sum: 119, min: 10, max: 99 },
+    { lo: 100, hi: 999, count: 0, sum: 0, min: null, max: null },
+    { lo: 1000, hi: 4294967295, count: 3, sum: 8589935590, min: 1000, max: 4294967295 },
+  ] });
+  const empty = JSON.parse(await post(latency, "/latency", null));
+  assert.equal(empty.records, 0);
+  assert.ok(empty.groups.every(g => g.count === 0 && g.min === null && g.max === null));
+});
+
+test("both Wasm strategies copy each input byte once, including the final partial window", async t => {
+  const set = Uint8Array.prototype.set;
+  let written = 0;
+  t.mock.method(Uint8Array.prototype, "set", function (bytes, offset) {
+    if (this.buffer.byteLength === 65536 && this.byteOffset === 32768 + 576) written += bytes.length;
+    return set.call(this, bytes, offset);
+  });
+  for (const [i, module] of modules.entries()) {
+    const api = new WebAssembly.Instance(module).exports;
+    assert.deepEqual(WebAssembly.Module.imports(module), []);
+    assert.equal(api.memory.buffer.byteLength, 65536);
+    for (const fixture of groupInputs()) {
+      const { path, body, expected } = fixture;
+      const key = "akashi::" + path.slice(1) + "::";
+      assert.equal(Object.hasOwn(api, key + "single"), i === 1);
+      assert.equal(Object.hasOwn(api, key + "aggregate"), i === 0);
+      written = 0;
+      assert.equal(await post(apps[i], path, body), expected);
+      assert.equal(written, body.length);
+    }
+  }
+});
+
+test("overlapping reports remain independent across concurrent BYOB transfers", async () => {
+  for (const app of [...apps, hono]) {
+    await Promise.all([...groupInputs(16), ...groupInputs(1024)].map(async ({ path, body, expected }) => {
+      const req = new Request("https://example.org" + path, { method: "POST" });
+      const stream = transferReader(Buffer.from(body));
+      Object.defineProperty(req, "body", { value: stream });
+      assert.equal(await (await app.fetch(req)).text(), expected);
+      assert.equal(stream.released, true);
+    }));
+  }
+});
+
+test("line limits include CR and handle EOF at the exact boundary", async () => {
+  const longest = " ".repeat(groupWindow - 1);
+  for (const suffix of ["", "\n"]) {
+    assert.equal(JSON.parse(await post(latency, "/latency", longest + suffix)).records, 1);
+  }
+  assert.equal(await post(latency, "/latency", "{}\n" + longest + "\r\n", 413), "");
+  assert.equal(await post(latency, "/latency", longest + " ", 413), "");
+});
+
+test("sums above the safe integer limit are serialized as exact decimal digits", async () => {
+  const app = groupRoutes([["wide", {
+    ranges: [[0, 1]],
+    reduce(_, totals) {
+      totals[0].sum = 9007199254740993n;
+      return 1;
+    },
+  }]]);
+  assert.match(await post(app, "/wide", "{}"), /"sum":9007199254740993,/);
+});
+
+test("reversed and oversized range declarations fail at compile time", t => {
+  const dir = mkdtempSync(join(tmpdir(), "rattle-groups-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "invalid.rt");
+  for (const ranges of ["5..=4", Array(17).fill("1..=1").join(",")]) {
+    writeFileSync(file, '#![dialect(Rattle)]\ncrate::event_schema!(b"ok" == true, stats b"ms" by [' + ranges + ']);\n');
+    const result = spawnSync("bash", ["tools/json.sh", "--groups-hybrid", join(dir, "invalid.wasm"), file],
+      { encoding: "utf8" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /check_ranges/);
+  }
+});
+
+test("workerd rejects a late oversized row and can reuse the instance", async t => {
+  const server = createTestHarness({ workers: [{ configPath: "./examples/groups/wrangler.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  const send = body => fetch(new URL("/latency", url), { method: "POST", body });
+  const first = '{"cached":false,"status":200,"duration_ms":99}\n';
+  assert.equal((await send(first.repeat(3000) + " ".repeat(groupWindow))).status, 413);
+  assert.equal((await (await send(first)).json()).groups[1].sum, 99);
+});
+
+test("staging distinguishes group counts without pooling unrelated sizes", () => {
+  const flag = "--groups";
+  const variants = selectedVariants([flag]);
+  assert.deepEqual(variants, ["hono", "separate", "combined"]);
+  const fixtures = selectInputs([flag]);
+  assert.equal(new Set(fixtures.map(f => f.expected.length)).size, 4);
+  const samples = variants.flatMap((variant, i) => fixtures.map(({ label }, index) => ({
+    variant, label, index, cpu: i, wall: 5, ms: 10, phase: "timed", ok: true, outcome: "ok",
+  })));
+  const output = execFileSync(process.execPath, ["bench/staging/report.js", flag, "-"], {
+    input: JSON.stringify({ clients: 1, rounds: 1, samples }), encoding: "utf8",
+  });
+  assert.match(output, /16-groups-256KiB combined/);
+  assert.doesNotMatch(output, /NaN|1 MiB/);
+});

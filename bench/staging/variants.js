@@ -17,7 +17,7 @@ export function variants(endpoints) {
 }
 
 export function selectedVariants(args) {
-  if (args.includes("--distribution")) return ["hono", "separate", "combined"];
+  if (args.includes("--groups") || args.includes("--distribution")) return ["hono", "separate", "combined"];
   if (args.includes("--bodies")) return ["stream", "buffered"];
   if (args.includes("--transport")) return ["hono", "direct", "aligned"];
   if (args.includes("--pixels")) return ["packed", "scalar", "simd"];
