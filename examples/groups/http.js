@@ -60,13 +60,8 @@ export function groupRoutes(reports) {
       const request = c.req.raw;
       const totals = ranges.map(([lo, hi]) => ({ lo, hi, count: 0, sum: 0n, min: null, max: null }));
       let records = 0;
-      const tail = await readWindows(request.body, groupWindow, block => {
-        const consumed = block.lastIndexOf(10) + 1;
-        if (consumed) records += reduce(block.subarray(0, consumed), totals);
-        return consumed;
-      }, { windowsPerRead: 4, lengthHint: request.headers.get("Content-Length") });
-      if (!tail) return new Response(null, { status: 413 });
-      if (tail.length) records += reduce(tail, totals);
+      const ok = await readGroupRows(request, bytes => { records += reduce(bytes, totals); });
+      if (!ok) return new Response(null, { status: 413 });
       // Emit exact integer tokens even when a sum exceeds Number.MAX_SAFE_INTEGER.
       const groups = totals.map(({ lo, hi, count, sum, min, max }) =>
         `{"lo":${lo},"hi":${hi},"count":${count},"sum":${sum},"min":${min},"max":${max}}`);
@@ -74,4 +69,15 @@ export function groupRoutes(reports) {
     });
   }
   return app;
+}
+
+export async function readGroupRows(request, consume) {
+  const tail = await readWindows(request.body, groupWindow, block => {
+    const consumed = block.lastIndexOf(10) + 1;
+    if (consumed) consume(block.subarray(0, consumed));
+    return consumed;
+  }, { windowsPerRead: 4, lengthHint: request.headers.get("Content-Length") });
+  if (!tail) return false;
+  if (tail.length) consume(tail);
+  return true;
 }
