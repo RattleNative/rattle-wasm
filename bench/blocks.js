@@ -6,7 +6,8 @@ import { bindBytes } from "../examples/bytes.js";
 import { bindEvents, bindReport } from "../examples/events/binding.js";
 import { statsInputs, nestedInputs } from "./staging/stats.js";
 
-const parsers = process.argv.includes("--parsers");
+const rason = process.argv.includes("--rason");
+const parsers = rason || process.argv.includes("--parsers");
 const warmup = parsers ? 6 : 4;
 const rounds = parsers ? 18 : 16;
 const report = {
@@ -82,6 +83,11 @@ const scanners = parsers ? {
   before: bindEvents(load("blocks/reports")).schema("latency").aggregate,
   after: bindEvents(load("reports")).schema("latency").aggregate,
 };
+if (rason) {
+  for (const mode of ["cache", "numbers", "both"]) {
+    scanners[mode] = bindReport(load("rason-" + mode), "latency", "rason").aggregate;
+  }
+}
 const score = x => x.records + x.matched + x.count + x.sum + x.min + x.max;
 for (const { label, body, expected } of [statsInputs[0], nestedInputs[0]]) {
   measure(label, Buffer.from(body), scanners, JSON.parse(expected), score);
@@ -102,4 +108,17 @@ if (parsers) {
       { records, matched: records, count: records, sum: records * 7, min: 7, max: 7 }, score);
   }
 }
-writeFileSync(parsers ? "build/parsers.json" : "build/blocks.json", JSON.stringify(report, null, 2) + "\n");
+if (rason) {
+  const numbers = Array.from({ length: 128 }, (_, i) => i);
+  for (const [label, values] of [
+    ["late fallback", [...numbers, false]],
+    ["decimals", numbers.map(n => n + 0.5)],
+  ]) {
+    const line = JSON.stringify({ x: values, cached: false, status: 200, duration_ms: 7 }) + "\n";
+    const records = Math.floor(16384 / line.length);
+    measure(label, Buffer.from(line.repeat(records)), scanners,
+      { records, matched: records, count: records, sum: records * 7, min: 7, max: 7 }, score);
+  }
+}
+const output = rason ? "rason" : parsers ? "parsers" : "blocks";
+writeFileSync("build/" + output + ".json", JSON.stringify(report, null, 2) + "\n");

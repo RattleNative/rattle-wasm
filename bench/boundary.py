@@ -53,12 +53,25 @@ console.log(JSON.stringify([statsInputs[0].body, nestedInputs[0].body]));
             yield label, body, result
 
 
+def rason_fixtures():
+    # Use complete 1 MiB uploads to amortize the HTTP overhead.
+    for label, body, expected in fixtures():
+        if len(body) == 1048576:
+            yield label, body, expected
+    for label, tail in [("numbers", []), ("late fallback", [False])]:
+        row = dict(x=list(range(128)) + tail, cached=False, status=200, duration_ms=7)
+        line = json.dumps(row, separators=(",", ":")).encode().ljust(511) + b"\n"
+        assert len(line) == 512
+        count = 1048576 // len(line)
+        yield label, line * count, dict(records=count, matched=count, count=count, sum=count * 7, min=7, max=7)
+
+
 def parser_workers(variants):
     target = OUT / "parsers"
     target.mkdir(exist_ok=True)
     configs = {}
     for name in variants:
-        namespace = "rason" if name == "rason" else "akashi"
+        namespace = "rason" if name.startswith("rason") else "akashi"
         (target / f"{name}.js").write_text(f'''
 import module from "../../build/{name}.wasm";
 import {{ latencyWorker }} from "../../examples/rason/http.js";
@@ -109,12 +122,15 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--lowering", action="store_true", help="Compare Wasm backends with Hono JS")
     group.add_argument("--parsers", action="store_true", help="Compare Rason Direct and both Akashi scanners")
+    group.add_argument("--rason", action="store_true", help="Isolate header reuse and integer array skipping")
     args = parser.parse_args()
-    if args.parsers:
+    if args.parsers or args.rason:
         variants = ["latency", "latency-generic", "rason"]
+        if args.rason:
+            variants.extend(["rason-cache", "rason-numbers", "rason-both"])
         configs = parser_workers(variants)
         baseline = (OUT / "rason.revision").read_text().strip()
-        output = OUT / "parsers-http.json"
+        output = OUT / ("rason-http.json" if args.rason else "parsers-http.json")
     elif args.lowering:
         variants = ["reports-before", "reports", "hono-stats"]
         configs = {name: config(name, "lowering") for name in variants}
@@ -126,7 +142,7 @@ def main():
         baseline = BASE
         output = OUT / "boundary-http.json"
     cases = []
-    for label, body, expected in fixtures():
+    for label, body, expected in (rason_fixtures() if args.rason else fixtures()):
         requests = 32 if len(body) > 16384 else 512
         framed = dict(records=expected["records"], matched=0, count=0, sum=0, min=None, max=None)
         runs = {name: [] for name in variants}
