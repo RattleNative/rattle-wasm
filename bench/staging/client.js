@@ -32,9 +32,12 @@ export async function measure(endpoints, key, { rounds = variants(endpoints).len
     const ms = performance.now() - start;
     const [ray, colo] = (response.headers.get("cf-ray") ?? "").split("-");
     const first = response.headers.get("X-Stage-First");
-    const ok = response.status === input.status && body === input.expected && ["0", "1"].includes(first);
+    const width = order.includes("adaptive") ? Number(response.headers.get("X-Stage-Width")) : undefined;
+    const validWidth = width === undefined || (variant === "adaptive" ? [1, 2].includes(width)
+      : width === (variant === "single" ? 1 : 2));
+    const ok = validWidth && response.status === input.status && body === input.expected && ["0", "1"].includes(first);
     samples.push({ variant, label: input.label, phase, index, ms: +ms.toFixed(3),
-      status: response.status, ok, first: first === "1", ray, colo });
+      status: response.status, ok, first: first === "1", ray, colo, width });
     if (!ok && phase !== "timed") throw new Error(`${variant} ${input.label} returned ${response.status}`);
   }
 

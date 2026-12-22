@@ -20,7 +20,7 @@ const names = selectedVariants(process.argv);
 const large = new Set(fixtures.filter(f => Buffer.byteLength(f.body) === 1048576).map(f => f.label));
 const pooled = [];
 const windows = [];
-for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
@@ -30,13 +30,13 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
       for (const { label, count, meanUs } of sampledCpu(rows, fixtures)) {
         console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
       }
-      if (names.includes("quad") && windows.length) {
+      if (names.includes("single") && windows.length) {
         for (const { clients, group } of samplesByRun(rows, windows)) {
           console.log(variant, clients, "clients", group.length, "samples, memory MiB", memoryMiB(group));
         }
       }
       const starts = rows.filter(r => r.startupCpuTimeUs > 0);
-      if (names.includes("standard") || names.includes("fused") || names.includes("quad")) {
+      if (names.includes("standard") || names.includes("fused") || names.includes("single")) {
         for (const { label, group } of sampleGroups(rows, fixtures)) {
           console.log(variant, label, group.length, "samples, memory MiB", memoryMiB(group));
         }
@@ -49,6 +49,13 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
   const { clients, rounds, samples } = data;
   windows.push({ clients, started: data.started, ended: data.ended });
   if (samples.some(r => !r.ok || r.outcome !== "ok")) throw new Error("Unexpected response or outcome");
+  if (names.includes("adaptive")) {
+    for (const sample of samples) {
+      const allowed = sample.variant === "double" ? [2]
+        : sample.variant === "adaptive" && large.has(sample.label) ? [1, 2] : [1];
+      if (!allowed.includes(sample.width)) throw new Error("Unexpected read width");
+    }
+  }
   const timed = samples.filter(r => r.phase === "timed");
   if (timed.length !== fixtures.length * names.length * clients * rounds ||
       new Set(timed.map(r => r.variant + ":" + r.index)).size !== timed.length) {
@@ -59,6 +66,9 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
     for (const variant of names) {
       const rows = timed.filter(r => r.label === label && r.variant === variant);
       if (rows.length !== clients * rounds) throw new Error("Incomplete sample group");
+      if (variant === "adaptive") {
+        console.log(label, "adaptive double", rows.filter(r => r.width === 2).length, "of", rows.length);
+      }
       const avg = rows.reduce((n, r) => n + r.cpu, 0) / rows.length;
       console.log(label, variant, ...["ms", "cpu", "wall"].map(k => percentiles(rows, k).join("/")),
         "mean CPU", avg.toFixed(2), "first", rows.filter(r => r.first).length);

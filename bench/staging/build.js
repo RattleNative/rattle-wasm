@@ -13,7 +13,10 @@ let entries = process.argv.includes("--stats")
   ? [["hono", "bench/events/hono-stats.js"], ["wasm", "examples/reports/worker.js"]]
   : [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]];
 
-if (process.argv.includes("--handoff")) {
+const adaptive = process.argv.includes("--adaptive");
+if (adaptive) {
+  entries = [["single", 1], ["double", 2], ["adaptive", "adaptive"]];
+} else if (process.argv.includes("--handoff")) {
   entries = [["single", 1], ["double", 2], ["quad", 4]];
 } else if (process.argv.includes("--fusion")) {
   entries = [["split", "runtime"], ["fused", "examples/fused/worker.js"]];
@@ -45,7 +48,11 @@ for (const [variant, entry] of entries) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
-  const handler = typeof entry === "number" ? `
+  const handler = adaptive ? `
+    import module from "../../../../build/fused-hybrid.wasm";
+    import { observedWorker } from "../../../../bench/staging/adaptive.js";
+    const worker = observedWorker(module, ${JSON.stringify(entry)});
+  ` : typeof entry === "number" ? `
     import module from "../../../../build/fused-hybrid.wasm";
     import { fusedWorker } from "../../../../examples/fused/http.js";
     const worker = fusedWorker(module, { windowsPerRead: ${entry} });

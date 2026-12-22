@@ -187,3 +187,30 @@ test("Analytics samples require a unique client run at UTC second precision", ()
   assert.throws(() => samplesByRun(rows, runs.slice(0, 1)), /Ambiguous/);
   assert.throws(() => samplesByRun(rows, [...runs, runs[0]]), /Ambiguous/);
 });
+
+test("adaptive staging records selected widths and rejects missing or inconsistent decisions", async t => {
+  const fixtures = selectInputs(["--adaptive"]);
+  const endpoints = { single: "https://single", double: "https://double", adaptive: "https://adaptive" };
+  assert.deepEqual(variants(endpoints), selectedVariants(["--adaptive"]));
+  assert.throws(() => variants({ ...endpoints, quad: "" }), /complete/);
+  let missing = false;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const large = Buffer.byteLength(init.body) === 1048576;
+    const input = fixtures.find(f => f.path === url.pathname && Buffer.byteLength(f.body) === Buffer.byteLength(init.body));
+    const width = url.hostname === "double" || (url.hostname === "adaptive" && large) ? 2 : 1;
+    const response = new Response(input.expected, { headers: { "X-Stage-First": "0" } });
+    if (!missing) response.headers.set("X-Stage-Width", String(width));
+    return response;
+  });
+  const run = await measure(endpoints, "test", { fixtures, clients: 1, rounds: 1 });
+  for (const sample of run.samples) Object.assign(sample, { cpu: 1, wall: 2, outcome: "ok" });
+  const report = () => execFileSync(process.execPath, ["bench/staging/report.js", "--adaptive", "-"], {
+    input: JSON.stringify(run), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
+  });
+  assert.match(report(), /stats-1MiB adaptive double 1 of 1/);
+  assert.match(report(), /words-16KiB adaptive double 0 of 1/);
+  run.samples.find(s => s.variant === "adaptive" && s.label === "stats-16KiB").width = 2;
+  assert.throws(report, /Unexpected read width/);
+  missing = true;
+  await assert.rejects(measure(endpoints, "test", { fixtures }), /single stats-16KiB/);
+});
