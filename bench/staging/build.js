@@ -16,7 +16,10 @@ let entries = process.argv.includes("--stats")
 const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
-if (bodies) {
+const probe = process.argv.includes("--byob");
+if (probe) {
+  entries = [["probe", "bench/byob/worker.js"]];
+} else if (bodies) {
   entries = [["stream", false], ["buffered", true]];
 } else if (transport) {
   entries = [["hono", "byob"], ["direct", "byob"], ["aligned", "aligned"]];
@@ -111,9 +114,9 @@ for (const [variant, entry] of entries) {
   writeFileSync(config, JSON.stringify(worker));
   execFileSync("cf", ["deploy", "--prebuilt", "--dry-run"], { cwd: dir, stdio: "inherit" });
 }
-for (const file of ["run", "collect", "metrics"]) {
+for (const file of probe ? ["run"] : ["run", "collect", "metrics"]) {
   buildSync({
-    entryPoints: [`bench/staging/${file}.js`],
+    entryPoints: [probe ? "bench/byob/run.js" : `bench/staging/${file}.js`],
     bundle: true, platform: "node", format: "esm", outfile: resolve(root, file + ".mjs"),
   });
 }

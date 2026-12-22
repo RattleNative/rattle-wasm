@@ -1,0 +1,6 @@
+{
+  "name": "rattle-byob-loopback",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false
+}
