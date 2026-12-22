@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createTestHarness } from "wrangler";
 import { bindReport, bodyLimit } from "../examples/events/binding.js";
+import { latencyWorker } from "../examples/rason/http.js";
 import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
 
 const parsers = ["latency", "latency-generic", "rason"].map(name => {
@@ -43,7 +44,11 @@ test("Direct validates skipped fields and matches duplicate, numeric, escape, an
     [row.replace(":7", ":-0"), true, empty],
     [row.replace(":7", ":7.0"), true, empty],
     [row.replace(":7", ":7e0"), true, empty],
+    [row.replace(":7", ":4294967295"), true,
+      { ...hit, sum: 4294967295, min: 4294967295, max: 4294967295 }],
     [row.replace(":7", ":4294967296"), true, empty],
+    ...[63, 64].map(n => ['{' + fields + ',"x":' + '{"x":'.repeat(n) + "0" + "}".repeat(n) + '}',
+      n === 63, n === 63 ? hit : empty]),
     ...[63, 64].map(n => ['{' + fields + ',"x":' + "[".repeat(n) + "0" + "]".repeat(n) + '}',
       n === 63, n === 63 ? hit : empty]),
   ]) {
@@ -99,6 +104,26 @@ test("prefix windows retain partial records and arena storage is reusable", () =
   }
   const large = Buffer.from('{' + fields + ',"' + "\\u0078".repeat(5300) + '":0}');
   for (let i = 0; i < 32; i++) assert.deepEqual(parsers[2].aggregate(large), hit);
+});
+
+test("the Worker accepts a full line when LF arrives in the next chunk", async () => {
+  const module = new WebAssembly.Module(readFileSync("build/rason.wasm"));
+  const worker = latencyWorker(module, "rason");
+  const path = "https://example.test/http/latency";
+  assert.equal((await worker.fetch(new Request(path + "/"))).status, 404);
+  const get = await worker.fetch(new Request(path));
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.get("Allow"), "POST");
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(Buffer.from(row.padEnd(bodyLimit)));
+      controller.enqueue(Buffer.from("\n" + row));
+      controller.close();
+    },
+  });
+  const response = await worker.fetch(new Request(path, { method: "POST", body, duplex: "half" }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ...hit, records: 2, matched: 2, count: 2, sum: 14 });
 });
 
 test("workerd streams concurrent Rason reports and enforces the shared per-line limit", async t => {
