@@ -6,7 +6,11 @@ import { bindReport, bodyLimit } from "../examples/events/binding.js";
 import { latencyWorker } from "../examples/rason/http.js";
 import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
 
-const parsers = ["latency", "latency-generic", "rason", "rason-cache", "rason-numbers", "rason-both", "rason-small", "rason-mixed"].map(name => {
+const modules = [
+  "latency", "latency-generic", "rason", "rason-cache", "rason-numbers",
+  "rason-both", "rason-small", "rason-mixed",
+];
+const parsers = modules.map(name => {
   const module = new WebAssembly.Module(readFileSync("build/" + name + ".wasm"));
   const rason = name.startsWith("rason");
   assert.deepEqual(WebAssembly.Module.imports(module), []);
@@ -18,6 +22,7 @@ const parsers = ["latency", "latency-generic", "rason", "rason-cache", "rason-nu
   const report = bindReport(module, "latency", rason ? "rason" : "akashi");
   assert.equal(report.capacity, bodyLimit);
   return {
+    name,
     ...report,
     valid(input) {
       new Uint8Array(view.buffer, base + 32).set(input);
@@ -29,6 +34,8 @@ const parsers = ["latency", "latency-generic", "rason", "rason-cache", "rason-nu
   };
 });
 
+const direct = parsers.find(parser => parser.name === "rason");
+const mixedReport = parsers.find(parser => parser.name === "rason-mixed");
 const empty = { records: 1, matched: 0, count: 0, sum: 0, min: null, max: null };
 const hit = { records: 1, matched: 1, count: 1, sum: 7, min: 7, max: 7 };
 const fields = '"cached":false,"status":200,"duration_ms":7';
@@ -185,14 +192,13 @@ test("integer arrays reject empty elements and leading zeros at every SIMD offse
 });
 
 test("signed decimals, exponents, and mixed runs resume only at a validated separator", t => {
-  const mixed = parsers.at(-1);
   let cases = 0;
   function check(body, valid) {
     for (const text of ['{"x":[' + body + '],' + fields + '}', '{' + fields + ',"x":[' + body + ']}']) {
       const input = Buffer.from(text);
       const expected = valid ? hit : empty;
-      assert.deepEqual(parsers[2].aggregate(input), expected, text);
-      assert.deepEqual(mixed.aggregate(input), expected, text);
+      assert.deepEqual(direct.aggregate(input), expected, text);
+      assert.deepEqual(mixedReport.aggregate(input), expected, text);
       cases++;
     }
   }
@@ -224,6 +230,24 @@ test("signed decimals, exponents, and mixed runs resume only at a validated sepa
     check("0.1,".repeat(8000) + tail + " ".repeat(36), false);
   }
   t.diagnostic("Mixed cases checked " + cases);
+});
+
+test("mixed array byte edits agree with the original decoder across multiple vector blocks", t => {
+  const run = "-0.01,9.843,23,-5,".repeat(3);
+  const text = '{"x":[' + run + 'true,null,"z,]",[0.1],{"k":1},' + run + '5e-7,-2.4],' + fields + '}';
+  const bytes = Buffer.from(text);
+  const end = text.indexOf('],"cached"');
+  let checked = 0;
+  for (let i = text.indexOf("["); i <= end; i++) {
+    const original = bytes[i];
+    for (let value = 0; value < 256; value++) {
+      bytes[i] = value;
+      assert.deepEqual(mixedReport.aggregate(bytes), direct.aggregate(bytes), "offset " + i + " byte " + value);
+      checked++;
+    }
+    bytes[i] = original;
+  }
+  t.diagnostic("Mixed byte edits checked " + checked);
 });
 
 test("the Worker accepts a full line when LF arrives in the next chunk", async () => {
