@@ -10,6 +10,8 @@
 
 Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Six [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), [JSON validator](examples/json/README.md), [event processor](examples/events/README.md), and [reports Worker](examples/reports/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
 
+The [Rason Direct Worker](examples/rason/README.md) uses an optional scratch arena. The [three-way parser comparison](bench/parsers.md) measures its CPU and memory costs against both Akashi report scanners.
+
 See [Cloudflare Workers runtime considerations](WORKERS.md) for module loading, request isolation, memory limits, and production measurements.
 
 ## Quick start
@@ -35,14 +37,14 @@ JS
 ```
 
 ```text
-rattle-wasm [--optimize] [--memory|--compact] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]
+rattle-wasm [--optimize] [--memory|--compact|--arena] ROOT.rt CRATE OUTPUT.wasm ITEM [ITEM...]
 ```
 
 The arguments are the crate root, crate name, output path, and one or more item paths. Use `module::function` for nested items. Export names include the crate prefix. The compiler leaves the corresponding `.mir` and `.wat` beside the output.
 
 Place `--optimize` first to run Binaryen on the assembled module. This adds build time and can reduce both module size and lookup time. The retained WAT shows the backend output before this step. The direct router enables it by default. The three standalone examples use the backend output directly.
 
-[SDK setup](tools/setup.sh) packages the frontend, core MIR, core and std interfaces, MIR backend, WABT, and Binaryen in `build/sdk/`. Copy the whole directory to a compatible Linux host with Bash, GNU tools, and Node.js. Running the SDK requires no Rattle checkout, node_modules, Akashi, Rust, or Bazel. Set `RATTLE_WASM_SDK` to reuse an existing SDK with [the wrapper](tools/rt2wasm.sh). Run `npm run sdk` again after switching Rattle versions.
+[SDK setup](tools/setup.sh) packages the frontend, core, std, alloc, and arena MIR, core and std interfaces, MIR backend, WABT, and Binaryen in `build/sdk/`. Copy the whole directory to a compatible Linux host with Bash, GNU tools, and Node.js. Running the SDK requires no Rattle checkout, node_modules, Akashi, Rust, or Bazel. Set `RATTLE_WASM_SDK` to reuse an existing SDK with [the wrapper](tools/rt2wasm.sh). Run `npm run sdk` again after switching Rattle versions.
 
 ## Scope
 
@@ -52,7 +54,7 @@ The scalar backend supports `bool`, `u8`, `u16`, and `u32` as Wasm i32 values. U
 
 Use [the memory ABI](examples/router/README.md#memory-abi) for functions that work with slices or return multiple fields. The public ABI passes addresses. Internally, the compiler keeps scalars in Wasm locals and passes eligible aggregates of up to six aligned 64-bit words as multiple Wasm values. It can also keep byte arrays of length 1, 2, 4, or 8 in a single word, read little-endian unsigned integers, and lower overlapping and nonoverlapping byte copies to `memory.copy`. A call to `core::panicking::abort` traps without printing a native diagnostic. Other layouts and addressable storage still use linear memory. Within a straight-line sequence, the backend reuses proven unsigned bounds to skip redundant masks and wasm32 pointer checks. Wasm still checks the memory access itself.
 
-The memory backend also supports repeated byte arrays, strict unsigned shifts, alignment queries, and counting set bits or trailing zeros in a u64. Its byte SIMD subset covers 16, 32, and 64 lanes with array conversion, splat, bitwise OR, unsigned greater-than-or-equal, equality, and bitmask extraction. The compiler keeps these vectors, their masks, and matching byte arrays in one to four Wasm `v128` locals. Calls can pass and return those values directly. The external ABI still uses addresses. Modules that use this lowering require a runtime with Wasm SIMD support.
+The memory backend also supports repeated byte arrays, strict unsigned shifts, alignment queries, and counting set bits or trailing zeros in a u64. Its byte SIMD subset covers 16, 32, and 64 lanes with array conversion, splat, bitwise operations, signed and unsigned byte comparisons, and bitmask extraction. The compiler keeps these vectors, their masks, and matching byte arrays in one to four Wasm `v128` locals. Calls can pass and return those values directly. The external ABI still uses addresses. Modules that use this lowering require a runtime with Wasm SIMD support.
 
 **Proof boundary.** The MIR emitted by `rattle mir` has no attached proof. Rattle's [backend theorem](https://github.com/relationalproof/rattle/blob/5584ef617bb750a2ec46247d2822e75f1314264c/rattle/compiler/backend/refinement/README.md) covers its x86-64 Linux model. It does not cover this backend, the Rust compatibility build, or the JavaScript ABI. The status example has separate source contracts and an [AnTT proof script](examples/status/proofs/Lib.antt).
 
@@ -72,7 +74,7 @@ The [SIMD word counter](bench/blocks.md) processed 16 KiB 13.15× faster than th
 
 ## Direct router Worker
 
-The [memory backend](backend/memory.rt) supports a subset of MIR with slices, aggregate layouts, enum tags, statically resolved trait calls, and byte comparisons. Pass `--compact` (one initial page) or `--memory` (two initial pages) before the crate root to select the [address-based ABI](examples/router/README.md#memory-abi). This preserves 64-bit Rattle layouts in wasm32 linear memory. The default scalar ABI is unchanged.
+The [memory backend](backend/memory.rt) supports a subset of MIR with slices, aggregate layouts, enum tags, statically resolved trait calls, and byte comparisons. Pass `--compact` (one initial page) or `--memory` (two initial pages) before the crate root to select the [address-based ABI](examples/router/README.md#memory-abi). This preserves 64-bit Rattle layouts in wasm32 linear memory. The [optional `--arena` profile](examples/rason/README.md#scratch-allocation) uses three pages for functions that need per-call allocation. The default scalar ABI is unchanged.
 
 With [Akashi](https://github.com/relationalproof/akashi/tree/74d79b03fa2d20912eece099c9df1e67c092145b) at `../hono` or `$AKASHI`, run the following after SDK setup.
 
@@ -174,6 +176,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | Command | Coverage |
 | --- | --- |
 | `npm run test:core` | All 65,536 u16 inputs in both ABIs, slice traversal and comparison, pointer checks, SDK relocation, compiler mismatch, and output preservation on errors. |
+| `npm run test:rason` | [Rason Direct and both Akashi report scanners](examples/rason/README.md) with local workerd tests. Requires Rason and Akashi. |
 | `npm run test:examples:wasm` | Standalone Workers in workerd, plus agreement across the two memory profiles. |
 | `npm run test:examples` | Adds native Rattle comparisons for all three examples. Requires the Rattle build tree. |
 | `npm run bench:lowering` | [Compare address checks and multi-value returns](bench/lowering.md) across reports, routing, and three standalone examples. Requires Akashi and Git history containing `f569cd3`. |
