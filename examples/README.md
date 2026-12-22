@@ -43,6 +43,24 @@ printf 'hello world\n' | curl --data-binary @- http://localhost:8787/
 # {"lines":1,"words":2,"bytes":12}
 ```
 
+### Streaming word count
+
+For longer uploads use the separate [streaming entry point](words/stream-worker.js). It accepts POST with the same counting rules and response as the bounded Worker. It imposes no application-level total byte limit. A word can span multiple reads. The [adapter](words/stream.js) keeps only counters and a boundary bit between blocks, plus a 32,728-byte request buffer for byte streams. The Wasm page stays fixed at 64 KiB. The original Worker still returns 413 above its input limit.
+
+```sh
+npm run bundle:words:stream
+npx wrangler dev --local --config examples/words/wrangler.stream.jsonc
+```
+
+From another terminal, send a single word that spans many windows.
+
+```sh
+head -c 1048576 /dev/zero | tr '\000' x | curl --data-binary @- http://localhost:8787/
+# {"lines":0,"words":1,"bytes":1048576}
+```
+
+The [local benchmark](../bench/scan.md) compares two readers with the same Wasm binary and includes a Hono control using the same window size.
+
 ### Grayscale
 
 Start `npm run dev:example -- grayscale`. The [Worker](grayscale/worker.js) accepts a POST body containing up to 65,496 bytes of raw RGBA pixels, four bytes per pixel in red, green, blue, alpha order. Decode PNG or JPEG files before sending pixels. The result is an application/octet-stream response with the same length and alpha bytes. A partial pixel returns 400 before any mutation.
@@ -56,7 +74,7 @@ The Rattle loop rounds the weighted sum of red, green, and blue using integer we
 
 ## Memory and request lifetime
 
-Both POST examples enforce their byte limit while [reading the body](../worker/body.js). Oversized requests return 413. Each module instance reserves 24 bytes for the result and 16 bytes for a slice descriptor. The [binding](bytes.js) writes the input after these fields. The compact module exposes its host offset through `__input_base`. The standard memory profile starts host storage at byte 65,536.
+The bounded word counter and grayscale Worker enforce their byte limits while [reading the body](../worker/body.js). Oversized requests return 413. Each module instance reserves 24 bytes for the result and 16 bytes for a slice descriptor. The [binding](bytes.js) writes the input after these fields. The compact module exposes its host offset through `__input_base`. The standard memory profile starts host storage at byte 65,536.
 
 The [POST handler](post.js) finishes asynchronous input reads before accessing Wasm. All subsequent operations run synchronously. The grayscale Worker hands the exact Wasm view directly to the response constructor. [Fetch copies the bytes](https://fetch.spec.whatwg.org/#concept-bodyinit-extract) synchronously, so the Worker can reuse the buffer without a separate JavaScript snapshot. Other HTTP methods return 405 with the supported method in the Allow header.
 

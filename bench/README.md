@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [streaming comparison](scan.md) isolates reader overhead, SIMD word counting, trailing JSON whitespace, and host copies with matched Hono controls.
+
 The [hybrid reports comparison](hybrid.md) pairs Akashi field matching with the Rason SIMD routines and includes Hono, CPU, and process memory controls.
 
 The [two-page Rason comparison](mixed.md) covers negative integers, decimal values, mixed arrays, and the difference between linear capacity and process RSS.

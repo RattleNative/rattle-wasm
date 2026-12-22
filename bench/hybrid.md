@@ -54,6 +54,8 @@ The timed Workers expose only the latency report. The hybrid Wasm module grew to
 
 ## Reproduction
 
+For the binary hashes below, use [revision 1061338](https://github.com/RattleNative/rattle-wasm/tree/1061338). The [newer scan comparison](scan.md) rebuilds the original hybrid kernel alongside the revised whitespace scanner.
+
 Follow the [published parser setup](parsers.md#reproduction). The three compiled modules use Akashi `5b0e011` and Rason `7341634` for the controls. The Hono 5.0.3 Worker uses [JSON.parse](events/stats.js) and materializes ignored arrays. All four share the stream reader, line limit, and result format. Every input has unique keys and valid UTF-8. The benchmark measures this reporting workload, including the cost of parsing unwanted values.
 
 ```sh

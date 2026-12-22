@@ -42,7 +42,7 @@ rattle-wasm [--optimize] [--memory|--compact|--arena|--arena-small] ROOT.rt CRAT
 
 The arguments are the crate root, crate name, output path, and one or more item paths. Use `module::function` for nested items. Export names include the crate prefix. The compiler leaves the corresponding `.mir` and `.wat` beside the output.
 
-Place `--optimize` first to run Binaryen on the assembled module. This adds build time and can reduce both module size and lookup time. The retained WAT shows the backend output before this step. The direct router enables it by default. The three standalone examples use the backend output directly.
+Place `--optimize` first to run Binaryen on the assembled module. This adds build time and can reduce both module size and lookup time. The retained WAT shows the backend output before this step. The direct router enables it by default. The word counter also enables Binaryen. Pagination and grayscale use the backend output directly.
 
 [SDK setup](tools/setup.sh) packages the frontend, core, std, alloc, and arena MIR, core and std interfaces, MIR backend, WABT, and Binaryen in `build/sdk/`. Copy the whole directory to a compatible Linux host with Bash, GNU tools, and Node.js. Running the SDK requires no Rattle checkout, node_modules, Akashi, Rust, or Bazel. Set `RATTLE_WASM_SDK` to reuse an existing SDK with [the wrapper](tools/rt2wasm.sh). Run `npm run sdk` again after switching Rattle versions.
 
@@ -69,6 +69,8 @@ npm run dev:example -- words
 ```
 
 In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http://localhost:8787/`. The Worker returns `{"lines":1,"words":2,"bytes":12}`. Substitute `pagination` or `grayscale` in the dev command for the [scalar GET](examples/README.md#pagination) or [binary POST](examples/README.md#grayscale) Worker.
+
+The optional [streaming word counter](examples/README.md#streaming-word-count) handles uploads larger than the Wasm page. In [local workerd](bench/scan.md), Hono used 2.88 to 4.33 times as much main-thread CPU on four large text inputs.
 
 The [SIMD word counter](bench/blocks.md) processed 16 KiB 13.15× faster than the previous scalar Wasm build in Node.js. In local workerd, the same input used 15.7% less main-thread CPU time per request than the previous Worker.
 
@@ -185,6 +187,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:lowering` | [Compare address checks and multi-value returns](bench/lowering.md) across reports, routing, and three standalone examples. Requires Akashi and Git history containing `f569cd3`. |
 | `npm run bench:lowering:http` | [Compare both Wasm backends and Hono JS in local workerd](bench/lowering.md#local-http). Also requires Python 3 and Linux procfs. |
 | `npm run bench:backend` | [Paired comparison with the earlier backend](bench/backend.md) using identical MIR and JS. Requires Akashi and Git history containing `ba63840`. |
+| `npm run bundle:words:stream` | Build and dry-run the [streaming word counter](examples/README.md#streaming-word-count). |
+| `npm run bench:scan:http` | [Compare readers and scanning kernels](bench/scan.md) in local workerd. Use `npm run bench:scan` for synchronous calls. Requires Akashi and Git history containing `1061338` and `d27df74`. |
 | `npm run bench:blocks` | [Compare SIMD and scalar loops with and without Binaryen](bench/blocks.md). Requires Akashi and Git history containing `9d1508f`. |
 | `npm run bench:blocks:http` | [Measure word count, grayscale, and reports against Hono JS](bench/blocks.md#local-http). Also requires Python 3 and Linux procfs. |
 | `npm run bench:examples` | [Warmed JS and Wasm kernel timings](bench/backend.md#paired-nodejs-measurements) for all three examples. |
