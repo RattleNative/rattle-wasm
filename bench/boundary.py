@@ -78,6 +78,13 @@ def array_fixtures():
             yield integer_fixture(f"{length} {position}", length, width, last=position == "last")
 
 
+def hono_fixtures():
+    for case in rason_fixtures():
+        if case[0] != "numbers":
+            yield case
+    yield from array_fixtures()
+
+
 def parser_workers(variants):
     target = OUT / "parsers"
     target.mkdir(exist_ok=True)
@@ -136,9 +143,17 @@ def main():
     group.add_argument("--parsers", action="store_true", help="Compare Rason Direct and both Akashi scanners")
     group.add_argument("--rason", action="store_true", help="Isolate header reuse and integer array skipping")
     group.add_argument("--arrays", action="store_true", help="Vary the skipped array size and key position")
+    group.add_argument("--arrays-hono", action="store_true", help="Compare the two Workers with Hono JSON.parse")
     args = parser.parse_args()
     inputs = fixtures
-    if args.parsers or args.rason or args.arrays:
+    if args.arrays_hono:
+        inputs = hono_fixtures
+        configs = parser_workers(["latency", "rason-both"])
+        configs["hono-stats"] = config("hono-stats", "lowering")
+        variants = list(configs)
+        baseline = (OUT / "rason.revision").read_text().strip()
+        output = OUT / "arrays-hono-http.json"
+    elif args.parsers or args.rason or args.arrays:
         variants = ["latency", "latency-generic", "rason"]
         output = OUT / "parsers-http.json"
         if args.arrays:
