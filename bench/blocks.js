@@ -6,7 +6,8 @@ import { bindBytes } from "../examples/bytes.js";
 import { bindEvents, bindReport } from "../examples/events/binding.js";
 import { statsInputs, nestedInputs } from "./staging/stats.js";
 
-const rason = process.argv.includes("--rason");
+const mixed = process.argv.includes("--mixed");
+const rason = mixed || process.argv.includes("--rason");
 const parsers = rason || process.argv.includes("--parsers");
 const warmup = parsers ? 6 : 4;
 const rounds = parsers ? 18 : 16;
@@ -84,7 +85,7 @@ const scanners = parsers ? {
   after: bindEvents(load("reports")).schema("latency").aggregate,
 };
 if (rason) {
-  for (const mode of ["cache", "numbers", "both"]) {
+  for (const mode of mixed ? ["both", "small", "mixed"] : ["cache", "numbers", "both"]) {
     scanners[mode] = bindReport(load("rason-" + mode), "latency", "rason").aggregate;
   }
 }
@@ -110,15 +111,25 @@ if (parsers) {
 }
 if (rason) {
   const numbers = Array.from({ length: 128 }, (_, i) => i);
-  for (const [label, values] of [
+  const cases = [
     ["late fallback", [...numbers, false]],
     ["decimals", numbers.map(n => n + 0.5)],
-  ]) {
+  ];
+  if (mixed) {
+    const signed = numbers.map(n => -n - 0.5);
+    const varied = [...signed];
+    [true, null, "a,]", [1, 2], { id: 4 }, false, "雪", 1e-10].forEach((value, i) => {
+      varied[15 + i * 16] = value;
+    });
+    cases.push(["1024 first", Array.from({ length: 1024 }, (_, i) => i)],
+      ["negative", numbers.map(n => -n - 1)], ["signed decimal", signed], ["mixed", varied]);
+  }
+  for (const [label, values] of cases) {
     const line = JSON.stringify({ x: values, cached: false, status: 200, duration_ms: 7 }) + "\n";
-    const records = Math.floor(16384 / line.length);
+    const records = Math.floor(16384 / Buffer.byteLength(line));
     measure(label, Buffer.from(line.repeat(records)), scanners,
       { records, matched: records, count: records, sum: records * 7, min: 7, max: 7 }, score);
   }
 }
-const output = rason ? "rason" : parsers ? "parsers" : "blocks";
+const output = mixed ? "mixed" : rason ? "rason" : parsers ? "parsers" : "blocks";
 writeFileSync("build/" + output + ".json", JSON.stringify(report, null, 2) + "\n");

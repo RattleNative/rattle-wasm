@@ -63,8 +63,12 @@ def rason_fixtures():
 
 
 def integer_fixture(label, length, width, last=False, mixed=False):
+    return array_fixture(label, list(range(length)) + ([False] if mixed else []), width, last)
+
+
+def array_fixture(label, values, width, last=False):
     fields = dict(cached=False, status=200, duration_ms=7)
-    array = dict(x=list(range(length)) + ([False] if mixed else []))
+    array = dict(x=values)
     row = fields | array if last else array | fields
     line = json.dumps(row, separators=(",", ":")).encode().ljust(width - 1) + b"\n"
     assert len(line) == width and 1048576 % width == 0
@@ -83,6 +87,17 @@ def hono_fixtures():
         if case[0] != "numbers":
             yield case
     yield from array_fixtures()
+
+
+def mixed_fixtures():
+    yield from rason_fixtures()
+    yield integer_fixture("1024 first", 1024, 4096)
+    yield array_fixture("negative", [-i for i in range(1, 129)], 1024)
+    yield array_fixture("decimal", [i + 0.5 for i in range(128)], 1024)
+    yield array_fixture("signed decimal", [-i - 0.5 for i in range(128)], 1024)
+    values = [-i - 0.5 for i in range(128)]
+    values[15::16] = [True, None, "a,]", [1, 2], {"id": 4}, False, "雪", 1e-10]
+    yield array_fixture("mixed", values, 1024)
 
 
 def parser_workers(variants):
@@ -144,15 +159,17 @@ def main():
     group.add_argument("--rason", action="store_true", help="Isolate header reuse and integer array skipping")
     group.add_argument("--arrays", action="store_true", help="Vary the skipped array size and key position")
     group.add_argument("--arrays-hono", action="store_true", help="Compare the two Workers with Hono JSON.parse")
+    group.add_argument("--mixed", action="store_true", help="Measure smaller arenas and mixed array parsing")
     args = parser.parse_args()
     inputs = fixtures
-    if args.arrays_hono:
-        inputs = hono_fixtures
-        configs = parser_workers(["latency", "rason-both"])
+    if args.arrays_hono or args.mixed:
+        inputs = mixed_fixtures if args.mixed else hono_fixtures
+        names = ["latency", "rason", "rason-both", "rason-small", "rason-mixed"] if args.mixed else ["latency", "rason-both"]
+        configs = parser_workers(names)
         configs["hono-stats"] = config("hono-stats", "lowering")
         variants = list(configs)
         baseline = (OUT / "rason.revision").read_text().strip()
-        output = OUT / "arrays-hono-http.json"
+        output = OUT / ("mixed-http.json" if args.mixed else "arrays-hono-http.json")
     elif args.parsers or args.rason or args.arrays:
         variants = ["latency", "latency-generic", "rason"]
         output = OUT / "parsers-http.json"

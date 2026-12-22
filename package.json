@@ -22,6 +22,8 @@
     "test:rason": "npm run build:parsers && npm run build:rason:variants && node --test --experimental-test-coverage --test-coverage-include=examples/rason/http.js --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 test/rason.js",
     "bench:rason": "npm run build:parsers && npm run build:rason:variants && node bench/blocks.js --rason",
     "bench:rason:http": "npm run build:parsers && npm run build:rason:variants && python3 bench/boundary.py --rason",
+    "bench:rason:mixed": "npm run build:parsers && npm run build:rason:variants && node bench/blocks.js --mixed",
+    "bench:rason:mixed:http": "npm run build:parsers && npm run build:rason:variants && ROUNDS=${ROUNDS:-6} python3 bench/boundary.py --mixed",
     "bench:parsers": "npm run build:parsers && node bench/blocks.js --parsers",
     "bench:parsers:http": "npm run build:parsers && python3 bench/boundary.py --parsers",
     "build:reports": "bash tools/json.sh --schemas build/reports.wasm examples/reports/*.rt",
