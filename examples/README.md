@@ -1,12 +1,13 @@
 # Standalone Cloudflare Workers
 
-These three examples compile Rattle source directly to import-free Wasm. Each has a separate Fetch entry point and Wrangler configuration. They share the SDK and npm dependencies and require neither Akashi nor rustc.
+These four examples compile Rattle source directly to import-free Wasm. Each has a separate Fetch entry point and Wrangler configuration. They share the SDK and npm dependencies and require neither Akashi nor rustc.
 
 | Worker | Rattle input and output | Profile | Initial linear memory |
 | --- | --- | --- | ---: |
 | [Pagination](pagination/src/lib.rt) | Three scalar exports with unsigned inputs and results | Default | None |
 | [Word count](words/src/lib.rt) | Borrowed bytes and a tuple of three counts | `--compact` | 64 KiB |
 | [Grayscale](grayscale/src/lib.rt) | Mutable RGBA bytes and a success flag | `--memory` | 128 KiB |
+| [RGBA summary](rgba/stream.js) | Total pixels, opaque pixels, and summed luma | `--compact` | 64 KiB |
 
 ## Run locally
 
@@ -72,6 +73,17 @@ printf '\377\000\000\377' | curl -sS --data-binary @- http://localhost:8787/ | o
 
 The Rattle loop rounds the weighted sum of red, green, and blue using integer weights of 77, 150, and 29 divided by 256. It writes the same brightness into all three channels.
 
+### Streaming RGBA summary
+
+Start `npm run dev:example -- rgba`. POST raw, uncompressed RGBA pixels in red, green, blue, alpha order. The [Worker](rgba/worker.js) returns the number of pixels, the number with alpha 255, and the sum of the rounded grayscale values across all pixels. Alpha does not scale the luma. A partial final pixel returns 400 and discards all accumulated counts. An empty upload returns three zeros.
+
+```sh
+printf '\377\000\000\377\000\377\000\100' | curl -sS --data-binary @- http://localhost:8787/
+# {"pixels":2,"opaque":1,"luma":226}
+```
+
+The [Rattle implementation](grayscale/src/lib.rt) shares the grayscale conversion formula. The compact build exports only `rgba::summary`. One 32,728-byte window holds 8,182 pixels. The [streaming adapter](rgba/stream.js) keeps only three totals between windows, so the upload can span many pages without enlarging Wasm memory.
+
 ## Memory and request lifetime
 
 The bounded word counter and grayscale Worker enforce their byte limits while [reading the body](../worker/body.js). Oversized requests return 413. Each module instance reserves 24 bytes for the result and 16 bytes for a slice descriptor. The [binding](bytes.js) writes the input after these fields. The compact module exposes its host offset through `__input_base`. The standard memory profile starts host storage at byte 65,536.
@@ -80,7 +92,7 @@ The [POST handler](post.js) finishes asynchronous input reads before accessing W
 
 ## Validate and compare
 
-- `npm run test:examples:wasm` runs HTTP tests in local workerd and recompiles both byte workloads under the other memory profile. The tests compare results and mutations across both layouts.
+- `npm run test:examples:wasm` runs HTTP tests in local workerd and recompiles the three byte kernels under the other memory profile. The tests compare results and mutations across both layouts.
 - `npm run test:examples` also compiles the same sources with the native Rattle baseline compiler. This requires the bootstrapped Rattle tree. The [native driver](../test/examples.rt) uses the unproved linker. These comparisons test behavior and provide no proof of Wasm correctness.
 - `npm run bench:examples` checks equivalent JS outputs, then measures warmed kernels, including Wasm data transfers. See the [benchmark notes](../bench/backend.md#paired-nodejs-measurements).
 

@@ -8,7 +8,7 @@
 [![Benchmarks](https://img.shields.io/badge/benchmarks-Hono%20%7C%20Wasm-b45309)](bench/README.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb)](LICENSE)
 
-Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Three [standalone Workers](examples/README.md) exercise pagination, word counting, and grayscale conversion. Six [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), [JSON validator](examples/json/README.md), [event processor](examples/events/README.md), and [reports Worker](examples/reports/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
+Compile selected [Rattle](https://github.com/relationalproof/rattle) functions to WebAssembly. The standalone SDK uses Rattle's frontend, a [backend written in Rattle](backend/main.rt), WABT, and an optional Binaryen optimization pass. Four [standalone examples](examples/README.md) cover pagination, word counts, grayscale conversion, and streamed RGBA summaries. Six [Akashi](https://github.com/relationalproof/akashi) examples run on Cloudflare Workers. The [router](#direct-router-worker), [JSON writer](examples/response/README.md), [JSON validator](examples/json/README.md), [event processor](examples/events/README.md), and [reports Worker](examples/reports/README.md) run directly from MIR. The [fuller application](#akashi-worker) uses a Rust compatibility layer.
 
 The [Rason Direct Worker](examples/rason/README.md) uses an optional scratch arena. The [three-way parser comparison](bench/parsers.md) measures its CPU and memory costs against both Akashi report scanners.
 
@@ -42,7 +42,7 @@ rattle-wasm [--optimize] [--memory|--compact|--arena|--arena-small] ROOT.rt CRAT
 
 The arguments are the crate root, crate name, output path, and one or more item paths. Use `module::function` for nested items. Export names include the crate prefix. The compiler leaves the corresponding `.mir` and `.wat` beside the output.
 
-Place `--optimize` first to run Binaryen on the assembled module. This adds build time and can reduce both module size and lookup time. The retained WAT shows the backend output before this step. The direct router enables it by default. The word counter also enables Binaryen. Pagination and grayscale use the backend output directly.
+Place `--optimize` first to run Binaryen on the assembled module. This adds build time and can reduce both module size and lookup time. The retained WAT shows the backend output before this step. The direct router enables it by default. The word counter and RGBA summary also enable Binaryen. Pagination and grayscale use the backend output directly.
 
 [SDK setup](tools/setup.sh) packages the frontend, core, std, alloc, and arena MIR, core and std interfaces, MIR backend, WABT, and Binaryen in `build/sdk/`. Copy the whole directory to a compatible Linux host with Bash, GNU tools, and Node.js. Running the SDK requires no Rattle checkout, node_modules, Akashi, Rust, or Bazel. Set `RATTLE_WASM_SDK` to reuse an existing SDK with [the wrapper](tools/rt2wasm.sh). Run `npm run sdk` again after switching Rattle versions.
 
@@ -60,7 +60,7 @@ The memory backend also supports repeated byte arrays, strict unsigned shifts, a
 
 ## Standalone Workers
 
-Run the [three independent examples](examples/README.md) with the SDK and project npm dependencies. Each Worker has its own Wrangler configuration. They require no Akashi checkout or Rust compiler.
+Run the [four independent examples](examples/README.md) with the SDK and project npm dependencies. Each Worker has its own Wrangler configuration. They require no Akashi checkout or Rust compiler.
 
 ```sh
 npm run test:examples:wasm
@@ -69,6 +69,8 @@ npm run dev:example -- words
 ```
 
 In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http://localhost:8787/`. The Worker returns `{"lines":1,"words":2,"bytes":12}`. Substitute `pagination` or `grayscale` in the dev command for the [scalar GET](examples/README.md#pagination) or [binary POST](examples/README.md#grayscale) Worker.
+
+Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README.md#streaming-rgba-summary). The [shared reader](worker/windows.js) also handles text and JSON Lines.
 
 The optional [streaming word counter](examples/README.md#streaming-word-count) handles uploads larger than the Wasm page. In [local workerd](bench/scan.md), Hono used 2.88 to 4.33 times as much main-thread CPU on four large text inputs.
 
@@ -183,7 +185,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:rason:mixed` | [Two-page Rason and signed decimal scans](bench/mixed.md). Use `npm run bench:rason:mixed:http` to compare with Hono in workerd. |
 | `npm run bench:hybrid:http` | [One-page hybrid reports](bench/hybrid.md) against Akashi, Rason Mixed, and Hono. Use `npm run bench:hybrid` for Node call measurements. |
 | `npm run test:examples:wasm` | Standalone Workers in workerd, plus agreement across the two memory profiles. |
-| `npm run test:examples` | Adds native Rattle comparisons for all three examples. Requires the Rattle build tree. |
+| `npm run test:examples` | Adds native Rattle comparisons for all four examples. Requires the Rattle build tree. |
 | `npm run bench:lowering` | [Compare address checks and multi-value returns](bench/lowering.md) across reports, routing, and three standalone examples. Requires Akashi and Git history containing `f569cd3`. |
 | `npm run bench:lowering:http` | [Compare both Wasm backends and Hono JS in local workerd](bench/lowering.md#local-http). Also requires Python 3 and Linux procfs. |
 | `npm run bench:backend` | [Paired comparison with the earlier backend](bench/backend.md) using identical MIR and JS. Requires Akashi and Git history containing `ba63840`. |
@@ -191,7 +193,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:scan:http` | [Compare readers and scanning kernels](bench/scan.md) in local workerd. Use `npm run bench:scan` for synchronous calls. Requires Akashi and Git history containing `1061338` and `d27df74`. |
 | `npm run bench:blocks` | [Compare SIMD and scalar loops with and without Binaryen](bench/blocks.md). Requires Akashi and Git history containing `9d1508f`. |
 | `npm run bench:blocks:http` | [Measure word count, grayscale, and reports against Hono JS](bench/blocks.md#local-http). Also requires Python 3 and Linux procfs. |
-| `npm run bench:examples` | [Warmed JS and Wasm kernel timings](bench/backend.md#paired-nodejs-measurements) for all three examples. |
+| `npm run bench:examples` | [Warmed JS and Wasm kernel timings](bench/backend.md#paired-nodejs-measurements) for pagination, words, and grayscale. |
 | `npm run test:router` | Direct lookup vs. native Rattle on 201 paths, adapter limits, and workerd requests. Requires the Rattle build tree and Akashi. |
 | `npm run test:response` | [Rattle JSON replies](test/response.test.js), native agreement, output limits, and workerd concurrency. Also runs as part of `test:router`. |
 | `npm run bench:response` | [Synchronous stages and HTTP](bench/response.md) with Hono, JS serialization, and Rattle serialization. Requires Go and Linux procfs. |
@@ -213,7 +215,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:stream` | [Streaming throughput, CPU, and peak RSS](bench/events/stream.md) from 16 KiB through 32 MiB. Requires Akashi, Python 3, and Linux procfs. |
 | `npm run bench:events` | [Field and aggregation performance](bench/events/README.md) against Hono and plain JavaScript. Requires Akashi, Python 3, Go, and Linux procfs. |
 | `npm test` | All six suites. |
-| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response, JSON, and event bindings, Fetch adapters, body reader, byte binding, pagination binding, staging gate, and sampled CPU report. Excludes Rattle, Wasm, and code running inside workerd. |
+| `npm run coverage` | All suites with Node.js coverage thresholds of 100% lines and functions and at least 95% branches across the JS router, response, JSON, and event bindings, Fetch adapters, body and window readers, word and RGBA streams, byte binding, pagination binding, staging gate, and sampled CPU report. Excludes Rattle, Wasm, and code running inside workerd. |
 | `npm run bench:json:paired` | Adds the earlier scanner from Git revision `29364f5` to the JSON comparison. |
 | `npm run bench:lookup` | [Lookup costs and retained heap](bench/lookup/README.md) with Hono, direct MIR, and a rustc Wasm control. Requires the compatibility build prerequisites. |
 | `npm run bench:large` | Rotating HTTP requests across 256 routes with both Hono routers and indexed Wasm. Requires Go and Linux procfs. |
