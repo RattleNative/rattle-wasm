@@ -14,7 +14,7 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --events|--events-generic|--events-raw|--schemas|--schemas-generic|--schemas-raw|--schemas-restart)
+    --latency|--latency-generic|--events|--events-generic|--events-raw|--schemas|--schemas-generic|--schemas-raw|--schemas-restart)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
@@ -32,6 +32,12 @@ case ${1:-} in
             out=build/events-generic.wasm
         fi
         printf 'const SPECIALIZE: bool = %s;\n' "$specialize" >>"$src/lib.rt"
+        if [[ $1 == --latency* ]]; then
+            cp examples/reports/latency.rt "$src/"
+            printf 'pub mod latency;\n' >>"$src/lib.rt"
+            items=(latency::operation latency::prefix latency::aggregate scan::valid_json)
+            out="build/${1#--}.wasm"
+        fi
         if [[ $1 == --schemas* ]]; then
             out=${2:?missing output file}
             (( $# >= 3 )) || { echo 'Expected at least one schema file' >&2; exit 2; }
@@ -74,7 +80,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--latency[-generic] | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --schemas[-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
     "${items[@]}"

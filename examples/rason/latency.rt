@@ -1,0 +1,78 @@
+// Staged beside Rason's parser. Keep the first occurrence of each known
+// root key and validate every skipped value, just like the reports Worker.
+use crate::direct::{Decode, Fields, Input, from_slice};
+use crate::Error;
+
+#[derive(Drop)]
+struct Event {
+    cached: Option<bool>,
+    status: Option<u32>,
+    duration: Option<u32>,
+}
+
+fn same(key: &[u8], expected: &[u8]) -> bool {
+    key == expected
+}
+
+impl<'a> Fields<'a> for Event {
+    fn field(&mut self, key: &str, input: Input<'_, 'a>) -> Result<(), Error> {
+        if self.cached.is_none() && same(key.as_bytes(), b"cached") {
+            self.cached = Some(input.read()?);
+        } else if self.status.is_none() && same(key.as_bytes(), b"status") {
+            self.status = Some(input.read()?);
+        } else if self.duration.is_none() && same(key.as_bytes(), b"duration_ms") {
+            self.duration = Some(input.read()?);
+        } else {
+            input.skip()?;
+        }
+        Ok(())
+    }
+}
+
+impl<'a> Decode<'a> for Event {
+    fn decode(input: Input<'_, 'a>) -> Result<Self, Error> {
+        let mut event = Event { cached: None, status: None, duration: None };
+        input.object(&mut event)?;
+        Ok(event)
+    }
+}
+
+fn process(bytes: &[u8], final_block: bool) -> (usize, usize, u64, u64, u64, usize) {
+    let (mut records, mut matched) = (0, 0);
+    let (mut sum, mut min, mut max) = (0u64, 0u64, 0u64);
+    let (mut start, mut offset, mut mask) = (0, 0, 0u64);
+    while start < bytes.len() {
+        let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
+        if !final_block && end == bytes.len() { break; }
+        offset = next;
+        mask = remaining;
+        let row = &bytes[start..end];
+        if let Ok(Event { cached: Some(false), status: Some(s), duration: Some(ms) }) = from_slice::<Event>(row) {
+            if s >= 200 && s <= 299 {
+                let value = ms as u64;
+                if matched == 0 || value < min { min = value; }
+                if value > max { max = value; }
+                sum += value;
+                matched += 1;
+            }
+        }
+        records += 1;
+        start = end + 1;
+    }
+    (records, matched, sum, min, max, start)
+}
+
+pub fn operation() -> u32 { 4 }
+
+pub fn aggregate(bytes: &[u8]) -> (usize, usize, u64, u64, u64) {
+    let (records, matched, sum, min, max, _) = process(bytes, true);
+    (records, matched, sum, min, max)
+}
+
+pub fn prefix(bytes: &[u8]) -> (usize, usize, u64, u64, u64, usize) {
+    process(bytes, false)
+}
+
+pub fn valid_json(bytes: &[u8]) -> bool {
+    crate::validate(bytes).is_ok()
+}

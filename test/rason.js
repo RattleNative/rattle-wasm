@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { createTestHarness } from "wrangler";
+import { bindReport, bodyLimit } from "../examples/events/binding.js";
+import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
+
+const parsers = ["latency", "latency-generic", "rason"].map(name => {
+  const module = new WebAssembly.Module(readFileSync("build/" + name + ".wasm"));
+  const rason = name === "rason";
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const api = new WebAssembly.Instance(module).exports;
+  const base = api.__input_base.value;
+  const view = new DataView(api.memory.buffer, base);
+  const validate = api[rason ? "rason::latency::valid_json" : "akashi::scan::valid_json"];
+  const report = bindReport(module, "latency", rason ? "rason" : "akashi");
+  assert.equal(report.capacity, bodyLimit);
+  return {
+    ...report,
+    valid(input) {
+      new Uint8Array(view.buffer, base + 32).set(input);
+      view.setBigUint64(8, BigInt(base + 32), true);
+      view.setBigUint64(16, BigInt(input.length), true);
+      validate(base, base + 8);
+      return view.getUint8(0) === 1;
+    },
+  };
+});
+
+const empty = { records: 1, matched: 0, count: 0, sum: 0, min: null, max: null };
+const hit = { records: 1, matched: 1, count: 1, sum: 7, min: 7, max: 7 };
+const fields = '"cached":false,"status":200,"duration_ms":7';
+const row = "{" + fields + "}";
+
+test("Direct validates skipped fields and matches duplicate, numeric, escape, and depth policies", () => {
+  for (const [text, valid, expected] of [
+    [row, true, hit],
+    ['{"cached":true,' + fields + '}', true, empty],
+    ['{' + fields + ',"duration_ms":null}', true, hit],
+    [String.raw`{"ca\u0063hed":false,"status":200,"duration\u005fms":7}`, true, hit],
+    ['{' + fields + ',"x":[1,]}', false, empty],
+    ['{' + fields + ',"x":"' + "\\ud800" + '"}', false, empty],
+    [row.replace(":7", ":-0"), true, empty],
+    [row.replace(":7", ":7.0"), true, empty],
+    [row.replace(":7", ":7e0"), true, empty],
+    [row.replace(":7", ":4294967296"), true, empty],
+    ...[63, 64].map(n => ['{' + fields + ',"x":' + "[".repeat(n) + "0" + "]".repeat(n) + '}',
+      n === 63, n === 63 ? hit : empty]),
+  ]) {
+    const bytes = Buffer.from(text);
+    for (const parser of parsers) {
+      assert.equal(parser.valid(bytes), valid, text);
+      assert.deepEqual(parser.aggregate(bytes), expected, text);
+    }
+  }
+});
+
+test("all parsers agree across byte edits and truncated UTF-8", t => {
+  let checks = 0;
+  const bytes = Buffer.from('{"雪":[1,"😀"],' + fields + ',"nested":{"id":null}}');
+  function check(input) {
+    const valid = parsers[0].valid(input);
+    const result = parsers[0].aggregate(input);
+    for (const parser of parsers.slice(1)) {
+      assert.equal(parser.valid(input), valid, input.toString("hex"));
+      assert.deepEqual(parser.aggregate(input), result, input.toString("hex"));
+    }
+    checks++;
+  }
+  for (let i = 0; i < bytes.length; i++) {
+    check(bytes.subarray(0, i));
+    const saved = bytes[i];
+    for (let b = 0; b < 256; b++) {
+      bytes[i] = b;
+      check(bytes);
+    }
+    bytes[i] = saved;
+  }
+  t.diagnostic("Inputs checked " + checks);
+});
+
+test("prefix windows retain partial records and arena storage is reusable", () => {
+  for (const { body, expected } of [statsInputs[0], nestedInputs[0]]) {
+    const bytes = Buffer.from(body);
+    const answer = JSON.parse(expected);
+    for (const parser of parsers) {
+      assert.deepEqual(parser.aggregate(bytes), answer);
+      assert.deepEqual(parser.prefix(Buffer.from(body + row)), { ...answer, consumed: bytes.length });
+    }
+  }
+  for (let size = 32; size <= 8192; size *= 2) {
+    const key = ("\\t" + "x".repeat(15)).repeat(size / 16) + "\\t";
+    const line = '{"' + key + '":0,' + fields + '}\n';
+    const records = Math.floor(bodyLimit / line.length);
+    const block = Buffer.from(line.repeat(records));
+    for (const parser of parsers) {
+      assert.deepEqual(parser.aggregate(block), { ...hit, records, matched: records, count: records, sum: 7 * records });
+    }
+  }
+  const large = Buffer.from('{' + fields + ',"' + "\\u0078".repeat(5300) + '":0}');
+  for (let i = 0; i < 32; i++) assert.deepEqual(parsers[2].aggregate(large), hit);
+});
+
+test("workerd streams concurrent Rason reports and enforces the shared per-line limit", async t => {
+  const server = createTestHarness({ workers: [{ configPath: "./examples/rason/wrangler.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  const path = new URL("/http/latency", url);
+  assert.equal((await fetch(url)).status, 404);
+  assert.equal((await fetch(path)).status, 405);
+  const post = body => fetch(path, { method: "POST", body });
+  assert.equal((await post(" ".repeat(bodyLimit + 1))).status, 413);
+  await Promise.all([...statsInputs, ...nestedInputs].map(async ({ body, expected }) => {
+    const response = await post(body);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), JSON.parse(expected));
+  }));
+});
