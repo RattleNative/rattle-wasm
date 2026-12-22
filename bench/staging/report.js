@@ -14,10 +14,12 @@ function percentiles(rows, key) {
 const fixtures = selectInputs(process.argv, inputs);
 const names = selectedVariants(process.argv);
 for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid"].includes(arg))) {
-  const data = JSON.parse(readFileSync(path));
+  const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
+    if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
     for (const variant of names) {
       const rows = data.filter(r => r.variant === variant);
+      if (!rows.length) throw new Error("Missing Analytics variant");
       for (const { label, count, meanUs } of sampledCpu(rows, fixtures)) {
         console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
       }
@@ -37,8 +39,12 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
   const { clients, rounds, samples } = data;
   if (samples.some(r => !r.ok || r.outcome !== "ok")) throw new Error("Unexpected response or outcome");
   const timed = samples.filter(r => r.phase === "timed");
+  if (timed.length !== fixtures.length * names.length * clients * rounds ||
+      new Set(timed.map(r => r.variant + ":" + r.index)).size !== timed.length) {
+    throw new Error("Incomplete or duplicate timed samples");
+  }
   console.log(clients, "clients", rounds, "rounds", samples.length, "requests");
-  for (const label of new Set(timed.map(r => r.label))) {
+  for (const { label } of fixtures) {
     for (const variant of names) {
       const rows = timed.filter(r => r.label === label && r.variant === variant);
       if (rows.length !== clients * rounds) throw new Error("Incomplete sample group");

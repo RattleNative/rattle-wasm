@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { variants, selectedVariants } from "../bench/staging/variants.js";
 import { sampledCpu } from "../bench/staging/sampled.js";
 import { gate } from "../bench/staging/gate.js";
 import { inputs, measure } from "../bench/staging/client.js";
@@ -91,7 +93,6 @@ test("analytics weights only successful samples with an unambiguous response", (
 });
 
 test("hybrid staging rotates through all six orders and checks exact JSON", async t => {
-  const { variants, selectedVariants } = await import("../bench/staging/variants.js");
   const fixtures = selectInputs(["--hybrid"]);
   assert.deepEqual(fixtures.map(f => Buffer.byteLength(f.body)), [16384, ...Array(5).fill(1048576)]);
   const endpoints = { hono: "https://hono", akashi: "https://akashi", hybrid: "https://hybrid" };
@@ -104,7 +105,8 @@ test("hybrid staging rotates through all six orders and checks exact JSON", asyn
     req.headers.set("Content-Length", Buffer.byteLength(init.body));
     return app.fetch(req, { STAGE_KEY: "test" });
   });
-  const { samples, rounds } = await measure(endpoints, "test", { clients: 1, fixtures });
+  const run = await measure(endpoints, "test", { clients: 1, fixtures });
+  const { samples, rounds } = run;
   assert.equal(rounds, 6);
   assert.ok(samples.every(s => s.ok));
   for (const { label } of fixtures) {
@@ -112,4 +114,17 @@ test("hybrid staging rotates through all six orders and checks exact JSON", asyn
     const orders = Map.groupBy(timed, s => s.index);
     assert.equal(new Set([...orders.values()].map(rows => rows.map(s => s.variant).join())).size, 6);
   }
+
+  // Simulate the invocation fields added by the remote collector.
+  for (const sample of samples) Object.assign(sample, { cpu: 1, wall: 2, outcome: "ok" });
+  const report = () => execFileSync(process.execPath, ["bench/staging/report.js", "--hybrid", "-"], {
+    input: JSON.stringify(run), stdio: "pipe", encoding: "utf8",
+  });
+  assert.match(report(), /mixed hybrid .*mean CPU 1.00/);
+  const last = samples.pop();
+  assert.throws(report, /Incomplete or duplicate/);
+  samples.push(samples.at(-1));
+  assert.throws(report, /Incomplete or duplicate/);
+  samples[samples.length - 1] = { ...last, label: "wrong" };
+  assert.throws(report, /Incomplete sample group/);
 });
