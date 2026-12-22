@@ -17,7 +17,7 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --latency|--latency-generic|--latency-hybrid|--fused-hybrid|--fused-scalar-hybrid|--fused-distribution-hybrid|--fused-separate-hybrid|--events|--events-generic|--events-raw|--groups-hybrid|--groups-separate-hybrid|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
+    --latency|--latency-generic|--latency-hybrid|--fused-hybrid|--fused-scalar-hybrid|--fused-distribution-hybrid|--fused-separate-hybrid|--events|--events-generic|--events-raw|--groups-hybrid|--groups-output-hybrid|--groups-separate-hybrid|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
@@ -71,6 +71,11 @@ case ${1:-} in
         fi
         if [[ $1 == --schemas* || $1 == --groups* ]]; then
             if [[ $1 == --groups* ]]; then items=(); fi
+            if [[ $1 == --groups-output-hybrid ]]; then
+                cp examples/groups/output.rt "$src/group_output.rt"
+                printf 'pub mod group_output;\n' >>"$src/lib.rt"
+                items+=(group_output::encode)
+            fi
             out=${2:?missing output file}
             (( $# >= 3 )) || { echo 'Expected at least one schema file' >&2; exit 2; }
             for file in "${@:3}"; do
@@ -83,7 +88,7 @@ case ${1:-} in
                 cp -- "$file" "$src/$name.rt"
                 printf 'pub mod %s;\n' "$name" >>"$src/lib.rt"
                 case "$1" in
-                    --groups-hybrid) items+=("$name::ranges" "$name::aggregate") ;;
+                    --groups-hybrid|--groups-output-hybrid) items+=("$name::ranges" "$name::aggregate") ;;
                     --groups-separate-hybrid) items+=("$name::ranges" "$name::single") ;;
                     *) items+=("$name::aggregate" "$name::prefix" "$name::operation") ;;
                 esac
@@ -116,7 +121,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--latency[-generic|-hybrid] | --fused-hybrid | --fused-distribution-hybrid | --fused-separate-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --groups[-separate]-hybrid OUTPUT.wasm FILE.rt... | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--latency[-generic|-hybrid] | --fused-hybrid | --fused-distribution-hybrid | --fused-separate-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --groups[-separate|-output]-hybrid OUTPUT.wasm FILE.rt... | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 if [[ ${1:-} == *-hybrid ]]; then
     sed -i 's/array_step!(leaf,/array_step!(hybrid,/' "$src/scan.rt"

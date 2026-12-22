@@ -1,0 +1,85 @@
+#![dialect(Rattle)]
+
+// The caller supplies two record-count words, then nine words per group.
+// Serialize directly into a disjoint part of the host input region at EOF.
+fn literal(out: &mut [u8], mut pos: usize, bytes: &[u8]) -> usize {
+    for &byte in bytes {
+        out[pos] = byte;
+        pos += 1;
+    }
+    pos
+}
+
+fn number(out: &mut [u8], pos: usize, n: u64) -> usize {
+    decimal(out, pos, 0, n)
+}
+
+// Only sums may require the upper 32 bits. Divide the high two words
+// first, then carry the remainder into the low word before each digit.
+fn decimal(out: &mut [u8], mut pos: usize, mut high: u64, mut n: u64) -> usize {
+    let start = pos;
+    while high != 0 {
+        let upper = (high << 32) | (n >> 32);
+        let lower = ((upper % 10) << 32) | (n & 0xffffffff);
+        let quotient = upper / 10;
+        high = quotient >> 32;
+        n = (quotient << 32) | (lower / 10);
+        out[pos] = b'0' + (lower % 10) as u8;
+        pos += 1;
+    }
+    loop {
+        out[pos] = b'0' + (n % 10) as u8;
+        pos += 1;
+        n /= 10;
+        if n == 0 { break; }
+    }
+    let mut i = start;
+    let mut j = pos - 1;
+    while i < j {
+        let byte = out[i];
+        out[i] = out[j];
+        out[j] = byte;
+        i += 1;
+        j -= 1;
+    }
+    pos
+}
+
+fn pair(words: &[u32], i: usize) -> u64 {
+    words[i] as u64 | ((words[i + 1] as u64) << 32)
+}
+
+pub fn encode(words: &[u32], out: &mut [u8]) -> usize {
+    if words.len() < 11 || words.len() > 146 || (words.len() - 2) % 9 != 0 || out.len() < 2560 { return 0; }
+    let mut pos = literal(out, 0, b"{\"records\":");
+    pos = number(out, pos, pair(words, 0));
+    pos = literal(out, pos, b",\"groups\":[");
+    let mut i = 2;
+    while i < words.len() {
+        if i != 2 {
+            out[pos] = b',';
+            pos += 1;
+        }
+        pos = literal(out, pos, b"{\"lo\":");
+        pos = number(out, pos, words[i] as u64);
+        pos = literal(out, pos, b",\"hi\":");
+        pos = number(out, pos, words[i + 1] as u64);
+        pos = literal(out, pos, b",\"count\":");
+        let count = pair(words, i + 2);
+        pos = number(out, pos, count);
+        pos = literal(out, pos, b",\"sum\":");
+        pos = decimal(out, pos, words[i + 6] as u64, pair(words, i + 4));
+        if count == 0 {
+            pos = literal(out, pos, b",\"min\":null,\"max\":null}");
+        } else {
+            pos = literal(out, pos, b",\"min\":");
+            pos = number(out, pos, words[i + 7] as u64);
+            pos = literal(out, pos, b",\"max\":");
+            pos = number(out, pos, words[i + 8] as u64);
+            out[pos] = b'}';
+            pos += 1;
+        }
+        i += 9;
+    }
+    literal(out, pos, b"]}")
+}
