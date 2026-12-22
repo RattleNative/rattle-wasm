@@ -95,7 +95,7 @@ function runtimeInputs() {
 }
 
 export function selectInputs(args, fallback) {
-  if (args.includes("--runtime") || args.includes("--fusion")) return runtimeInputs();
+  if (args.includes("--runtime") || args.includes("--fusion") || args.includes("--handoff")) return runtimeInputs();
   if (args.includes("--hybrid")) return hybridInputs;
   if (args.includes("--buffers")) return bufferInputs;
   if (args.includes("--nested")) return nestedInputs;

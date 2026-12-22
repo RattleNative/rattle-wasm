@@ -135,6 +135,10 @@ test("runtime staging pairs JSON, text, and RGBA by unique response length", asy
   const { default: app } = await import("../bench/staging/runtime-hono.js");
   const fixtures = selectInputs(["--runtime"]);
   assert.deepEqual(selectInputs(["--fusion"]), fixtures);
+  assert.deepEqual(selectInputs(["--handoff"]), fixtures);
+  assert.deepEqual(variants({ double: "", quad: "", single: "" }), selectedVariants(["--handoff"]));
+  assert.throws(() => variants({ single: "", quad: "" }), /complete/);
+  assert.throws(() => variants({ single: "", double: "", quad: "", wasm: "" }), /complete/);
   assert.deepEqual(variants({ split: "", fused: "" }), selectedVariants(["--fusion"]));
   assert.throws(() => variants({ wasm: "", fused: "" }), /complete/);
   assert.deepEqual(variants({ hono: "", standard: "", wasm: "" }), selectedVariants(["--runtime"]));

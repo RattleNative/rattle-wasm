@@ -13,7 +13,9 @@ let entries = process.argv.includes("--stats")
   ? [["hono", "bench/events/hono-stats.js"], ["wasm", "examples/reports/worker.js"]]
   : [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]];
 
-if (process.argv.includes("--fusion")) {
+if (process.argv.includes("--handoff")) {
+  entries = [["single", 1], ["double", 2], ["quad", 4]];
+} else if (process.argv.includes("--fusion")) {
   entries = [["split", "runtime"], ["fused", "examples/fused/worker.js"]];
 } else if (process.argv.includes("--runtime")) {
   entries = [["hono", "bench/staging/runtime-hono.js"], ["standard", "runtime"], ["wasm", "runtime"]];
@@ -43,7 +45,11 @@ for (const [variant, entry] of entries) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
-  const handler = entry === "runtime" ? `
+  const handler = typeof entry === "number" ? `
+    import module from "../../../../build/fused-hybrid.wasm";
+    import { fusedWorker } from "../../../../examples/fused/http.js";
+    const worker = fusedWorker(module, { windowsPerRead: ${entry} });
+  ` : entry === "runtime" ? `
     import { runtime } from "../../../../bench/staging/runtime-wasm.js";
     import latency from "../../../../build/latency-hybrid.wasm";
     import words from "../../../../build/words.wasm";

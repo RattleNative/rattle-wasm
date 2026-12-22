@@ -19,7 +19,7 @@ const fixtures = selectInputs(process.argv, inputs);
 const names = selectedVariants(process.argv);
 const large = new Set(fixtures.filter(f => Buffer.byteLength(f.body) === 1048576).map(f => f.label));
 const pooled = [];
-for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
@@ -30,7 +30,7 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
         console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
       }
       const starts = rows.filter(r => r.startupCpuTimeUs > 0);
-      if (names.includes("standard") || names.includes("fused")) {
+      if (names.includes("standard") || names.includes("fused") || names.includes("quad")) {
         for (const { label, group } of sampleGroups(rows, fixtures)) {
           console.log(variant, label, group.length, "samples, memory MiB", memoryMiB(group));
         }
