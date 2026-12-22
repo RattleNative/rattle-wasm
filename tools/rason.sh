@@ -34,7 +34,7 @@ if [[ $output == rason-cache || $output == rason-both || $mode == --arena-small 
     grep -Fq 'window.read::<Event>(row)' "$src/latency.rt"
 fi
 if [[ $output == rason-numbers || $output == rason-both || $mode == --arena-small ]]; then
-    cat examples/rason/numbers.rt >>"$src/parser/direct.rt"
+    cat examples/json/runs.rt examples/rason/numbers.rt >>"$src/parser/direct.rt"
     skip=skip_integers
     if [[ $output == rason-mixed ]]; then
         cat examples/rason/mixed.rt >>"$src/parser/direct.rt"

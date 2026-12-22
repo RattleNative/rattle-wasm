@@ -1,0 +1,99 @@
+
+// Shared by the report scanner and the staged Direct module.
+// Match complete compact arrays of unsigned decimal integers. The caller
+// still checks the next delimiter.
+use std::simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x32};
+
+pub(crate) fn integer_array_end(bytes: &[u8], mut pos: usize) -> Option<usize> {
+    // Bit zero is the first byte after '[' or the previous block.
+    let mut start = 1u64;
+    let mut after_zero = 0u64;
+    while bytes.len() - pos >= 32 {
+        let block = u8x32::from_slice(&bytes[pos..]);
+        let digits = (block.simd_ge(u8x32::splat(b'0')) & block.simd_le(u8x32::splat(b'9'))).to_bitmask();
+        let commas = block.simd_eq(u8x32::splat(b',')).to_bitmask();
+        let zeros = block.simd_eq(u8x32::splat(b'0')).to_bitmask();
+        let starts = (commas << 1) | start;
+        let zero_ends = ((starts & zeros) << 1) | after_zero;
+        // Ignore bytes beyond the first non-digit, non-comma byte.
+        let n = (!(digits | commas)).trailing_zeros() as usize;
+        let stop = 1u64 << n;
+        let bad = (starts & commas) | (zero_ends & digits);
+        if bad & (stop - 1) != 0 { return None; }
+        pos += n;
+        if n < 32 {
+            if starts & stop != 0 || bytes[pos] != b']' { return None; }
+            return Some(pos + 1);
+        }
+        start = starts >> 32;
+        after_zero = zero_ends >> 32;
+    }
+    while pos < bytes.len() {
+        let b = bytes[pos];
+        pos += 1;
+        if b >= b'0' && b <= b'9' {
+            if after_zero != 0 { return None; }
+            after_zero = if b == b'0' { start } else { 0 };
+            start = 0;
+        } else if start != 0 {
+            return None;
+        } else if b == b']' {
+            return Some(pos);
+        } else if b == b',' {
+            start = 1;
+            after_zero = 0;
+        } else {
+            return None;
+        }
+    }
+    None
+}
+
+
+// Return either the end of the array or the start of the next value
+// requiring ordinary parsing. Commit only through validated separators.
+pub(crate) fn decimal_run(bytes: &[u8], start: usize) -> (usize, bool) {
+    let mut pos = start;
+    let mut at_start = 1u64;
+    let mut after_sign = 0u64;
+    let mut after_digit = 0u64;
+    let mut after_zero = 0u64;
+    let mut allow_dot = 1u64;
+    while bytes.len() - pos >= 32 {
+        let block = u8x32::from_slice(&bytes[pos..]);
+        let digits = (block.simd_ge(u8x32::splat(b'0')) & block.simd_le(u8x32::splat(b'9'))).to_bitmask();
+        let commas = block.simd_eq(u8x32::splat(b',')).to_bitmask();
+        let zeros = block.simd_eq(u8x32::splat(b'0')).to_bitmask();
+        let signs = block.simd_eq(u8x32::splat(b'-')).to_bitmask();
+        let dots = block.simd_eq(u8x32::splat(b'.')).to_bitmask();
+        let starts = (commas << 1) | at_start;
+        let whole = starts | (signs << 1) | after_sign;
+        let zero_ends = ((whole & zeros) << 1) | after_zero;
+        let follows_digit = (digits << 1) | after_digit;
+
+        // Each start bit adds one to a run of ones. The carry stops at
+        // the first dot or comma. A second dot gets no carry. Bit 32
+        // preserves an unused dot allowance across the block boundary.
+        let permits = (0xffffffffu64 ^ (dots | commas)) + ((commas << 1) | allow_dot);
+        let bad = (signs & !starts) | ((commas | dots) & !follows_digit)
+            | (digits & zero_ends) | (dots & !permits);
+        // Keep validated separators even on an invalid numeric token.
+        // Restarting the entire run here would rescan long malformed rows.
+        let n = (bad | !(digits | commas | signs | dots)).trailing_zeros() as usize;
+        let stop = 1u64 << n;
+        pos += n;
+        if n < 32 {
+            if bytes[pos] == b']' && follows_digit & stop != 0 { return (pos + 1, true); }
+            break;
+        }
+        at_start = starts >> 32;
+        after_sign = signs >> 31;
+        after_digit = digits >> 31;
+        after_zero = zero_ends >> 32;
+        allow_dot = permits >> 32;
+    }
+    // A suffix such as e+2 can extend the current token. Rewind that
+    // element only. A comma always starts a new value, even at EOF.
+    while pos > start && bytes[pos - 1] != b',' { pos -= 1; }
+    (pos, false)
+}
