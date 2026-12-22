@@ -25,9 +25,10 @@ function reportCpu(variant, rows) {
   }
 }
 
+const images = names.includes("simd") || names.includes("aligned");
 const pooled = [];
 const windows = [];
-for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
@@ -35,14 +36,14 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
       const rows = data.filter(r => r.variant === variant);
       if (!rows.length) throw new Error("Missing Analytics variant");
       reportCpu(variant, rows);
-      if ((names.includes("single") || names.includes("simd")) && windows.length) {
+      if ((names.includes("single") || images) && windows.length) {
         for (const { clients, group } of samplesByRun(rows, windows)) {
-          if (names.includes("simd")) reportCpu(variant + " " + clients + " clients", group);
+          if (images) reportCpu(variant + " " + clients + " clients", group);
           console.log(variant, clients, "clients", group.length, "samples, memory MiB", memoryMiB(group));
         }
       }
       const starts = rows.filter(r => r.startupCpuTimeUs > 0);
-      if (names.includes("standard") || names.includes("fused") || names.includes("single") || names.includes("simd")) {
+      if (names.includes("standard") || names.includes("fused") || names.includes("single") || images) {
         for (const { label, group } of sampleGroups(rows, fixtures)) {
           console.log(variant, label, group.length, "samples, memory MiB", memoryMiB(group));
         }

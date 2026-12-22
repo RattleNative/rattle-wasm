@@ -90,6 +90,10 @@ test("aligned reads tolerate inaccurate hints and bound every synchronous call",
 test("read probes count bytes and validate responses outside the timed path", async () => {
   const worker = probe(module);
   const body = Buffer.alloc(65536, 255);
+  const observed = await worker.fetch({
+    url: "https://example.org/aligned", method: "POST", headers: new Headers(), body: transferReader(body),
+  });
+  assert.deepEqual(await observed.json(), { reads: 1, calls: 3, copied: body.length, result: summarize(body) });
   for (const mode of modes) {
     const response = await worker.fetch(request("/" + mode, body));
     const measured = await response.json();

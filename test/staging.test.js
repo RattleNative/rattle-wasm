@@ -252,12 +252,28 @@ test("pixel staging pairs both image sizes with scalar Wasm, SIMD, and packed JS
     assert.equal(reply.status, 200);
     assert.equal(await reply.text(), input.expected);
   }
+  checkImageReport("--pixels");
+});
+
+test("transport staging keeps the three dispatch controls and the paired RGBA fixtures", () => {
+  const names = selectedVariants(["--transport"]);
+  assert.deepEqual(names, ["hono", "direct", "aligned"]);
+  assert.deepEqual(variants({ direct: "", aligned: "", hono: "" }), names);
+  assert.throws(() => variants({ direct: "", aligned: "" }), /complete/);
+  assert.throws(() => variants({ direct: "", aligned: "", hono: "", simd: "" }), /complete/);
+  assert.deepEqual(selectInputs(["--transport"]), selectInputs(["--pixels"]));
+  checkImageReport("--transport");
+});
+
+function checkImageReport(flag) {
+  const names = selectedVariants([flag]);
+  const cases = selectInputs([flag]);
   const samples = names.flatMap((variant, i) => cases.map(({ label }, index) => ({
     variant, label, index, cpu: index ? i + 1 : 99, wall: 5, ms: 10,
     phase: "timed", ok: true, outcome: "ok",
   })));
-  const output = execFileSync(process.execPath, ["bench/staging/report.js", "--pixels", "-"], {
+  const output = execFileSync(process.execPath, ["bench/staging/report.js", flag, "-"], {
     input: JSON.stringify({ clients: 1, rounds: 1, samples }), encoding: "utf8",
   });
   assert.match(output, /rgba-1MiB 1 MiB mean CPU ms 1.000 2.000 3.000/);
-});
+}

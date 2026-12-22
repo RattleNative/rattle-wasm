@@ -75,6 +75,14 @@ const config :Workerd.Config = (
   const { samples } = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, rounds: 1 });
   assert.ok(samples.every(s => s.ok && s.first === (s.phase === "initial")));
   console.log(samples.length, "verified local staging responses");
+  if (endpoints.aligned) {
+    for (const clients of [4, 8]) {
+      const run = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients });
+      assert.equal(run.samples.length, 3 * (3 + 12 * clients));
+      assert.ok(run.samples.every(s => s.ok));
+      console.log(clients, "clients,", run.samples.length, "verified local transport responses");
+    }
+  }
   if (endpoints.adaptive) {
     for (const count of [1, 2, 4, 8]) await checkOverlap(endpoints.adaptive, count);
   }

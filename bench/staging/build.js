@@ -14,7 +14,10 @@ let entries = process.argv.includes("--stats")
   : [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]];
 
 const adaptive = process.argv.includes("--adaptive");
-if (process.argv.includes("--pixels")) {
+const transport = process.argv.includes("--transport");
+if (transport) {
+  entries = [["hono", "byob"], ["direct", "byob"], ["aligned", "aligned"]];
+} else if (process.argv.includes("--pixels")) {
   entries = [["packed", "bench/staging/packed.js"], ["scalar", 4], ["simd", 4]];
 } else if (adaptive) {
   entries = [["single", 1], ["double", 2], ["adaptive", "adaptive"]];
@@ -51,7 +54,12 @@ for (const [variant, entry] of entries) {
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
   const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
-  const handler = adaptive ? `
+  const handler = transport ? `
+    import module from "../../../../build/fused-hybrid.wasm";
+    import { transportWorker, directRoutes } from "../../../../bench/transport.js";
+    ${variant === "direct" ? "" : 'import { routes } from "../../../../examples/fused/http.js";'}
+    const worker = transportWorker(module, ${variant === "direct" ? "directRoutes" : "routes"}, "${entry}");
+  ` : adaptive ? `
     import module from "../../../../build/fused-hybrid.wasm";
     import { observedWorker } from "../../../../bench/staging/adaptive.js";
     const worker = observedWorker(module, ${JSON.stringify(entry)});
