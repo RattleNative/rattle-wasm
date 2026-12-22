@@ -296,3 +296,28 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 A complete run issues 894 requests of 256 KiB each. Repeat the metrics query until samples stabilize. Delete the three temporary Workers and private files and verify the original Worker list. Run `node bench/staging/report.js --groups four.json eight.json metrics.json` on sanitized files.
+
+### Compare grouped output
+
+Follow the [grouped example setup](../../examples/groups/README.md#run-the-example) and build the [four controls](../groups/output.md). This checks all four group counts per Worker.
+
+```sh
+npm run bundle:groups:output:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-output
+sha256sum build/groups-{combined,output}.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Expect 52 verified local responses. Both `combined` and `packed` should match the combined module hash. The `output` bundle should match the output module hash. Use the [private deployment procedure](#run-another-comparison) with `hono combined packed output` as the four directory names and endpoint keys. Collect the logs for each run before starting the next one.
+
+```sh
+node run.mjs 4 --group-output
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --group-output
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+The two runs issue 808 requests of 256 KiB each. Repeat the metrics query until the sample count stabilizes. Delete all four temporary Workers and private files and verify the original Worker list. Run `node bench/staging/report.js --group-output four.json eight.json metrics.json` on sanitized files.
+
+The reporter requires each Analytics sample to fall in exactly one run. If the client and Analytics times differ slightly, inspect the boundary samples first. An explicit `--clock-skew-ms=N` expands both ends of each run by N milliseconds before rounding the start down to the nearest second. The default is zero and the maximum is 1,000. Samples that match multiple runs still fail. Record any tolerance used with the results.

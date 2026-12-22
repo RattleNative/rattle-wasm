@@ -2,6 +2,8 @@
 
 The [grouped Worker](../../examples/groups/README.md) computes count, sum, minimum, and maximum per range. With 16 overlapping ranges and a 256 KiB upload on Cloudflare, one Wasm pass used **81.2% less sampled mean CPU than 16 Wasm passes** and **55.3% less than one JavaScript pass**. Median client latency and p95 isolate memory were higher than JavaScript. No comparison with single-pass JavaScript reached 10×.
 
+The [grouped output follow-up](output.md) interleaves group counts and measures how reusable totals and a Wasm JSON encoder affect allocation and isolate memory.
+
 ## Controls
 
 All three Workers use Hono, the same streaming adapter, four windows per BYOB read, and identical responses. The [generator](generate.js) declares 2, 4, 8, or 16 cumulative thresholds ending at 159 ms. The 16-group case has ranges 0–9, 0–19, and so on through 0–159. They intentionally overlap. Each resolution uses exactly the same [64-byte rows](fixtures.js), including rejected records and values above all thresholds.

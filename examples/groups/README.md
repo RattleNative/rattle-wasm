@@ -56,3 +56,18 @@ bash tools/json.sh --groups-hybrid build/grouped-latency.wasm examples/groups/la
 Supply one or more schema files and pass their basenames without `.rt` to [groupedWorker](worker.js). Each name registers one POST route. A module shares one 64 KiB page across routes. The binding reads `ranges` once per schema at startup. Each request holds its own totals and reads up to four 32,192-byte windows at a time into request-local storage. Only synchronous processing touches the shared input.
 
 Relative to the host base, the first 520 bytes hold a record count and up to 16 groups of four little-endian u64 values. The benchmark control uses offsets 528 and 532 for range arguments. The slice descriptor begins at 544, and the input begins at 576. The input and results stay disjoint even at 16 groups. See the [CPU and memory measurements](../../bench/groups/README.md).
+
+## Try Wasm JSON output
+
+The [optional Worker](output.js) accepts the same uploads and returns the same JSON. Use the request above with this local server.
+
+```sh
+npm run bundle:groups:output
+npx wrangler dev --local --config examples/groups/wrangler.output.jsonc
+```
+
+For custom schemas, use `--groups-output-hybrid` with `tools/json.sh` and pass the module and route names to [compactWorker](compact.js). This binding uses little-endian typed arrays. The default example keeps its original object accumulators. The [four-way comparison](../../bench/groups/output.md) shows how the memory results change with concurrency.
+
+Each request owns a `Uint32Array` with two words for the record count. Each group adds nine words for the two inclusive bounds, a 64-bit count, a 96-bit sum, and two extrema. At 16 groups the array holds 584 bytes. The adapter clears it on success, rejection, or read failure, and retains at most one spare per route. Overlapping requests use independent arrays. A sum of unsigned 32-bit measurements fits in 96 bits for any 64-bit count.
+
+At EOF, the adapter reuses the input region. It places the totals at offset 576 and reserves 2,560 bytes starting at offset 1,280 for the [Rattle encoder](output.rt). The adapter copies the encoded bytes before returning the response so later calls can reuse the same 64 KiB page. The benchmark's `packed` control uses the same adapter with a regular single-pass module. Its JavaScript renderer converts only wide integers to BigInt at EOF.
