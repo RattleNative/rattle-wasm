@@ -1,0 +1,18 @@
+
+// Appended to the staged parser module. Each escape decodes to no more
+// bytes than it occupies in the source. Reserve only through the closing
+// quote so geometric String growth cannot exceed the 32 KiB arena.
+fn key_buffer(input: &[u8], pos: usize, first: &str) -> Option<String> {
+    let mut end = pos;
+    while end < input.len() {
+        let b = input[end];
+        if b == b'"' {
+            let mut out = String::with_capacity(end - (pos - first.len()));
+            out.push_str(first);
+            return Some(out);
+        }
+        end += 1;
+        if b == b'\\' { end += 1; }
+    }
+    None
+}

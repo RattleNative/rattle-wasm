@@ -6,11 +6,12 @@ import { bindReport, bodyLimit } from "../examples/events/binding.js";
 import { latencyWorker } from "../examples/rason/http.js";
 import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
 
-const parsers = ["latency", "latency-generic", "rason", "rason-cache", "rason-numbers", "rason-both"].map(name => {
+const parsers = ["latency", "latency-generic", "rason", "rason-cache", "rason-numbers", "rason-both", "rason-small"].map(name => {
   const module = new WebAssembly.Module(readFileSync("build/" + name + ".wasm"));
   const rason = name.startsWith("rason");
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const api = new WebAssembly.Instance(module).exports;
+  if (name === "rason-small") assert.equal(api.memory.buffer.byteLength, 2 * 65536);
   const base = api.__input_base.value;
   const view = new DataView(api.memory.buffer, base);
   const validate = api[rason ? "rason::latency::valid_json" : "akashi::scan::valid_json"];
@@ -105,6 +106,23 @@ test("prefix windows retain partial records and arena storage is reusable", () =
   const large = Buffer.from('{' + fields + ',"' + "\\u0078".repeat(5300) + '":0}');
   for (const parser of parsers.slice(2)) {
     for (let i = 0; i < 32; i++) assert.deepEqual(parser.aggregate(large), hit);
+  }
+});
+
+test("escaped keys stay inside the two-page arena even when the first escape comes late", () => {
+  for (const escape of [String.raw`\t`, String.raw`\"`, String.raw`\\`, String.raw`\ud834\udd1e`]) {
+    const prefix = '{"' + "雪".repeat(6000);
+    const end = '":1,' + fields + '}';
+    const padding = "z".repeat(bodyLimit - Buffer.byteLength(prefix + escape + end));
+    for (const key of [prefix + padding + escape, prefix + escape + padding]) {
+      const input = Buffer.from(key + end);
+      assert.equal(input.length, bodyLimit);
+      for (const parser of parsers) {
+        assert.deepEqual(parser.aggregate(input), hit);
+        assert.deepEqual(parser.aggregate(Buffer.from(key + "\\")), empty);
+        assert.deepEqual(parser.aggregate(Buffer.from(row)), hit);
+      }
+    }
   }
 });
 
