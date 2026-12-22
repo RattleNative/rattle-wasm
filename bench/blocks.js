@@ -1,14 +1,17 @@
-// Rotate four word counters and two report scanners over identical inputs.
+// Rotate the selected Wasm kernels over identical inputs.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { bindBytes } from "../examples/bytes.js";
-import { bindEvents } from "../examples/events/binding.js";
+import { bindEvents, bindReport } from "../examples/events/binding.js";
 import { statsInputs, nestedInputs } from "./staging/stats.js";
 
+const parsers = process.argv.includes("--parsers");
+const warmup = parsers ? 6 : 4;
+const rounds = parsers ? 18 : 16;
 const report = {
   cpu: cpus()[0].model, node: process.version,
-  baseline: readFileSync("build/blocks/revision", "utf8").trim(),
+  baseline: readFileSync(parsers ? "build/rason.revision" : "build/blocks/revision", "utf8").trim(),
   modules: {}, cases: [],
 };
 
@@ -26,7 +29,7 @@ function measure(label, input, variants, expected, score) {
   const samples = Object.fromEntries(order.map(key => [key, []]));
   const calls = Math.min(65536, Math.ceil(4194304 / input.length));
   for (const run of Object.values(variants)) assert.deepEqual(run(input), expected);
-  for (let round = 0; round < 20; round++) {
+  for (let round = 0; round < warmup + rounds; round++) {
     for (const key of order) {
       const run = variants[key];
       let checksum = 0;
@@ -34,14 +37,14 @@ function measure(label, input, variants, expected, score) {
       for (let i = 0; i < calls; i++) checksum += score(run(input));
       const ns = Number(process.hrtime.bigint() - start) / calls;
       assert.equal(checksum, calls * score(expected));
-      if (round >= 4) samples[key].push(+ns.toFixed(2));
+      if (round >= warmup) samples[key].push(+ns.toFixed(2));
     }
     order.push(order.shift());
   }
   const medianNs = {};
   for (const [key, times] of Object.entries(samples)) {
     const sorted = [...times].sort((a, b) => a - b);
-    medianNs[key] = +((sorted[7] + sorted[8]) / 2).toFixed(2);
+    medianNs[key] = +((sorted[rounds / 2 - 1] + sorted[rounds / 2]) / 2).toFixed(2);
   }
   report.cases.push({ label, bytes: input.length, calls, expected, medianNs, samples });
   console.log(label, input.length, medianNs);
@@ -59,17 +62,23 @@ function counter(module) {
   };
 }
 
-const counters = {
-  scalar: counter("blocks/words"), scalarOpt: counter("blocks/scalar-opt"),
-  simd: counter("blocks/simd-plain"), simdOpt: counter("words"),
-};
-for (const length of [15, 64, 127, 1024, 16384, 32728]) {
-  const text = "one two\tthree\n".repeat(Math.ceil(length / 14)).slice(0, length);
-  const expected = { lines: text.split("\n").length - 1, words: text.trim().split(/\s+/).length, bytes: length };
-  measure("words", Buffer.from(text), counters, expected, x => x.lines + x.words + x.bytes);
+if (!parsers) {
+  const counters = {
+    scalar: counter("blocks/words"), scalarOpt: counter("blocks/scalar-opt"),
+    simd: counter("blocks/simd-plain"), simdOpt: counter("words"),
+  };
+  for (const length of [15, 64, 127, 1024, 16384, 32728]) {
+    const text = "one two\tthree\n".repeat(Math.ceil(length / 14)).slice(0, length);
+    const expected = { lines: text.split("\n").length - 1, words: text.trim().split(/\s+/).length, bytes: length };
+    measure("words", Buffer.from(text), counters, expected, x => x.lines + x.words + x.bytes);
+  }
 }
 
-const scanners = {
+const scanners = parsers ? {
+  specialized: bindReport(load("latency"), "latency").aggregate,
+  generic: bindReport(load("latency-generic"), "latency").aggregate,
+  direct: bindReport(load("rason"), "latency", "rason").aggregate,
+} : {
   before: bindEvents(load("blocks/reports")).schema("latency").aggregate,
   after: bindEvents(load("reports")).schema("latency").aggregate,
 };
@@ -80,4 +89,17 @@ for (const { label, body, expected } of [statsInputs[0], nestedInputs[0]]) {
 }
 measure("short rows", Buffer.from('{"ok":true}\n'.repeat(1200)), scanners,
   { records: 1200, matched: 0, count: 0, sum: 0, min: null, max: null }, score);
-writeFileSync("build/blocks.json", JSON.stringify(report, null, 2) + "\n");
+if (parsers) {
+  for (const [label, extra] of [
+    ["UTF-8", JSON.stringify("雪🌍".repeat(64))],
+    ["escaped text", JSON.stringify('a"b\\c\n'.repeat(64))],
+    ["numbers", JSON.stringify(Array.from({ length: 128 }, (_, i) => i))],
+    ["long ASCII", JSON.stringify("x".repeat(4096))],
+  ]) {
+    const line = '{"x":' + extra + ',"cached":false,"status":200,"duration_ms":7}\n';
+    const records = Math.floor(16384 / Buffer.byteLength(line));
+    measure(label, Buffer.from(line.repeat(records)), scanners,
+      { records, matched: records, count: records, sum: records * 7, min: 7, max: 7 }, score);
+  }
+}
+writeFileSync(parsers ? "build/parsers.json" : "build/blocks.json", JSON.stringify(report, null, 2) + "\n");

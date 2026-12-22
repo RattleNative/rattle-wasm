@@ -53,6 +53,21 @@ console.log(JSON.stringify([statsInputs[0].body, nestedInputs[0].body]));
             yield label, body, result
 
 
+def parser_workers(variants):
+    target = OUT / "parsers"
+    target.mkdir(exist_ok=True)
+    configs = {}
+    for name in variants:
+        namespace = "rason" if name == "rason" else "akashi"
+        (target / f"{name}.js").write_text(f'''
+import module from "../../build/{name}.wasm";
+import {{ latencyWorker }} from "../../examples/rason/http.js";
+export default latencyWorker(module, "{namespace}");
+''')
+        configs[name] = config(name, "parsers")
+    return configs
+
+
 def measure(path, body, expected, requests, route="/http/latency"):
     command = [BIN / "workerd", "serve", "--control-fd=1", path]
     if WORKERD_CPUS:
@@ -91,8 +106,16 @@ def main():
     if ROUNDS < 1:
         raise ValueError("ROUNDS must be positive")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lowering", action="store_true", help="Compare Wasm backends with Hono JS")
-    if parser.parse_args().lowering:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--lowering", action="store_true", help="Compare Wasm backends with Hono JS")
+    group.add_argument("--parsers", action="store_true", help="Compare Rason Direct and both Akashi scanners")
+    args = parser.parse_args()
+    if args.parsers:
+        variants = ["latency", "latency-generic", "rason"]
+        configs = parser_workers(variants)
+        baseline = (OUT / "rason.revision").read_text().strip()
+        output = OUT / "parsers-http.json"
+    elif args.lowering:
         variants = ["reports-before", "reports", "hono-stats"]
         configs = {name: config(name, "lowering") for name in variants}
         baseline = (OUT / "lowering-baseline/revision").read_text().strip()
