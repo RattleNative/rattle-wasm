@@ -28,7 +28,7 @@ function reportCpu(variant, rows) {
 const detailed = names.includes("combined") || names.includes("buffered") || names.includes("simd") || names.includes("aligned");
 const pooled = [];
 const windows = [];
-for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");

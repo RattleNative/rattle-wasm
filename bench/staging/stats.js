@@ -101,7 +101,7 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
-  if (args.includes("--groups")) return groupInputs();
+  if (args.includes("--groups") || args.includes("--group-output")) return groupInputs();
   if (args.includes("--distribution")) return distributions();
   if (args.includes("--bodies")) return runtimeInputs([1, 4, 64]);
   if (args.includes("--pixels") || args.includes("--transport")) return runtimeInputs().filter(input => input.path === "/rgba");

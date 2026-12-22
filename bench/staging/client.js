@@ -47,26 +47,30 @@ export async function measure(endpoints, key, { rounds, clients = 4, fixtures = 
 
   const order = variants(endpoints);
   const bodies = order.includes("buffered");
-  rounds ??= bodies ? 4 : order.length === 3 ? 6 : 8;
+  rounds ??= bodies || order.length === 4 ? 4 : order.length === 3 ? 6 : 8;
   // Each variant occupies each position equally over a complete cycle.
-  const [a, b, c] = order;
-  const schedule = c ? [[a, b, c], [c, b, a], [b, c, a], [a, c, b], [c, a, b], [b, a, c]]
+  const [a, b, c, d] = order;
+  const schedule = d ? [[a, b, d, c], [b, c, a, d], [c, d, b, a], [d, a, c, b]]
+    : c ? [[a, b, c], [c, b, a], [b, c, a], [a, c, b], [c, a, b], [b, a, c]]
     : [[a, b], [b, a]];
   for (const variant of order) {
     await request(variant, fixtures.find(input => input.body.length === 16384) ?? fixtures[0], "initial", 0);
     for (const [i, input] of fixtures.entries()) await request(variant, input, "warmup", i + 1);
   }
-  for (const [i, input] of fixtures.entries()) {
-    for (let round = 0; round < rounds; round++) {
-      for (const variant of schedule[round % schedule.length]) {
-        // Space out large bursts without changing concurrency or timing
-        // the pause as part of a request.
-        if (paced && Buffer.byteLength(input.body) >= 1048576) {
-          await new Promise(resolve => setTimeout(resolve, 500));
-        }
-        await Promise.all(Array.from({ length: clients }, (_, lane) =>
-          request(variant, input, "timed", fixtures.length + 1 + (i * rounds + round) * clients + lane)));
+  // Interleave group counts in the four-way output trial so all sizes
+  // appear at each stage of the run. Preserve earlier studies' schedules.
+  for (let step = 0; step < fixtures.length * rounds; step++) {
+    const round = d ? Math.floor(step / fixtures.length) : step % rounds;
+    const i = d ? (step + round) % fixtures.length : Math.floor(step / rounds);
+    const input = fixtures[i];
+    for (const variant of schedule[round % schedule.length]) {
+      // Space out large bursts without changing concurrency or timing
+      // the pause as part of a request.
+      if (paced && Buffer.byteLength(input.body) >= 1048576) {
+        await new Promise(resolve => setTimeout(resolve, 500));
       }
+      await Promise.all(Array.from({ length: clients }, (_, lane) =>
+        request(variant, input, "timed", fixtures.length + 1 + (i * rounds + round) * clients + lane)));
     }
   }
   return { started, ended: Date.now(), clients, rounds, ...(paced ? { paced } : {}), samples };

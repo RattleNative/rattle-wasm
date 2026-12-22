@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { accumulate, compactWorker, renderGroups, wasmRenderer } from "../examples/groups/compact.js";
+import { groupWindow } from "../examples/groups/http.js";
+import { groupInputs } from "../bench/groups/fixtures.js";
+import { sizes } from "../bench/groups/limits.js";
+import { transferReader } from "./transfer-reader.js";
+
+const load = name => new WebAssembly.Module(readFileSync("build/groups-" + name + ".wasm"));
+const output = load("output");
+const apps = [load("combined"), output].map(module => compactWorker(module, sizes.map(n => "g" + n)));
+
+test("JS and Wasm preserve all decimal digits up to 96 bits and return owned data", () => {
+  const api = new WebAssembly.Instance(output).exports;
+  assert.equal(api.memory.buffer.byteLength, 65536);
+  const encode = wasmRenderer(api);
+  const words = new Uint32Array(146);
+  words.fill(0xffffffff);
+  const max = 2n ** 64n - 1n;
+  const sums = [0n, 9n, 10n, 4294967295n, 4294967296n, 2n ** 53n - 1n, 2n ** 53n,
+    2n ** 53n + 1n, max, max + 1n, max + 2n, 10n ** 20n, 10n ** 28n, 2n ** 95n, 2n ** 96n - 2n, 2n ** 96n - 1n];
+  const expected = sums.map((value, i) => {
+    const at = i * 9 + 6;
+    for (let j = 0; j < 3; j++) words[at + j] = Number((value >> BigInt(j * 32)) & 0xffffffffn);
+    return `{"lo":4294967295,"hi":4294967295,"count":${max},"sum":${value},"min":4294967295,"max":4294967295}`;
+  });
+  const json = `{"records":${max},"groups":[${expected}]}`;
+  assert.equal(renderGroups(words), json);
+  const first = encode(words);
+  words.fill(0);
+  assert.equal(new TextDecoder().decode(encode(words)), renderGroups(words));
+  assert.equal(new TextDecoder().decode(first), json);
+});
+
+test("record, count, and sum carries survive the next window", () => {
+  const words = new Uint32Array([0xffffffff, 0, 0, 255, 0xffffffff, 0, 0xffffffff, 0xffffffff, 0, 4, 17]);
+  const window = new Uint32Array([1, 0, 1, 0, 1, 0, 1, 0, 1, 0]);
+  accumulate(words, window);
+  assert.deepEqual([...words], [0, 1, 0, 255, 0, 1, 0, 0, 1, 1, 17]);
+  accumulate(words, window);
+  assert.deepEqual([...words], [1, 1, 0, 255, 1, 1, 1, 0, 1, 1, 17]);
+});
+
+test("overlapping reads and delayed consumers never share group results", async () => {
+  const fixtures = [...groupInputs(16), ...groupInputs(256), ...groupInputs(1024)];
+  for (const app of apps) {
+    const replies = await Promise.all(fixtures.map(({ path, body }) => {
+      const req = new Request("https://example.org" + path, { method: "POST" });
+      Object.defineProperty(req, "body", { value: transferReader(Buffer.from(body)) });
+      return app.fetch(req);
+    }));
+    for (const [i, response] of replies.entries()) {
+      assert.equal(response.headers.get("content-type"), "application/json");
+      assert.equal(await response.text(), fixtures[i].expected);
+    }
+  }
+});
+
+test("late rejection and failed reads release the accumulator without retaining totals", async () => {
+  for (const app of apps) {
+    const first = groupInputs(256).at(-1);
+    const bad = await app.request(first.path, { method: "POST", body: first.body + " ".repeat(groupWindow) });
+    assert.equal(bad.status, 413);
+    const req = new Request("https://example.org" + first.path, { method: "POST" });
+    const reader = transferReader(Buffer.from(first.body));
+    const read = reader.readAtLeast.bind(reader);
+    reader.readAtLeast = (...args) => {
+      if (reader.reads.length) throw new Error("Interrupted upload");
+      return read(...args);
+    };
+    Object.defineProperty(req, "body", { value: reader });
+    app.onError(() => new Response(null, { status: 500 }));
+    assert.equal((await app.fetch(req)).status, 500);
+    assert.equal(reader.released, true);
+    const next = await app.request(first.path, { method: "POST", body: "{}" });
+    const result = await next.json();
+    assert.equal(result.records, 1);
+    assert.equal(result.groups.length, 16);
+    assert.ok(result.groups.every(g => !g.count && !g.sum && g.min === null && g.max === null));
+  }
+});
+
+test("standalone Wasm output matches the original Worker across concurrent requests", async t => {
+  const { createTestHarness } = await import("wrangler");
+  const { groupedWorker } = await import("../examples/groups/http.js");
+  const baseline = groupedWorker(new WebAssembly.Module(readFileSync("build/grouped-latency.wasm")), ["latency"]);
+  const server = createTestHarness({ workers: [{ configPath: "./examples/groups/wrangler.output.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  const row = '{"status":200,"cached":false,"duration_ms":4294967295}\n';
+  const bodies = [row, row.repeat(4000), groupInputs()[0].body, row + " ".repeat(groupWindow), "", "null\n"];
+  const replies = await Promise.all(bodies.map(body =>
+    fetch(new URL("/latency", url), { method: "POST", body })));
+  for (const [i, body] of bodies.entries()) {
+    const reference = await baseline.request("/latency", { method: "POST", body });
+    assert.equal(replies[i].status, reference.status);
+    assert.equal(await replies[i].text(), await reference.text());
+  }
+});
+
+test("output trials balance variant order and rotate the first group count", async t => {
+  const { selectedVariants, variants } = await import("../bench/staging/variants.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { measure } = await import("../bench/staging/client.js");
+  const args = ["--group-output"];
+  const names = selectedVariants(args);
+  assert.deepEqual(names, ["hono", "combined", "packed", "output"]);
+  const endpoints = Object.fromEntries(names.map(name => [name, "https://" + name]));
+  assert.deepEqual(variants(endpoints), names);
+  const fixtures = selectInputs(args);
+  t.mock.method(globalThis, "fetch", async url => {
+    const input = fixtures.find(f => f.path === url.pathname);
+    return new Response(input.expected, { headers: { "X-Stage-First": "0" } });
+  });
+  const { samples, rounds } = await measure(endpoints, "local", { fixtures, clients: 1 });
+  assert.equal(rounds, 4);
+  assert.ok(samples.every(row => row.ok));
+  const timed = samples.filter(row => row.phase === "timed");
+  assert.equal(timed.length, 64);
+  assert.equal(new Set(timed.map(r => r.variant + r.index)).size, 64);
+  assert.equal(new Set([0, 16, 32, 48].map(i => timed[i].label)).size, 4);
+  for (const { label } of fixtures) {
+    const group = timed.filter(row => row.label === label);
+    for (let i = 0; i < 4; i++) {
+      assert.equal(new Set([0, 4, 8, 12].map(j => group[i + j].variant)).size, 4);
+    }
+  }
+});
