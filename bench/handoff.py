@@ -13,12 +13,17 @@ STAGES = [f"{mode}-{width}" for width in (1, 4) for mode in ("read", "copy", "em
 
 
 def worker(name):
-    mode, width = name.split("-")
+    mode, width = name.rsplit("-", 1)
     imports = ['import module from "../../build/fused-hybrid.wasm";']
-    if mode == "js":
+    if mode in ("js", "js-packed"):
         imports = ['import { javascript } from "../../bench/handoff.js";']
         handler = f"javascript({width})"
-    elif mode == "wasm":
+        if mode == "js-packed":
+            imports.append('import { summarizePacked } from "../../bench/bytes/rgba.js";')
+            handler = f"javascript({width}, summarizePacked)"
+    elif mode in ("wasm", "scalar"):
+        if mode == "scalar":
+            imports = ['import module from "../../build/fused-scalar-hybrid.wasm";']
         imports.append('import { fusedWorker } from "../../examples/fused/http.js";')
         handler = f"fusedWorker(module, {{ windowsPerRead: {width} }})"
     else:

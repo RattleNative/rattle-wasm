@@ -110,7 +110,7 @@ def config(name, suite=SUITE):
     if suite == "handoff":
         main = str(entry.relative_to(ROOT))
         if not name.startswith("js-"):
-            wasm = ["fused-hybrid"]
+            wasm = ["fused-scalar-hybrid" if name.startswith("scalar-") else "fused-hybrid"]
 
     if suite == "parsers":
         main = "examples/rason/worker.js"

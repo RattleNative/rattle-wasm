@@ -7,12 +7,12 @@ import { summarize } from "./bytes/rgba.js";
 import { stats } from "./events/stats.js";
 
 // Match the fused Worker's reader, window limits, routes, and reducers.
-export function javascript(windowsPerRead) {
+export function javascript(windowsPerRead, imageSummary = summarize) {
   function options(request) {
     return { windowsPerRead, lengthHint: windowsPerRead > 1 ? request.headers.get("Content-Length") : undefined };
   }
   const text = { fetch: req => countStream(req.body, 32728, count, options(req)) };
-  const image = { fetch: req => summarizeStream(req.body, 32728, summarize, options(req)) };
+  const image = { fetch: req => summarizeStream(req.body, 32728, imageSummary, options(req)) };
   return routes(stats, text, image, true, windowsPerRead);
 }
 

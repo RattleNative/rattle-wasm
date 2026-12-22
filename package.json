@@ -43,6 +43,7 @@
     "bundle:fused": "npm run build:fused && wrangler deploy --config examples/fused/wrangler.jsonc --dry-run --outdir ../../dist/fused",
     "test:fused": "npm run build:fused && node --test test/fused.test.js",
     "build:fusion": "npm run build:fused && bash tools/json.sh --latency-hybrid && bash tools/examples.sh build words rgba",
+    "bench:pixels": "npm run build:fused && bash tools/json.sh --fused-scalar-hybrid && node bench/pixels.js && python3 bench/pixels.py",
     "bench:handoff": "npm run build:fused && python3 bench/handoff.py",
     "bench:handoff:calls": "npm run build:fused && node bench/handoff-calls.js",
     "bench:fusion": "npm run build:fusion && node --expose-gc bench/fusion.js",

@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { summarize, summarizePacked } from "../bench/bytes/rgba.js";
 import { bindBytes } from "../examples/bytes.js";
 
 function kernel(file, name) {
@@ -124,5 +125,15 @@ test("RGBA block totals agree with scalar rounding across all 24-bit colors", ()
     const { result } = rgba.run(block);
     assert.equal(result.getBigUint64(16, true), BigInt(sum));
     assert.equal(result.getBigUint64(8, true), 0n);
+  }
+});
+
+test("packed JS matches the scalar RGBA control for unaligned views and every alpha", () => {
+  const bytes = new Uint8Array(256 * 4 + 4);
+  for (let offset = 0; offset < 4; offset++) {
+    const input = bytes.subarray(offset, offset + 1024);
+    for (let i = 0; i < 256; i++) input.set([255 - i, i * 73, i * 41, i], i * 4);
+    assert.deepEqual(summarizePacked(input), summarize(input));
+    assert.deepEqual(summarizePacked(input.subarray(0, 0)), summarize(input.subarray(0, 0)));
   }
 });
