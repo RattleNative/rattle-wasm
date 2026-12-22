@@ -181,3 +181,26 @@ Complete each log collection before starting another run. Use the same request c
 For a constrained uplink, append `--paced` to the client command. This adds a 500 ms pause before each timed burst of 1 MiB requests and raises the per-request timeout from 30 to 75 seconds. Every lane in a burst still starts together. The pause is outside the measured request interval. The result records the setting. Compare variants within each run since pacing can affect overlap, connection reuse, and isolate lifetime.
 
 If an interrupted trial falls between successful client runs, collect Analytics separately with `node metrics.mjs "$PROFILE" four.json` and `node metrics.mjs "$PROFILE" eight.json`. Check that each set contains only the matching UTC seconds, then concatenate the two arrays for the report. This excludes any intervening traffic on the same deployment versions.
+
+### Compare SIMD and scalar RGBA on Workers
+
+The [RGBA trial](pixels.md) uses three Hono Workers with four processing windows per BYOB read. The two Wasm variants differ only in the RGBA source. The packed JavaScript control uses the same integer formula. Follow the [fused build prerequisites](../../examples/fused/README.md) and keep Git history containing `d8ddb0f`.
+
+```sh
+npm run bundle:pixels
+# Set BUILD to the directory printed above.
+node bench/staging/check.js "$BUILD" --pixels
+sha256sum build/fused{,-scalar}-hybrid.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Check each deployed module against the corresponding build. The loopback check verifies 21 authorized responses and one rejection per Worker. Follow the private directory, profile, account, key, and deployment steps [above](#run-another-comparison) with the names `packed scalar simd`. Transfer only the bundled scripts and those three `.cloudflare/output` directories. The two paced runs issue 450 total requests, including 222 uploads of 1 MiB.
+
+```sh
+node run.mjs 4 --pixels --paced
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --pixels --paced
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+Wait for successful collection before starting the next run. Repeat the Analytics query until the sample count stabilizes and timestamps cover the last request. Delete only the three new deployments, check the original Worker list, and remove all private files even if the trial fails. Run `node bench/staging/report.js --pixels four.json eight.json metrics.json` on the sanitized results.
