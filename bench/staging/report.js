@@ -2,7 +2,7 @@ import { selectedVariants } from "./variants.js";
 import { selectInputs } from "./stats.js";
 import { readFileSync } from "node:fs";
 import { inputs } from "./client.js";
-import { memoryPercentiles, sampleGroups, sampledCpu } from "./sampled.js";
+import { memoryPercentiles, sampleGroups, sampledCpu, samplesByRun } from "./sampled.js";
 
 function percentiles(rows, key) {
   if (!rows.length) return ["n/a", "n/a"];
@@ -19,6 +19,7 @@ const fixtures = selectInputs(process.argv, inputs);
 const names = selectedVariants(process.argv);
 const large = new Set(fixtures.filter(f => Buffer.byteLength(f.body) === 1048576).map(f => f.label));
 const pooled = [];
+const windows = [];
 for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
@@ -28,6 +29,11 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
       if (!rows.length) throw new Error("Missing Analytics variant");
       for (const { label, count, meanUs } of sampledCpu(rows, fixtures)) {
         console.log(variant, label, count, "samples, weighted mean CPU us", meanUs.toFixed(1));
+      }
+      if (names.includes("quad") && windows.length) {
+        for (const { clients, group } of samplesByRun(rows, windows)) {
+          console.log(variant, clients, "clients", group.length, "samples, memory MiB", memoryMiB(group));
+        }
       }
       const starts = rows.filter(r => r.startupCpuTimeUs > 0);
       if (names.includes("standard") || names.includes("fused") || names.includes("quad")) {
@@ -41,6 +47,7 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
     continue;
   }
   const { clients, rounds, samples } = data;
+  windows.push({ clients, started: data.started, ended: data.ended });
   if (samples.some(r => !r.ok || r.outcome !== "ok")) throw new Error("Unexpected response or outcome");
   const timed = samples.filter(r => r.phase === "timed");
   if (timed.length !== fixtures.length * names.length * clients * rounds ||

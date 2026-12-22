@@ -46,3 +46,18 @@ export function memoryPercentiles(rows) {
     return sorted.find(row => (n += weight(row)) >= total * p).memoryUsageBytes;
   });
 }
+
+// Analytics timestamps have second precision. A sample must belong to
+// exactly one client run, including the second containing its first request.
+export function samplesByRun(rows, runs) {
+  const groups = runs.map(({ clients, started, ended }) => ({
+    clients, start: Math.floor(started / 1000) * 1000, ended, group: [],
+  }));
+  for (const row of rows) {
+    const time = Date.parse(row.timestamp.replace(" ", "T") + "Z");
+    const matches = groups.filter(run => time >= run.start && time <= run.ended);
+    if (matches.length !== 1) throw new Error("Ambiguous Analytics run");
+    matches[0].group.push(row);
+  }
+  return groups;
+}

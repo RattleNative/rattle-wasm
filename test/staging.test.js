@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { variants, selectedVariants } from "../bench/staging/variants.js";
-import { memoryPercentiles, sampledCpu } from "../bench/staging/sampled.js";
+import { memoryPercentiles, sampledCpu, samplesByRun } from "../bench/staging/sampled.js";
 import { gate } from "../bench/staging/gate.js";
 import { inputs, measure } from "../bench/staging/client.js";
 import honoStats from "../bench/events/hono-stats.js";
@@ -177,4 +177,13 @@ test("isolate memory uses weighted nearest ranks and rejects invalid samples", (
   const input = { label: "one", expected: "x", status: 200 };
   const bad = { status: "success", responseBodyBytes: 1, httpResponseStatus: 200, sampleInterval: 1 };
   assert.throws(() => sampledCpu([bad], [input]), /Invalid CPU/);
+});
+
+test("Analytics samples require a unique client run at UTC second precision", () => {
+  const rows = ["00", "03"].map(second => ({ timestamp: "1970-01-01 00:00:" + second }));
+  const runs = [{ clients: 4, started: 500, ended: 2700 }, { clients: 8, started: 3200, ended: 4100 }];
+  const groups = samplesByRun(rows, runs);
+  assert.deepEqual(groups.map(r => [r.clients, r.group]), [[4, [rows[0]]], [8, [rows[1]]]]);
+  assert.throws(() => samplesByRun(rows, runs.slice(0, 1)), /Ambiguous/);
+  assert.throws(() => samplesByRun(rows, [...runs, runs[0]]), /Ambiguous/);
 });
