@@ -1,0 +1,6 @@
+{
+  "name": "rattle-wasm-words-stream",
+  "main": "stream-worker.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false
+}
