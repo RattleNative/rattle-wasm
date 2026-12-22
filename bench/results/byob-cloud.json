@@ -1,0 +1,48 @@
+[
+  {
+    "method": "read",
+    "kind": "plain",
+    "checked": 8,
+    "first": {
+      "length": 1,
+      "byte": 1,
+      "aliasesWasm": false,
+      "targetBytes": 0,
+      "wasmByte": 0
+    }
+  },
+  {
+    "method": "read",
+    "kind": "wasm",
+    "checked": 8,
+    "first": {
+      "error": "TypeError",
+      "message": "Unable to use non-detachable ArrayBuffer",
+      "targetBytes": 32728,
+      "wasmByte": 0
+    }
+  },
+  {
+    "method": "readAtLeast",
+    "kind": "plain",
+    "checked": 8,
+    "first": {
+      "length": 1,
+      "byte": 1,
+      "aliasesWasm": false,
+      "targetBytes": 0,
+      "wasmByte": 0
+    }
+  },
+  {
+    "method": "readAtLeast",
+    "kind": "wasm",
+    "checked": 8,
+    "first": {
+      "error": "TypeError",
+      "message": "Unable to use non-detachable ArrayBuffer",
+      "targetBytes": 32728,
+      "wasmByte": 0
+    }
+  }
+]

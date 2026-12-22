@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [BYOB probe and copy measurements](byob/README.md) check whether incoming HTTP bodies can populate Wasm memory directly and estimate the CPU cost of copying each window.
+
 The [bounded body study](bodies.md) checks when whole-body reads help JSON, text, and RGBA uploads on workerd and Cloudflare.
 
 The [local transport study](transport.md) compares five RGBA reader strategies with Hono and direct Fetch. The [Cloudflare trial](staging/transport.md) separates samples by recorded startup CPU.
