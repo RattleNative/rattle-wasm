@@ -12,3 +12,18 @@ pub fn grow(n: usize) -> (u64, u64, usize) {
 pub fn fits(n: usize) -> bool {
     Vec::<u8>::new().try_reserve_exact(n).is_ok()
 }
+
+// Grow a non-top block, check its neighbor, then reuse the released space.
+pub fn recycle(n: usize) -> bool {
+    {
+        let mut first = Vec::with_capacity(1);
+        first.push(42u8);
+        let mut second = Vec::with_capacity(1);
+        second.push(99u8);
+        first.reserve_exact(n);
+        if first[0] != 42 || second[0] != 99 { return false; }
+    }
+    let mut values = Vec::<u8>::with_capacity(n);
+    values.push(7);
+    values.try_reserve_exact(90000).is_ok() && values[0] == 7
+}

@@ -877,6 +877,13 @@ impl<'a, 'b> Frame<'a, 'b> {
                     let align = self.scalar(args.next().ok_or("missing allocation alignment")?)?;
                     self.set(self.slots[n as usize], &format!("(call $reserve {size} {align})"), u32::MAX as u64)?;
                 }
+                Statement::Call(n, FunctionRef::Function(id, _), mut args)
+                    if self.module.arena && id == ItemId::root("global").child("extern-resize_last") => {
+                    let p = self.scalar(args.next().ok_or("missing allocation pointer")?)?;
+                    let old = self.scalar(args.next().ok_or("missing allocation size")?)?;
+                    let new = self.scalar(args.next().ok_or("missing new size")?)?;
+                    self.set(self.slots[n as usize], &format!("(call $resize_last {p} {old} {new})"), 1)?;
+                }
                 Statement::Call(n, f, args) => {
                     let index = self.target(f)?;
                     let dst = self.slots[n as usize];
@@ -1078,6 +1085,16 @@ pub fn compile(config: CompilationConfig, units: &[Unit], names: &[String], comp
   (global.set $cursor (local.get $end))
   (memory.fill (i32.wrap_i64 (local.get $start)) (i32.const 0) (i32.wrap_i64 (local.get $n)))
   (local.get $start))
+(func $resize_last (param $p i64) (param $old i64) (param $new i64) (result i64)
+  (if (i64.lt_u (local.get $p) (i64.const {stack_top})) (then (return (i64.const 0))))
+  (if (i64.gt_u (local.get $p) (global.get $cursor)) (then (return (i64.const 0))))
+  (if (i64.ne (i64.sub (global.get $cursor) (local.get $p)) (local.get $old)) (then (return (i64.const 0))))
+  (if (i64.gt_u (local.get $new) (i64.sub (i64.const {input}) (local.get $p))) (then (return (i64.const 0))))
+  (if (i64.gt_u (local.get $new) (local.get $old)) (then
+    (memory.fill (i32.wrap_i64 (global.get $cursor)) (i32.const 0)
+      (i32.wrap_i64 (i64.sub (local.get $new) (local.get $old))))))
+  (global.set $cursor (i64.add (local.get $p) (local.get $new)))
+  (i64.const 1))
 "#));
     }
     for name in names {

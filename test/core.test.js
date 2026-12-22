@@ -559,7 +559,7 @@ test("arena exports reclaim scratch after success, exhaustion, and traps", t => 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const flags of [[], ["--optimize"]]) {
     const out = join(dir, "arena.wasm");
-    execFileSync("tools/rt2wasm.sh", [...flags, "--arena", "test/arena.rt", "scratch", out, "grow", "fits"]);
+    execFileSync("tools/rt2wasm.sh", [...flags, "--arena", "test/arena.rt", "scratch", out, "grow", "fits", "recycle"]);
     const module = new WebAssembly.Module(readFileSync(out));
     assert.deepEqual(WebAssembly.Module.imports(module), []);
     const api = new WebAssembly.Instance(module).exports;
@@ -576,6 +576,8 @@ test("arena exports reclaim scratch after success, exhaustion, and traps", t => 
       call("fits", n);
       assert.equal(view.getUint8(0), Number(n <= 98304));
     }
+    call("recycle", 45000);
+    assert.equal(view.getUint8(0), 1);
     assert.throws(() => call("grow", 98304), WebAssembly.RuntimeError);
     for (let i = 0; i < 8; i++) {
       call("grow", 10000);
