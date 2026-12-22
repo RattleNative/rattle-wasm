@@ -6,9 +6,9 @@ import { bindReport, bodyLimit } from "../examples/events/binding.js";
 import { latencyWorker } from "../examples/rason/http.js";
 import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
 
-const parsers = ["latency", "latency-generic", "rason"].map(name => {
+const parsers = ["latency", "latency-generic", "rason", "rason-cache"].map(name => {
   const module = new WebAssembly.Module(readFileSync("build/" + name + ".wasm"));
-  const rason = name === "rason";
+  const rason = name.startsWith("rason");
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const api = new WebAssembly.Instance(module).exports;
   const base = api.__input_base.value;
@@ -103,7 +103,33 @@ test("prefix windows retain partial records and arena storage is reusable", () =
     }
   }
   const large = Buffer.from('{' + fields + ',"' + "\\u0078".repeat(5300) + '":0}');
-  for (let i = 0; i < 32; i++) assert.deepEqual(parsers[2].aggregate(large), hit);
+  for (const parser of parsers.slice(2)) {
+    for (let i = 0; i < 32; i++) assert.deepEqual(parser.aggregate(large), hit);
+  }
+});
+
+test("window hints require exact keys across malformed rows, collisions, and reordered headers", () => {
+  const lines = [
+    row, '{"cached":false,"status":200,"duration_ms":', row,
+    '{"duration_ms":7,"status":200,"cached":false}',
+    '{"cached":false,"status":200,"duration_mx":7}',
+    '{"cached":false,"status":200,"duration_ms" 7}',
+    '{"cached":false,"status":200,"duration_ms":7}false',
+    String.raw`{"ca\u0063hed":false,"status":200,"duration_ms":7}`,
+    '{"cached":true,"cached":false,"status":200,"duration_ms":7}',
+    '{ "cached" : false, "status" : 200, "duration_ms" : 7 }',
+    '{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,' + fields + '}',
+  ];
+  for (const order of [lines, [...lines].reverse()]) {
+    const block = Buffer.from((order.join("\n") + "\n").repeat(16));
+    const expected = { ...hit, records: 16 * lines.length, matched: 96, count: 96, sum: 672 };
+    for (const parser of parsers) {
+      assert.deepEqual(parser.aggregate(block), expected);
+      assert.deepEqual(parser.prefix(Buffer.concat([block, Buffer.from(row)])),
+        { ...expected, consumed: block.length });
+      assert.deepEqual(parser.aggregate(Buffer.from('{"cached":false}')), empty);
+    }
+  }
 });
 
 test("the Worker accepts a full line when LF arrives in the next chunk", async () => {

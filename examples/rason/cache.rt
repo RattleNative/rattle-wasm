@@ -1,0 +1,25 @@
+
+// Appended to the staged direct module. Borrow only from one immutable
+// window. Rason checks the entire member prefix before accepting each hit.
+#[derive(Drop)]
+pub(crate) struct Window<'a> {
+    keys: Headers<'a>,
+}
+
+impl<'a> Window<'a> {
+    pub(crate) fn new() -> Self {
+        Window { keys: Headers {
+            by_position: [None; HEADER_SLOTS],
+            hints: [HEADER_SLOTS as u8; HEADER_HINTS],
+        } }
+    }
+
+    pub(crate) fn read<T: Decode<'a>>(&mut self, input: &'a [u8]) -> Result<T, Error> {
+        let mut p = Parser { input, pos: 0 };
+        p.space();
+        let value = p.direct_value(MAX_DEPTH, &mut self.keys)?;
+        p.space();
+        if p.pos != input.len() { return Err(Error::Syntax(p.pos)); }
+        Ok(value)
+    }
+}
