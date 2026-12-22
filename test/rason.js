@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createTestHarness } from "wrangler";
 import { bindReport, bodyLimit } from "../examples/events/binding.js";
 import { latencyWorker } from "../examples/rason/http.js";
-import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
+import { hybridInputs, statsInputs, nestedInputs } from "../bench/staging/stats.js";
 
 const modules = [
   "latency", "latency-generic", "latency-hybrid", "rason", "rason-cache", "rason-numbers",
@@ -332,3 +332,18 @@ for (const config of ["wrangler", "wrangler.batch", "wrangler.mixed"]) {
     }));
   });
 }
+
+test("both one-page latency Workers return exact staging responses", async () => {
+  for (const name of ["latency", "latency-hybrid"]) {
+    const module = new WebAssembly.Module(readFileSync("build/" + name + ".wasm"));
+    const worker = latencyWorker(module, "akashi");
+    for (const { path, body, expected } of hybridInputs) {
+      const request = new Request("https://test" + path, {
+        method: "POST", body, headers: { "Content-Length": String(Buffer.byteLength(body)) },
+      });
+      const response = await worker.fetch(request);
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), expected);
+    }
+  }
+});

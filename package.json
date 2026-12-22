@@ -35,6 +35,7 @@
     "dev:reports": "npm run build:reports && wrangler dev --config examples/reports/wrangler.jsonc --local",
     "bundle:reports": "npm run build:reports && wrangler deploy --config examples/reports/wrangler.jsonc --dry-run --outdir ../../dist/reports",
     "build:events": "bash tools/json.sh --events",
+    "bundle:hybrid": "bash tools/json.sh --latency && bash tools/json.sh --latency-hybrid && node bench/staging/build.js --hybrid",
     "bundle:buffers": "npm run build:reports && node bench/staging/build.js --buffers",
     "bundle:stats": "npm run build:reports && node bench/staging/build.js --stats",
     "bundle:staging": "npm run build:events && node bench/staging/build.js",
