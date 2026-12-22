@@ -263,6 +263,16 @@ test("transport staging keeps the three dispatch controls and the paired RGBA fi
   assert.throws(() => variants({ direct: "", aligned: "", hono: "", simd: "" }), /complete/);
   assert.deepEqual(selectInputs(["--transport"]), selectInputs(["--pixels"]));
   checkImageReport("--transport");
+  const input = selectInputs(["--transport"]).find(f => f.label === "rgba-1MiB");
+  const rows = names.flatMap(variant => [0, 200].map(startupCpuTimeUs => ({
+    variant, startupCpuTimeUs, cpuTimeUs: startupCpuTimeUs ? 400 : 100, sampleInterval: 1,
+    responseBodyBytes: input.expected.length, httpResponseStatus: 200, status: "success", memoryUsageBytes: 65536,
+  })));
+  const output = execFileSync(process.execPath, ["bench/staging/report.js", "--transport", "-"], {
+    input: JSON.stringify(rows), encoding: "utf8",
+  });
+  assert.match(output, /hono rgba-1MiB 2 samples, weighted mean CPU us 250.0/);
+  assert.match(output, /hono zero startup rgba-1MiB 1 samples, weighted mean CPU us 100.0/);
 });
 
 function checkImageReport(flag) {

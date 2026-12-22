@@ -36,6 +36,9 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
       const rows = data.filter(r => r.variant === variant);
       if (!rows.length) throw new Error("Missing Analytics variant");
       reportCpu(variant, rows);
+      if (names.includes("aligned")) {
+        reportCpu(variant + " zero startup", rows.filter(row => row.startupCpuTimeUs === 0));
+      }
       if ((names.includes("single") || images) && windows.length) {
         for (const { clients, group } of samplesByRun(rows, windows)) {
           if (images) reportCpu(variant + " " + clients + " clients", group);
