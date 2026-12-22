@@ -1,4 +1,4 @@
-import { variants } from "./variants.js";
+import { selectedVariants, variants } from "./variants.js";
 import { selectInputs } from "./stats.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { measure } from "./client.js";
@@ -14,8 +14,8 @@ for (const variant of variants(endpoints)) {
 }
 const clients = Number(process.argv[2] ?? 4);
 if (![4, 8].includes(clients)) throw new Error("Choose 4 or 8 concurrent requests");
-if (Object.hasOwn(endpoints, "before") !== process.argv.includes("--buffers")) {
-  throw new Error("Use --buffers only with the before and wasm deployment pair");
+if (variants(endpoints).join() !== selectedVariants(process.argv).join()) {
+  throw new Error("Staging deployment does not match the selected benchmark");
 }
 const fixtures = selectInputs(process.argv);
 const result = await measure(endpoints, STAGE_KEY, { clients, fixtures });

@@ -48,7 +48,29 @@ export const bufferInputs = [
   statsInputs[0],
 ];
 
+// Reproduce the 1 KiB rows in boundary.py, including its ASCII JSON escapes.
+function arrayBatch(label, members) {
+  const row = `{"x":[${members}],"cached":false,"status":200,"duration_ms":7}`;
+  return {
+    label, path: "/http/latency", status: 200,
+    body: (row.padEnd(1023) + "\n").repeat(1024),
+    expected: JSON.stringify({ records: 1024, matched: 1024, count: 1024, sum: 7168, min: 7, max: 7 }),
+  };
+}
+
+const values = Array.from({ length: 128 }, (_, i) => -i - 0.5);
+for (const [i, value] of [true, null, "a,]", [1, 2], { id: 4 }, false, "雪", 1e-10].entries()) {
+  values[15 + i * 16] = value;
+}
+export const hybridInputs = [
+  ...statsInputs, nestedInputs[1],
+  arrayBatch("mixed", JSON.stringify(values).slice(1, -1).replace("雪", "\\u96ea")),
+  arrayBatch("exponents", values.map((_, i) => i + "e+2").join(",")),
+  arrayBatch("literals", Array(42).fill("false,true,null").join(",")),
+];
+
 export function selectInputs(args, fallback) {
+  if (args.includes("--hybrid")) return hybridInputs;
   if (args.includes("--buffers")) return bufferInputs;
   if (args.includes("--nested")) return nestedInputs;
   if (args.includes("--stats")) return statsInputs;

@@ -17,7 +17,7 @@ export const inputs = [
   batch(1), batch(64),
 ];
 
-export async function measure(endpoints, key, { rounds = 8, clients = 4, fixtures = inputs } = {}) {
+export async function measure(endpoints, key, { rounds = Object.hasOwn(endpoints, "hybrid") ? 6 : 8, clients = 4, fixtures = inputs } = {}) {
   const started = Date.now();
   const samples = [];
   async function request(variant, input, phase, index) {
@@ -39,17 +39,20 @@ export async function measure(endpoints, key, { rounds = 8, clients = 4, fixture
   }
 
   const order = variants(endpoints);
+  // Each variant occupies each position equally over a complete cycle.
+  const [a, b, c] = order;
+  const schedule = c ? [[a, b, c], [c, b, a], [b, c, a], [a, c, b], [c, a, b], [b, a, c]]
+    : [[a, b], [b, a]];
   for (const variant of order) {
     await request(variant, fixtures.find(input => input.body.length === 16384) ?? fixtures[0], "initial", 0);
     for (const [i, input] of fixtures.entries()) await request(variant, input, "warmup", i + 1);
   }
   for (const [i, input] of fixtures.entries()) {
     for (let round = 0; round < rounds; round++) {
-      for (const variant of order) {
+      for (const variant of schedule[round % schedule.length]) {
         await Promise.all(Array.from({ length: clients }, (_, lane) =>
           request(variant, input, "timed", fixtures.length + 1 + (i * rounds + round) * clients + lane)));
       }
-      order.reverse();
     }
   }
   return { started, ended: Date.now(), clients, rounds, samples };

@@ -36,7 +36,8 @@ const sql = `SELECT scriptVersion, timestamp, cpuTimeUs, startupCpuTimeUs, memor
   ORDER BY timestamp LIMIT 1500 FORMAT JSON`;
 const { data } = cf("sql", "query", sql, "--scope-account", account,
   "--time-since", new Date(from).toISOString(), "--time-until", new Date(to).toISOString());
-if (data.length >= 1500 || new Set(data.map(r => r.scriptVersion)).size !== 2) {
-  throw new Error("Expected samples from both versions below the query limit");
+if (data.length >= 1500 || new Set(data.map(r => r.scriptVersion)).size !== versions.size ||
+    data.some(r => !versions.has(r.scriptVersion))) {
+  throw new Error("Expected samples from all versions below the query limit");
 }
 console.log(JSON.stringify(data.map(({ scriptVersion, ...r }) => ({ ...r, variant: versions.get(scriptVersion) }))));

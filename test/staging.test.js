@@ -89,3 +89,27 @@ test("analytics weights only successful samples with an unambiguous response", (
   assert.deepEqual(sampledCpu(rows, [{ ...input, expected: "x" }]), []);
   assert.throws(() => sampledCpu([{ ...sample, sampleInterval: "0" }], [input]), /Invalid/);
 });
+
+test("hybrid staging rotates through all six orders and checks exact JSON", async t => {
+  const { variants, selectedVariants } = await import("../bench/staging/variants.js");
+  const fixtures = selectInputs(["--hybrid"]);
+  assert.deepEqual(fixtures.map(f => Buffer.byteLength(f.body)), [16384, ...Array(5).fill(1048576)]);
+  const endpoints = { hono: "https://hono", akashi: "https://akashi", hybrid: "https://hybrid" };
+  assert.deepEqual(variants(endpoints), selectedVariants(["--hybrid"]));
+  assert.throws(() => variants({ ...endpoints, before: "" }), /complete/);
+  assert.throws(() => variants({ hono: "", hybrid: "" }), /complete/);
+  const app = gate(honoStats);
+  t.mock.method(globalThis, "fetch", (url, init) => {
+    const req = new Request(url, init);
+    req.headers.set("Content-Length", Buffer.byteLength(init.body));
+    return app.fetch(req, { STAGE_KEY: "test" });
+  });
+  const { samples, rounds } = await measure(endpoints, "test", { clients: 1, fixtures });
+  assert.equal(rounds, 6);
+  assert.ok(samples.every(s => s.ok));
+  for (const { label } of fixtures) {
+    const timed = samples.filter(s => s.phase === "timed" && s.label === label);
+    const orders = Map.groupBy(timed, s => s.index);
+    assert.equal(new Set([...orders.values()].map(rows => rows.map(s => s.variant).join())).size, 6);
+  }
+});
