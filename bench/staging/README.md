@@ -250,3 +250,26 @@ node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
 ```
 
 The two runs make 904 requests. Repeat the metrics query until the sample count stabilizes. Remove both temporary deployments and the private directory, and verify the original Worker list. Run `node bench/staging/report.js --bodies four.json eight.json metrics.json` on sanitized files.
+
+### Compare distribution kernels
+
+Use the [distribution example setup](../../examples/distribution/README.md#run-locally). Build three versions of the same two Hono routes and exercise the packaged modules locally.
+
+```sh
+npm run bundle:distribution:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --distribution
+sha256sum build/fused-{separate,distribution}-hybrid.wasm "$BUILD"/*/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Expect 39 verified responses. The two staged Wasm hashes should match their respective local builds. Follow the [private deployment steps](#run-another-comparison) with the three names `hono separate combined`. Transfer only the three prebuilt output directories and the client scripts. Wait for successful log collection after each run.
+
+```sh
+node run.mjs 4 --distribution --paced
+node collect.mjs "$PROFILE" > four.json
+node run.mjs 8 --distribution --paced
+node collect.mjs "$PROFILE" > eight.json
+node metrics.mjs "$PROFILE" four.json eight.json > metrics.json
+```
+
+A full comparison issues 894 requests. Repeat the metrics query until the sample count stabilizes. Remove the temporary deployments and private files, verify the original Worker list, and run `node bench/staging/report.js --distribution four.json eight.json metrics.json` on sanitized files.

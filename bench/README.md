@@ -1,5 +1,7 @@
 # Local Workers benchmarks
 
+The [distribution benchmark](distribution/README.md) compares one-pass histograms and summaries with two-pass Wasm and single-pass Hono JavaScript.
+
 The [BYOB probe and copy measurements](byob/README.md) check whether incoming HTTP bodies can populate Wasm memory directly and estimate the CPU cost of copying each window.
 
 The [bounded body study](bodies.md) checks when whole-body reads help JSON, text, and RGBA uploads on workerd and Cloudflare.
