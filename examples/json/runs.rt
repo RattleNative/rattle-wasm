@@ -50,7 +50,7 @@ pub(crate) fn integer_run(bytes: &[u8], begin: usize) -> (usize, bool) {
     (pending(bytes, begin, pos), false)
 }
 
-fn pending(bytes: &[u8], start: usize, mut pos: usize) -> usize {
+pub(crate) fn pending(bytes: &[u8], start: usize, mut pos: usize) -> usize {
     while pos > start && bytes[pos - 1] != b',' { pos -= 1; }
     pos
 }

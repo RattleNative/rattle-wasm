@@ -13,10 +13,12 @@ fn seen(run: u64, markers: u64, carry: u64) -> u64 {
     (run + markers + carry) ^ run ^ markers
 }
 
-// Scan the interior of a flat array. Every accepted byte is ASCII. Hand
-// nested values and other tokens back to the structural scanner.
-fn numbers(bytes: &[u8]) -> Option<bool> {
-    let mut offset = 0;
+// Validate numbers and discover the closing bracket in the same pass.
+// The caller guarantees a full initial vector. Return zero on error or
+// a cursor after the bracket or the last verified comma.
+fn numeric_run(bytes: &[u8], start: usize, first: bool) -> usize {
+    let mut offset = start;
+    let mut limit = bytes.len();
     let mut prev_digit = 0;
     let mut any_digit = 0;
     let mut prev_comma = 1;
@@ -26,24 +28,22 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
     let mut prev_leading_zero = 0;
     let mut in_fraction_or_exp = 0;
     let mut in_exp = 0;
-    while offset < bytes.len() {
+    while offset < limit {
         // Overlap the last load and discard the lanes we already consumed.
-        let n = (bytes.len() - offset).min(32);
+        let n = (limit - offset).min(32);
         let shift = 32 - n;
         let v = u8x32::from_slice(&bytes[offset - shift..]);
         let full = (1u64 << n) - 1;
-        let digit = (v.simd_ge(u8x32::splat(b'0')).to_bitmask()
-            ^ v.simd_ge(u8x32::splat(b':')).to_bitmask()) >> shift;
+        let digit = (v - u8x32::splat(b'0')).simd_le(u8x32::splat(9)).to_bitmask() >> shift;
         let comma = v.simd_eq(u8x32::splat(b',')).to_bitmask() >> shift;
         let minus = v.simd_eq(u8x32::splat(b'-')).to_bitmask() >> shift;
         let zero = v.simd_eq(u8x32::splat(b'0')).to_bitmask() >> shift;
-        any_digit |= digit;
         let mut after_digit = digit << 1 | prev_digit;
         let mut after_comma = comma << 1 | prev_comma;
         let mut leading = zero & (after_comma | (minus << 1) | prev_minus);
         if (digit | comma | minus) == full && in_fraction_or_exp == 0 && prev_space == 0 {
             if comma & after_digit != comma || minus & after_comma != minus {
-                return Some(false);
+                return 0;
             }
             prev_exp = 0;
         } else {
@@ -56,7 +56,17 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
                     | v.simd_eq(u8x32::splat(9)).to_bitmask()
                     | v.simd_eq(u8x32::splat(10)).to_bitmask()
                     | v.simd_eq(u8x32::splat(13)).to_bitmask()) >> shift;
-                if known | space != full { return None; }
+                if known | space != full {
+                    // Only the first unclassified byte can close the array.
+                    // Reload a partial block against that bound so bytes
+                    // from the parent never affect validation or carries.
+                    let end = offset + (!(known | space)).trailing_zeros() as usize;
+                    if bytes[end] != b']' || end - start < 32 {
+                        return runs::pending(bytes, start, offset);
+                    }
+                    limit = end;
+                    continue;
+                }
                 // Carry the last digit or comma across whitespace. A space
                 // after a digit ends the number, so only a comma may follow.
                 let after_space = space << 1 | prev_space;
@@ -64,7 +74,7 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
                 after_comma = seen(space | comma, comma, prev_comma);
                 if space & (after_digit | after_comma) != space
                     || after_space & after_digit & (digit | dot | exp) != 0 {
-                    return Some(false);
+                    return 0;
                 }
                 leading = zero & (after_comma | (minus << 1) | prev_minus);
                 prev_space = space >> (n - 1);
@@ -73,27 +83,29 @@ fn numbers(bytes: &[u8]) -> Option<bool> {
             let need_digit = comma | dot | exp;
             if need_digit & after_digit != need_digit || plus & after_exp != plus
                 || minus & (after_comma | after_exp) != minus {
-                return Some(false);
+                return 0;
             }
             let run = full ^ comma;
             let decimal = seen(run, dot | exp, in_fraction_or_exp);
             let exponent = seen(run, exp, in_exp);
-            if dot & decimal != 0 || exp & exponent != 0 { return Some(false); }
+            if dot & decimal != 0 || exp & exponent != 0 { return 0; }
             // A minus sign in an exponent can be followed by multiple zeros.
             leading &= full ^ decimal;
             in_fraction_or_exp = decimal >> n;
             in_exp = exponent >> n;
             prev_exp = exp >> (n - 1);
         }
-        if digit & ((leading << 1) | prev_leading_zero) != 0 { return Some(false); }
+        if digit & ((leading << 1) | prev_leading_zero) != 0 { return 0; }
         prev_leading_zero = leading >> (n - 1);
         prev_digit = after_digit >> n;
         prev_comma = after_comma >> n;
         prev_minus = minus >> (n - 1);
+        any_digit |= digit;
         offset += n;
     }
-    // The virtual initial comma also admits an empty, whitespace-only array.
-    Some(prev_digit != 0 || (any_digit == 0 && prev_comma != 0))
+    // Whitespace alone is legal only after the opening bracket.
+    if limit == bytes.len() { return 0; }
+    if prev_digit != 0 || (first && any_digit == 0 && prev_comma != 0) { limit + 1 } else { 0 }
 }
 
 // Return the position after a complete escape, or zero on error. Use
@@ -160,15 +172,9 @@ fn array_run(bytes: &[u8], pos: usize, first: bool) -> usize {
     if next < bytes.len() && matches!(bytes[next], b't' | b'f' | b'n') {
         return scalar_run(bytes, next);
     }
-    // The original numeric scanner understands whitespace and exponents.
-    // Try the full leaf at most once per opening bracket.
-    if first && bytes.len() - next >= 33 {
-        let end = leaf_end(bytes, next);
-        if end >= next + 32 {
-            if let Some(valid) = numbers(&bytes[pos..end]) {
-                return if valid { end + 1 } else { 0 };
-            }
-        }
+    if bytes.len() - next >= 33
+        && (matches!(bytes[next], b'-' | b'0'..=b'9') || crate::grammar::space(bytes[next])) {
+        return numeric_run(bytes, next, first && next == pos);
     }
     next
 }
@@ -179,23 +185,6 @@ fn array_run(bytes: &[u8], pos: usize, first: bool) -> usize {
 macro_rules! array_step {
     (leaf, { $($leaf:tt)* }, { $($hybrid:tt)* }) => { $($leaf)* };
     (hybrid, { $($leaf:tt)* }, { $($hybrid:tt)* }) => { $($hybrid)* };
-}
-
-// Find a potential numeric leaf without walking into nested containers or
-// strings. The number scanner must still confirm the entire interior.
-fn leaf_end(bytes: &[u8], mut pos: usize) -> usize {
-    while pos < bytes.len() {
-        let base = pos.min(bytes.len() - 32);
-        let v = u8x32::from_slice(&bytes[base..]);
-        let mask = brackets(v) | v.simd_eq(u8x32::splat(b'"')).to_bitmask();
-        let next = mask >> (pos - base);
-        if next != 0 {
-            let end = pos + next.trailing_zeros() as usize;
-            return if bytes[end] == b']' { end } else { 0 };
-        }
-        pos = base + 32;
-    }
-    0
 }
 
 // The receiver must discard all fields if the document later fails
@@ -341,35 +330,25 @@ fn indexed<F: Fields>(bytes: &[u8], out: &mut F, member: usize, container: bool)
                 depth = next;
                 state = control;
                 quoted = byte == b'"';
-                crate::array_step!(leaf, {
-                    if byte == b'[' && bytes.len() - pos >= 33 {
-                        let end = leaf_end(bytes, pos);
-                        if end >= pos + 32 {
-                            if let Some(valid) = numbers(&bytes[pos..end]) {
-                                if !valid { return 0; }
-                                pos = end + 1;
-                                depth -= 1;
-                                state = 5;
-                            }
+                // A comma enters state zero only inside an array.
+                if bytes.len() - pos >= 32 && (byte == b'[' || (byte == b',' && state == 0)) {
+                    let end = crate::array_step!(leaf, {
+                        if byte == b'[' { numeric_run(bytes, pos, true) } else { pos }
+                    }, {
+                        array_run(bytes, pos, byte == b'[')
+                    });
+                    if end == 0 { return 0; }
+                    if end != pos {
+                        if bytes[end - 1] == b']' {
+                            depth -= 1;
+                            state = 5;
+                        } else {
+                            // A comma always requires another element.
+                            state = 0;
                         }
+                        pos = end;
                     }
-                }, {
-                    // A comma enters state zero only inside an array.
-                    if bytes.len() - pos >= 32 && (byte == b'[' || (byte == b',' && state == 0)) {
-                        let end = array_run(bytes, pos, byte == b'[');
-                        if end == 0 { return 0; }
-                        if end != pos {
-                            if bytes[end - 1] == b']' {
-                                depth -= 1;
-                                state = 5;
-                            } else {
-                                // A comma always requires another element.
-                                state = 0;
-                            }
-                            pos = end;
-                        }
-                    }
-                });
+                }
                 // Either the closing token or the numeric leaf shortcut can
                 // finish the container. Its parent still owns the delimiter.
                 if container && depth == 1 && state == 5 {
@@ -399,10 +378,6 @@ pub fn valid_json(bytes: &[u8]) -> bool {
             return true;
         }
         return crate::valid_json(bytes);
-    }
-    let end = bytes.len() - 1;
-    if end >= 33 && bytes[0] == b'[' && bytes[end] == b']' {
-        if let Some(valid) = numbers(&bytes[1..end]) { return valid; }
     }
     indexed(bytes, &mut Ignore, 0, false) != 0
 }

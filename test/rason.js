@@ -236,6 +236,40 @@ test("signed decimals, exponents, and mixed runs resume only at a validated sepa
   t.diagnostic("Mixed cases checked " + cases);
 });
 
+test("numeric runs hand off mixed values and parent delimiters at every SIMD offset", t => {
+  let cases = 0;
+  function check(body, valid) {
+    const array = "[" + body + "]";
+    for (const text of ['{"x":' + array + ',' + fields + '}', '{' + fields + ',"x":' + array + '}']) {
+      const input = Buffer.from(text);
+      for (const parser of [parsers[0], hybrid]) {
+        assert.equal(parser.valid(input), valid, text);
+        assert.deepEqual(parser.aggregate(input), valid ? hit : empty, text);
+      }
+      cases++;
+    }
+    assert.equal(hybrid.valid(Buffer.from(array)), valid, array);
+  }
+  for (let lane = 0; lane < 32; lane++) {
+    const padding = " ".repeat(lane);
+    const run = "1e+2, -0.23E-004,\t".repeat(5) + padding;
+    for (const prefix of ["", "1,2,3,", "false,", "[1],"]) {
+      for (const suffix of ["0", "true", '"a,]雪"', '{"id":[3]}', "1e-2, [false], " + run + "4"]) {
+        check(prefix + run + suffix, true);
+      }
+      for (const suffix of ["", ",1", "1e+", "00", "1 2", "0]0", "1,   ", "1e-,false", "1.,{}"]) {
+        check(prefix + run + suffix, false);
+      }
+    }
+    const spaces = " ".repeat(64 + lane);
+    check(spaces, true);
+    check("1," + spaces, false);
+    check("false," + spaces, false);
+    check("8,".repeat(64) + run + "0" + spaces, true);
+  }
+  t.diagnostic("Numeric handoffs checked " + cases);
+});
+
 test("mixed array byte edits agree with the original decoder across multiple vector blocks", t => {
   const run = "-0.01,9.843,23,-5,".repeat(3);
   const text = '{"x":[' + run + 'true,null,"z,]",[0.1],{"k":1},' + run + '5e-7,-2.4],' + fields + '}';
