@@ -37,7 +37,15 @@ impl<'a> Module<'a> {
                 if st.writable { break; }
                 // The initializer can refer to a later term in the static's type table.
                 let Constant::Aggregate(Ty::Term(index), 0, fields) = st.initial else { break; };
-                let Some(Term::FixedArray(ty, len)) = st.terms.nth(index as usize) else { break; };
+                let (ty, len) = match st.terms.clone().nth(index as usize) {
+                    Some(Term::FixedArray(ty, len)) => (ty, len),
+                    Some(Term::Array(t, n)) => {
+                        let Some(Term::Type(ty)) = st.terms.clone().nth(t as usize) else { break; };
+                        let Some(Term::Const(len)) = st.terms.nth(n as usize) else { break; };
+                        (ty, len)
+                    }
+                    _ => break,
+                };
                 let size = width(ty)?;
                 if size == 0 || len > (16384 - self.next_data) / size {
                     return Err("static data exceeds reserved space".into());
@@ -149,7 +157,7 @@ fn width(ty: Ty) -> Result<u64, String> {
         Ty::Unit => Ok(0),
         Ty::Bool | Ty::Int(IntTy::U8 | IntTy::I8) => Ok(1),
         Ty::Int(IntTy::U16) => Ok(2),
-        Ty::Int(IntTy::U32) => Ok(4),
+        Ty::Int(IntTy::U32 | IntTy::I32) => Ok(4),
         Ty::Int(IntTy::U64) | Ty::Usize | Ty::RawPointer | Ty::NonNull => Ok(8),
         _ => Err(format!("unsupported scalar {ty:?}")),
     }
@@ -266,7 +274,7 @@ impl<'a, 'b> Frame<'a, 'b> {
 
     fn alloc(&mut self, ty: Ty) -> Result<Slot, String> {
         let ty = self.env.resolve(ty).map_err(|_| "unresolved type")?;
-        let layout = self.module.types.layout(ty).map_err(|_| "missing layout")?;
+        let layout = self.module.types.layout(ty).map_err(|e| format!("missing layout for {ty:?}: {e:?}"))?;
         let align = layout.align();
         let offset = (self.size + align - 1) & !(align - 1);
         let size = layout.size();
@@ -502,7 +510,18 @@ impl<'a, 'b> Frame<'a, 'b> {
                 let View::Array(element, len) = self.module.types.view(slot.ty)
                     else { return Err("expected byte array".into()); };
                 if !matches!(self.module.types.view(element), View::Scalar(Ty::Int(IntTy::U8))) {
-                    return Err("only repeated bytes are supported".into());
+                    // Materialize one element, then duplicate initialized runs in place.
+                    let op = args.next().ok_or("missing repeated value")?;
+                    if slot.size != 0 {
+                        self.write(&slot.addr(), op)?;
+                        let mut filled = slot.size / len;
+                        while filled < slot.size {
+                            let size = filled.min(slot.size - filled);
+                            self.copy(size, &add(&slot.addr(), filled), &slot.addr());
+                            filled += size;
+                        }
+                    }
+                    return Ok(());
                 }
                 let byte = self.scalar(args.next().ok_or("missing repeated byte")?)?;
                 if slot.vector {
@@ -656,18 +675,38 @@ impl<'a, 'b> Frame<'a, 'b> {
             Rvalue::Unary(UnaryOp::TrailingZeros, Ty::Int(IntTy::U64), op) => {
                 format!("(i64.ctz {})", self.scalar(op)?)
             }
+            Rvalue::Unary(UnaryOp::Not, ty, op) if unsigned(ty) => format!("(i64.xor {} (i64.const -1))", self.scalar(op)?),
             Rvalue::Unary(UnaryOp::Not, Ty::Bool, op) => {
                 format!("(i64.extend_i32_u (i64.eqz {}))", self.scalar(op)?)
             }
             Rvalue::Binary(op, ty, a, b) => {
                 width(ty)?;
+                if matches!(ty, Ty::Int(IntTy::I32)) {
+                    let code = match op {
+                        BinaryOp::Lt => "lt_s", BinaryOp::Le => "le_s", BinaryOp::Gt => "gt_s", BinaryOp::Ge => "ge_s",
+                        BinaryOp::Eq => "eq", BinaryOp::Ne => "ne",
+                        BinaryOp::Add(mir::Mode::Strict | mir::Mode::Wrapping) => "add",
+                        BinaryOp::Sub(mir::Mode::Strict | mir::Mode::Wrapping) => "sub",
+                        _ => return Err(format!("unsupported signed operation {op:?}")),
+                    };
+                    // Interpret the low 32 bits as signed only for the comparison.
+                    let expr = format!("(i32.{code} (i32.wrap_i64 {}) (i32.wrap_i64 {}))", self.scalar(a)?, self.scalar(b)?);
+                    return self.set(slot, &format!("(i64.extend_i32_u {expr})"), upper);
+                }
                 if matches!(ty, Ty::Int(IntTy::I8)) && !matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     return Err("only equality is supported for i8".into());
                 }
-                if matches!(op, BinaryOp::Min(mir::Mode::Strict)) {
+                if matches!(op, BinaryOp::Add(mir::Mode::Saturating)) && matches!(ty, Ty::Usize | Ty::Int(IntTy::U64)) {
                     let x = self.scalar(a)?;
                     let y = self.scalar(b)?;
-                    let expr = format!("(select {x} {y} (i64.lt_u {x} {y}))");
+                    let sum = format!("(i64.add {x} {y})");
+                    return self.set(slot, &format!("(select (i64.const -1) {sum} (i64.lt_u {sum} {x}))"), upper);
+                }
+                if matches!(op, BinaryOp::Min(mir::Mode::Strict) | BinaryOp::Max(mir::Mode::Strict)) {
+                    let x = self.scalar(a)?;
+                    let y = self.scalar(b)?;
+                    let cmp = if matches!(op, BinaryOp::Min(_)) { "lt_u" } else { "gt_u" };
+                    let expr = format!("(select {x} {y} (i64.{cmp} {x} {y}))");
                     return self.set(slot, &expr, upper);
                 }
                 if matches!(op, BinaryOp::Shl(mir::Mode::Strict) | BinaryOp::Shr(mir::Mode::Strict)) && unsigned(ty) {
@@ -749,18 +788,36 @@ impl<'a, 'b> Frame<'a, 'b> {
         }
         for i in 0..count / 16 {
             let value = match &op {
+                VectorOp::EachLane(Rvalue::TruncatingCast(Ty::Int(IntTy::U8 | IntTy::I8), Ty::Int(IntTy::U8 | IntTy::I8), Operand::Copy(n))) => {
+                    let src = self.slots[*n as usize];
+                    if !src.vector || src.size != count { return Err("vector sizes differ".into()); }
+                    src.get(i)
+                }
                 VectorOp::EachLane(Rvalue::Operand(byte)) => {
                     format!("(i8x16.splat (i32.wrap_i64 {}))", self.scalar(*byte)?)
                 }
-                VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr, Ty::Int(IntTy::U8), Operand::Copy(a), Operand::Copy(b))) |
-                VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Ge | BinaryOp::Eq, Ty::Int(IntTy::U8), Operand::Copy(a), Operand::Copy(b))) => {
+                VectorOp::EachLane(Rvalue::Unary(UnaryOp::Not, Ty::Int(IntTy::I8 | IntTy::U8), Operand::Copy(n))) => {
+                    let src = self.slots[*n as usize];
+                    if !src.vector || src.size != count { return Err("vector sizes differ".into()); }
+                    format!("(v128.not {})", src.get(i))
+                }
+                VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitOr | BinaryOp::BitAnd, Ty::Int(IntTy::U8 | IntTy::I8), Operand::Copy(a), Operand::Copy(b))) |
+                VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Ge | BinaryOp::Eq | BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le, Ty::Int(IntTy::U8 | IntTy::I8), Operand::Copy(a), Operand::Copy(b))) => {
                     let left = self.slots[*a as usize];
                     let right = self.slots[*b as usize];
                     if !left.vector || !right.vector || left.size != count || right.size != count {
                         return Err("vector sizes differ".into());
                     }
                     let code = match &op {
+                        VectorOp::EachLane(Rvalue::Binary(BinaryOp::BitAnd, ..)) => "v128.and",
                         VectorOp::EachLane(_) => "v128.or",
+                        VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Le, Ty::Int(IntTy::I8), ..)) => "i8x16.le_s",
+                        VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Le, ..)) => "i8x16.le_u",
+                        VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Lt, Ty::Int(IntTy::I8), ..)) => "i8x16.lt_s",
+                        VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Lt, ..)) => "i8x16.lt_u",
+                        VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Gt, Ty::Int(IntTy::I8), ..)) => "i8x16.gt_s",
+                        VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Gt, ..)) => "i8x16.gt_u",
+                        VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Ge, Ty::Int(IntTy::I8), ..)) => "i8x16.ge_s",
                         VectorOp::AllOnesIf(Rvalue::Binary(BinaryOp::Eq, ..)) => "i8x16.eq",
                         _ => "i8x16.ge_u",
                     };

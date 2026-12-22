@@ -1,0 +1,19 @@
+#![dialect(Rattle)]
+
+use std::simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x32, i8x32};
+
+pub fn masks(input: &[u8]) -> (u64, u64, u64, u64) {
+    let block = u8x32::from_slice(input);
+    let signed = block.cast_signed();
+    let middle = block.simd_gt(u8x32::splat(31)) & !block.simd_ge(u8x32::splat(128));
+    (middle.to_bitmask(), signed.simd_lt(i8x32::splat(-64)).to_bitmask(),
+        block.simd_le(u8x32::splat(127)).to_bitmask(), signed.simd_eq(i8x32::splat(-1)).to_bitmask())
+}
+
+pub fn bounds(a: u64, b: u64, x: i32, y: i32) -> (u64, u64, u64, bool) {
+    (a.saturating_add(b), a.max(b), !a, x < y)
+}
+
+pub fn repeated(a: u64) -> [(u64, u64); 5] {
+    [(a, !a); 5]
+}

@@ -517,3 +517,39 @@ test("SIMD calls use v128 internally and preserve address-based inputs and resul
     assert.deepEqual(data.slice(11, 75), new Uint8Array(64).fill(0x55));
   }
 });
+
+test("parser operations preserve signed lanes, saturated sums, and repeated records", t => {
+  const dir = mkdtempSync(join(tmpdir(), "parser-ops-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const flags of [[], ["--optimize"]]) {
+    const out = join(dir, "ops.wasm");
+    execFileSync("tools/rt2wasm.sh", [...flags, "--compact", "test/parser-ops.rt", "ops", out,
+      "masks", "bounds", "repeated"]);
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(out))).exports;
+    const base = api.__input_base.value;
+    const view = new DataView(api.memory.buffer, base);
+    const words = n => Array.from({ length: n }, (_, i) => view.getBigUint64(8 * i, true));
+    const bytes = new Uint8Array(view.buffer, view.buffer.byteLength - 32);
+    view.setBigUint64(96, BigInt(bytes.byteOffset), true);
+    view.setBigUint64(104, 32n, true);
+    for (let start = 0; start < 256; start++) {
+      for (let i = 0; i < 32; i++) bytes[i] = start + i;
+      const mask = test => bytes.reduce((m, b, i) => m | (BigInt(test(b)) << BigInt(i)), 0n);
+      api["ops::masks"](base, base + 96);
+      assert.deepEqual(words(4), [mask(b => b > 31 && b < 128), mask(b => b >= 128 && b < 192),
+        mask(b => b <= 127), mask(b => b === 255)]);
+    }
+    const max = (1n << 64n) - 1n;
+    for (const [a, b, x, y] of [[max, 7n, -1, 0], [0n, max, 0, -1], [7n, 5n, -2147483648, 2147483647]]) {
+      view.setBigUint64(96, a, true);
+      view.setBigUint64(104, b, true);
+      view.setInt32(112, x, true);
+      view.setInt32(116, y, true);
+      api["ops::bounds"](base, base + 96, base + 104, base + 112, base + 116);
+      assert.deepEqual(words(3), [a + b > max ? max : a + b, a > b ? a : b, max ^ a]);
+      assert.equal(view.getUint8(24), Number(x < y));
+      api["ops::repeated"](base, base + 96);
+      assert.deepEqual(words(10), Array(5).fill([a, max ^ a]).flat());
+    }
+  }
+});
