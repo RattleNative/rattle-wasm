@@ -4,11 +4,12 @@ impl<'p, 'a> Input<'p, 'a> {
         if self.depth == 0 || self.parser.peek() != b'[' { return self.skip(); }
         let p = self.parser;
         p.pos += 1;
-        if let Some(end) = integer_array_end(p.input, p.pos) {
-            p.pos = end;
-        } else {
+        let (end, closed) = integer_run(p.input, p.pos);
+        let first = end == p.pos;
+        p.pos = end;
+        if !closed {
             p.space();
-            if !p.eat(b']') {
+            if !first || !p.eat(b']') {
                 loop {
                     if matches!(p.peek(), b'-' | b'0'..=b'9') {
                         let (next, closed) = decimal_run(p.input, p.pos);

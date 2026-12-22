@@ -2,7 +2,7 @@
 impl<'p, 'a> Input<'p, 'a> {
     pub(crate) fn skip_integers(self) -> Result<(), Error> {
         if self.depth != 0 && self.parser.peek() == b'[' {
-            if let Some(end) = integer_array_end(self.parser.input, self.parser.pos + 1) {
+            if let (end, true) = integer_run(self.parser.input, self.parser.pos + 1) {
                 self.parser.pos = end;
                 *self.complete = true;
                 return Ok(());

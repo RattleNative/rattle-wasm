@@ -176,6 +176,7 @@ test("integer arrays reject empty elements and leading zeros at every SIMD offse
       [",0,10,100", true], [",0", true], [",", false], [",,1", false],
       [",00", false], [",01", false], [",0,01", false], [",1 2", false],
       [",1.5,-2,0e+2", true], [",0, null, [2], true", true],
+      [",   ", false], [",  ,0", false], [",00,false", false], [",0,false", true],
       [",0e", false], [",+1", false], [",1.", false], [",\t0", true],
       ["", true], [",0,-0", true], [",1,2\0", false],
     ]) {

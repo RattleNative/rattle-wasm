@@ -147,11 +147,13 @@ fn scalar_run(bytes: &[u8], mut pos: usize) -> usize {
 // put, follows a validated comma, or follows the closing bracket.
 fn array_run(bytes: &[u8], pos: usize, first: bool) -> usize {
     let mut next = pos;
-    if matches!(bytes[pos], b'-' | b'0'..=b'9') {
-        if first {
-            if let Some(end) = runs::integer_array_end(bytes, pos) { return end; }
-        }
-        let (end, closed) = runs::decimal_run(bytes, pos);
+    if first && matches!(bytes[pos], b'0'..=b'9') {
+        let (end, closed) = runs::integer_run(bytes, pos);
+        if closed { return end; }
+        next = end;
+    }
+    if next < bytes.len() && matches!(bytes[next], b'-' | b'0'..=b'9') {
+        let (end, closed) = runs::decimal_run(bytes, next);
         if closed { return end; }
         next = end;
     }
