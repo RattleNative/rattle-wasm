@@ -30,7 +30,7 @@ export async function countStream(body, capacity, count, options) {
   return Response.json({ lines, words, bytes });
 }
 
-export function wordStreamWorker(module) {
+export function wordStreamWorker(module, options) {
   const { run, capacity } = bindBytes(module, "words::count");
   function count(input) {
     const { result } = run(input);
@@ -40,7 +40,7 @@ export function wordStreamWorker(module) {
   return {
     async fetch(request) {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-      return countStream(request.body, capacity, count);
+      return countStream(request.body, capacity, count, options);
     },
   };
 }

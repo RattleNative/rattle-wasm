@@ -1,3 +1,4 @@
+import { variableWords } from "./staging/text.js";
 import { hybridInputs } from "./staging/stats.js";
 
 // Keep equal record counts when removing the staging fixtures' padding.
@@ -8,14 +9,7 @@ export function* inputs() {
     yield { label, body };
     yield { label: label + " compact", body: body.replaceAll(/ +\n/g, "\n") };
   }
-  // Vary word lengths and separator positions without relying on a host RNG.
-  let state = 12345;
-  let varied = "";
-  while (varied.length < 16384) {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    varied += "x".repeat(1 + (state >>> 28)) + " \n\t "[(state >>> 24) & 3];
-  }
-  yield { words: true, label: "variable words", body: varied.slice(0, 16384) };
+  yield { words: true, label: "variable words", body: variableWords() };
   for (const [label, line] of [
     ["ASCII", "one two\tthree\n"],
     ["UTF-8", "商品 42\t庫存 81\r\n"],

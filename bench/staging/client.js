@@ -17,7 +17,7 @@ export const inputs = [
   batch(1), batch(64),
 ];
 
-export async function measure(endpoints, key, { rounds = Object.hasOwn(endpoints, "hybrid") ? 6 : 8, clients = 4, fixtures = inputs } = {}) {
+export async function measure(endpoints, key, { rounds = variants(endpoints).length === 3 ? 6 : 8, clients = 4, fixtures = inputs } = {}) {
   const started = Date.now();
   const samples = [];
   async function request(variant, input, phase, index) {

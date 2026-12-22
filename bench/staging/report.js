@@ -15,7 +15,7 @@ const fixtures = selectInputs(process.argv, inputs);
 const names = selectedVariants(process.argv);
 const large = new Set(fixtures.filter(f => Buffer.byteLength(f.body) === 1048576).map(f => f.label));
 const pooled = [];
-for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");

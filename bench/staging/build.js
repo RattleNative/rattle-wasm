@@ -13,7 +13,9 @@ let entries = process.argv.includes("--stats")
   ? [["hono", "bench/events/hono-stats.js"], ["wasm", "examples/reports/worker.js"]]
   : [["hono", "bench/events/hono.js"], ["wasm", "examples/events/worker.js"]];
 
-if (process.argv.includes("--hybrid")) {
+if (process.argv.includes("--runtime")) {
+  entries = [["hono", "bench/staging/runtime-hono.js"], ["standard", "runtime"], ["wasm", "runtime"]];
+} else if (process.argv.includes("--hybrid")) {
   entries = [["hono", "bench/events/hono-stats.js"], ["akashi", "latency"], ["hybrid", "latency-hybrid"]];
 } else if (process.argv.includes("--buffers")) {
   const revision = "a6b0ecb59c35766162106ddc747a03fdea412f54";
@@ -39,7 +41,13 @@ for (const [variant, entry] of entries) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
-  const handler = entry.endsWith(".js") ? `import worker from "../../../../${entry}";` : `
+  const handler = entry === "runtime" ? `
+    import { runtime } from "../../../../bench/staging/runtime-wasm.js";
+    import latency from "../../../../build/latency-hybrid.wasm";
+    import words from "../../../../build/words.wasm";
+    import rgba from "../../../../build/rgba.wasm";
+    const worker = runtime(latency, words, rgba, ${variant === "wasm"});
+  ` : entry.endsWith(".js") ? `import worker from "../../../../${entry}";` : `
     import module from "../../../../build/${entry}.wasm";
     import { latencyWorker } from "../../../../examples/rason/http.js";
     const worker = latencyWorker(module, "akashi");

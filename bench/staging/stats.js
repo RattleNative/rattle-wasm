@@ -1,3 +1,5 @@
+import { variableWords } from "./text.js";
+
 // Each four-line group is 256 bytes. One rejection fails each predicate.
 export function latencyBatch(blocks) {
   const group = [
@@ -69,7 +71,31 @@ export const hybridInputs = [
   arrayBatch("literals", Array(42).fill("false,true,null").join(",")),
 ];
 
+function runtimeInputs() {
+  const fixtures = [...statsInputs];
+  for (const blocks of [1, 64]) {
+    const size = blocks === 1 ? "16KiB" : "1MiB";
+    const text = variableWords().repeat(blocks);
+    fixtures.push({
+      label: "words-" + size, path: "/words", status: 200, body: text,
+      expected: JSON.stringify({
+        lines: text.split("\n").length - 1, words: text.match(/x+/g).length, bytes: text.length,
+      }),
+    });
+    // One opaque primary per group. Red, green, blue, and white round to
+    // 77, 149, 29, and 255 respectively. The payload is raw RGBA bytes.
+    const groups = blocks * 1024;
+    const pixels = Buffer.from([255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 128, 255, 255, 255, 64]);
+    fixtures.push({
+      label: "rgba-" + size, path: "/rgba", status: 200, body: Buffer.alloc(groups * 16, pixels),
+      expected: JSON.stringify({ pixels: groups * 4, opaque: groups, luma: groups * 510 }),
+    });
+  }
+  return fixtures;
+}
+
 export function selectInputs(args, fallback) {
+  if (args.includes("--runtime")) return runtimeInputs();
   if (args.includes("--hybrid")) return hybridInputs;
   if (args.includes("--buffers")) return bufferInputs;
   if (args.includes("--nested")) return nestedInputs;

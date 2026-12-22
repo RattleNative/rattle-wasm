@@ -130,3 +130,16 @@ test("hybrid staging rotates through all six orders and checks exact JSON", asyn
   samples[samples.length - 1] = { ...last, label: "wrong" };
   assert.throws(report, /Incomplete sample group/);
 });
+
+test("runtime staging pairs JSON, text, and RGBA by unique response length", async () => {
+  const { default: app } = await import("../bench/staging/runtime-hono.js");
+  const fixtures = selectInputs(["--runtime"]);
+  assert.deepEqual(variants({ hono: "", standard: "", wasm: "" }), selectedVariants(["--runtime"]));
+  assert.equal(new Set(fixtures.map(f => Buffer.byteLength(f.expected))).size, 6);
+  for (const f of fixtures) {
+    assert.equal(Buffer.byteLength(f.body), f.label.endsWith("1MiB") ? 1048576 : 16384);
+    const response = await app.request(f.path, { method: "POST", body: f.body });
+    assert.equal(response.status, f.status);
+    assert.equal(await response.text(), f.expected);
+  }
+});
