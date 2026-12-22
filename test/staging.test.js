@@ -191,6 +191,19 @@ test("Analytics samples require a unique client run at UTC second precision", ()
   assert.throws(() => samplesByRun(rows, [...runs, runs[0]]), /Ambiguous/);
 });
 
+test("explicit clock tolerance allows small offsets while preserving unique attribution", () => {
+  const rows = [{ timestamp: "1970-01-01 00:00:03" }];
+  const first = { clients: 4, started: 500, ended: 2988 };
+  const next = { clients: 8, started: 4010, ended: 6000 };
+  assert.throws(() => samplesByRun(rows, [first], 11), /Ambiguous/);
+  assert.deepEqual(samplesByRun(rows, [first], 12)[0].group, rows);
+  assert.deepEqual(samplesByRun(rows, [next], 12)[0].group, rows);
+  assert.throws(() => samplesByRun(rows, [first, next], 12), /Ambiguous/);
+  for (const skew of [NaN, -1, 1.5, 1001]) {
+    assert.throws(() => samplesByRun(rows, [first], skew), /Invalid clock/);
+  }
+});
+
 test("adaptive staging records selected widths and rejects missing or inconsistent decisions", async t => {
   const fixtures = selectInputs(["--adaptive"]);
   const endpoints = { single: "https://single", double: "https://double", adaptive: "https://adaptive" };

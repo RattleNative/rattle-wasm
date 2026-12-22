@@ -54,9 +54,12 @@ function weightedPercentiles(rows, key) {
 
 // Analytics timestamps have second precision. A sample must belong to
 // exactly one client run, including the second containing its first request.
-export function samplesByRun(rows, runs) {
+// Apply any explicit clock tolerance before rounding the first second.
+// Overlapping windows still fail if a sample could belong to both runs.
+export function samplesByRun(rows, runs, skewMs = 0) {
+  if (!Number.isInteger(skewMs) || skewMs < 0 || skewMs > 1000) throw new Error("Invalid clock tolerance");
   const groups = runs.map(({ clients, started, ended }) => ({
-    clients, start: Math.floor(started / 1000) * 1000, ended, group: [],
+    clients, start: Math.floor((started - skewMs) / 1000) * 1000, ended: ended + skewMs, group: [],
   }));
   for (const row of rows) {
     const time = Date.parse(row.timestamp.replace(" ", "T") + "Z");

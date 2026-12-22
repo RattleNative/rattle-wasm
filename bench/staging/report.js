@@ -28,7 +28,9 @@ function reportCpu(variant, rows) {
 const detailed = names.includes("combined") || names.includes("buffered") || names.includes("simd") || names.includes("aligned");
 const pooled = [];
 const windows = [];
-for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output"].includes(arg))) {
+const skew = process.argv.find(arg => arg.startsWith("--clock-skew-ms="));
+const skewMs = skew ? Number(skew.slice("--clock-skew-ms=".length)) : 0;
+for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
@@ -40,7 +42,7 @@ for (const path of process.argv.slice(2).filter(arg => !["--stats", "--nested", 
         reportCpu(variant + " zero startup", rows.filter(row => row.startupCpuTimeUs === 0));
       }
       if ((names.includes("single") || detailed) && windows.length) {
-        for (const { clients, group } of samplesByRun(rows, windows)) {
+        for (const { clients, group } of samplesByRun(rows, windows, skewMs)) {
           if (detailed) reportCpu(variant + " " + clients + " clients", group);
           console.log(variant, clients, "clients", group.length, "samples, memory MiB", memoryMiB(group));
         }
