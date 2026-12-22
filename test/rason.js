@@ -6,12 +6,12 @@ import { bindReport, bodyLimit } from "../examples/events/binding.js";
 import { latencyWorker } from "../examples/rason/http.js";
 import { statsInputs, nestedInputs } from "../bench/staging/stats.js";
 
-const parsers = ["latency", "latency-generic", "rason", "rason-cache", "rason-numbers", "rason-both", "rason-small"].map(name => {
+const parsers = ["latency", "latency-generic", "rason", "rason-cache", "rason-numbers", "rason-both", "rason-small", "rason-mixed"].map(name => {
   const module = new WebAssembly.Module(readFileSync("build/" + name + ".wasm"));
   const rason = name.startsWith("rason");
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const api = new WebAssembly.Instance(module).exports;
-  if (name === "rason-small") assert.equal(api.memory.buffer.byteLength, 2 * 65536);
+  if (name === "rason-small" || name === "rason-mixed") assert.equal(api.memory.buffer.byteLength, 2 * 65536);
   const base = api.__input_base.value;
   const view = new DataView(api.memory.buffer, base);
   const validate = api[rason ? "rason::latency::valid_json" : "akashi::scan::valid_json"];
@@ -182,6 +182,44 @@ test("integer arrays reject empty elements and leading zeros at every SIMD offse
     ["[" + "1,".repeat(16000) + "00]", false],
   ]) check('{"x":' + value + ',' + fields + '}', valid);
   t.diagnostic("Array cases checked " + cases);
+});
+
+test("signed decimals, exponents, and mixed runs resume only at a validated separator", t => {
+  const mixed = parsers.at(-1);
+  let cases = 0;
+  function check(body, valid) {
+    for (const text of ['{"x":[' + body + '],' + fields + '}', '{' + fields + ',"x":[' + body + ']}']) {
+      const input = Buffer.from(text);
+      const expected = valid ? hit : empty;
+      assert.deepEqual(parsers[2].aggregate(input), expected, text);
+      assert.deepEqual(mixed.aggregate(input), expected, text);
+      cases++;
+    }
+  }
+  for (let width = 1; width <= 70; width++) {
+    const digits = "1".repeat(width);
+    for (const value of ["0", "-0", "-0.01", "-1.23", "1.0e+42", "0E-1",
+      "true", "null", '"z,]"', '{"a":[0.1,-2]}', " [[], -5] "]) {
+      check(digits + "," + value + ",-3.4,0.002," + digits, true);
+    }
+    for (const value of ["00", "-00", "-.1", "--1", "-", "+2", "01.0", "-01.4", "1.",
+      "1..2", "1.2.3", "0.1-2", "1e-", "1e.0", "1e2.5", "[1,]", "falsex", ""]) {
+      check(digits + "," + value + ",-2.3,4," + digits, false);
+    }
+    check("-0." + digits + "." + digits, false);
+    check("-" + digits + ".0e-7,2,3,[],1.0," + digits, true);
+    check(digits + ",-0." + digits + ",", false);
+  }
+  // Compare short token combinations to JSON.parse inside a numeric run.
+  function visit(prefix, left) {
+    const body = "1.2,3,-0," + prefix + ",0,1.2,3,4,5,6,7,8,9,10,11,12,13";
+    let valid = true;
+    try { JSON.parse("[" + body + "]"); } catch { valid = false; }
+    check(body, valid);
+    if (left) for (const ch of "01-.,e+") visit(prefix + ch, left - 1);
+  }
+  visit("", 4);
+  t.diagnostic("Mixed cases checked " + cases);
 });
 
 test("the Worker accepts a full line when LF arrives in the next chunk", async () => {

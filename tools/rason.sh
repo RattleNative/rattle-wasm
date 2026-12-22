@@ -8,8 +8,8 @@ mode=--arena
 case ${1:-} in
     '') output=rason ;;
     --cache|--numbers|--both) output="rason-${1#--}" ;;
-    --small) output=rason-small; mode=--arena-small ;;
-    *) echo 'usage: tools/rason.sh [--cache|--numbers|--both|--small]' >&2; exit 2 ;;
+    --small|--mixed) output="rason-${1#--}"; mode=--arena-small ;;
+    *) echo 'usage: tools/rason.sh [--cache|--numbers|--both|--small|--mixed]' >&2; exit 2 ;;
 esac
 mkdir -p build
 stage=$(mktemp -d "$PWD/build/rason.XXXXXXXX")
@@ -26,17 +26,22 @@ if [[ $mode == --arena-small ]]; then
     sed -i 's/let mut out = String::from(first);/let mut out = key_buffer(self.input, self.pos, first)?;/' "$src/parser.rt"
     grep -Fq 'key_buffer(self.input, self.pos, first)?' "$src/parser.rt"
 fi
-if [[ $output == rason-cache || $output == rason-both || $output == rason-small ]]; then
+if [[ $output == rason-cache || $output == rason-both || $mode == --arena-small ]]; then
     cat examples/rason/cache.rt >>"$src/parser/direct.rt"
     sed -i -e 's/Input, from_slice/Input, Window/' \
         -e '/while start < bytes.len()/i\    let mut window = Window::new();' \
         -e 's/from_slice::<Event>(row)/window.read::<Event>(row)/' "$src/latency.rt"
     grep -Fq 'window.read::<Event>(row)' "$src/latency.rt"
 fi
-if [[ $output == rason-numbers || $output == rason-both || $output == rason-small ]]; then
+if [[ $output == rason-numbers || $output == rason-both || $mode == --arena-small ]]; then
     cat examples/rason/numbers.rt >>"$src/parser/direct.rt"
-    sed -i 's/input.skip()?/input.skip_integers()?/' "$src/latency.rt"
-    grep -Fq 'input.skip_integers()?' "$src/latency.rt"
+    skip=skip_integers
+    if [[ $output == rason-mixed ]]; then
+        cat examples/rason/mixed.rt >>"$src/parser/direct.rt"
+        skip=skip_mixed
+    fi
+    sed -i "s/input.skip()?/input.$skip()?/" "$src/latency.rt"
+    grep -Fq "input.$skip()?" "$src/latency.rt"
 fi
 cat >>"$src/lib.rt" <<'RT'
 

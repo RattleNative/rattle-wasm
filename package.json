@@ -17,7 +17,7 @@
     "bundle:rason": "npm run build:rason && wrangler deploy --config examples/rason/wrangler.jsonc --dry-run --outdir ../../dist/rason",
     "bundle:rason:batch": "bash tools/rason.sh --both && wrangler deploy --config examples/rason/wrangler.batch.jsonc --dry-run --outdir ../../dist/rason-batch",
     "build:parsers": "npm run build:rason && bash tools/json.sh --latency && bash tools/json.sh --latency-generic",
-    "build:rason:variants": "bash tools/rason.sh --cache && bash tools/rason.sh --numbers && bash tools/rason.sh --both && bash tools/rason.sh --small",
+    "build:rason:variants": "bash tools/rason.sh --cache && bash tools/rason.sh --numbers && bash tools/rason.sh --both && bash tools/rason.sh --small && bash tools/rason.sh --mixed",
     "test:rason": "npm run build:parsers && npm run build:rason:variants && node --test --experimental-test-coverage --test-coverage-include=examples/rason/http.js --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 test/rason.js",
     "bench:rason": "npm run build:parsers && npm run build:rason:variants && node bench/blocks.js --rason",
     "bench:rason:http": "npm run build:parsers && npm run build:rason:variants && python3 bench/boundary.py --rason",
