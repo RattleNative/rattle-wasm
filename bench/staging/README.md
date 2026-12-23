@@ -371,3 +371,28 @@ node metrics.mjs "$PROFILE" a4.json b8.json c8.json d4.json > metrics.json
 ```
 
 The gap keeps the earlier eight-client burst outside the next log query's 30-second lookback. The four runs send 892 requests of 256 KiB each. Repeat the Analytics query until results stabilize. Remove the temporary Worker and private files, verify the original account list, and inspect the sanitized runs with `node bench/staging/report.js --group-phases a4.json b8.json c8.json d4.json metrics.json`.
+
+### Compare ordered field matching
+
+Follow the [grouped example setup](../../examples/groups/README.md#run-the-example). This experiment uses the same single-origin schedule as the [request stage comparison](#measure-grouped-request-stages-on-one-origin) with the [paired field layouts](../groups/ordered.md).
+
+```sh
+npm run bundle:groups:ordered:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-ordered
+sha256sum build/groups-ordered.wasm "$BUILD"/phases/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Verify 19 responses and matching module hashes. Deploy just the `phases` directory under a fresh key using the [private deployment procedure](#run-another-comparison). Use `phases` as the only endpoint key. After deployment, run the commands below in the private directory. Wait for each collection to succeed before continuing. Each client run replaces `samples.json`.
+
+```sh
+for tag in a4 b8 c8 d4; do
+  node run.mjs "${tag#?}" --group-ordered || exit 1
+  # Retry collection without resending traffic if ingestion is incomplete.
+  node collect.mjs "$PROFILE" > "$tag.json" || exit 1
+  if [ "$tag" = b8 ]; then sleep 31; fi
+done
+node metrics.mjs "$PROFILE" a4.json b8.json c8.json d4.json > metrics.json
+```
+
+The four runs issue 892 requests. Repeat the Analytics query until samples stabilize. Delete the temporary Worker and private trial directory and verify the original Worker list. Use `node bench/staging/report.js --group-ordered a4.json b8.json c8.json d4.json metrics.json` to inspect sanitized results.

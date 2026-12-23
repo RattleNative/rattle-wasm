@@ -72,7 +72,7 @@ In a second terminal, run `printf 'hello world\n' | curl --data-binary @- http:/
 
 Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README.md#streaming-rgba-summary). The [shared reader](worker/windows.js) also handles text and JSON Lines. The [deployed RGBA trial](bench/staging/pixels.md) found 31.4% lower weighted mean CPU for SIMD than scalar Wasm on 1 MiB uploads. The [local study](bench/pixels.md) isolates the stream and kernel costs. The [deployed CPU and memory comparison](bench/staging/runtime.md) covers all three workloads before the RGBA SIMD change.
 
-The [grouped stats Worker](examples/groups/README.md) expands `event_schema!` into a single pass for up to 16 overlapping measurement ranges. The [scaling study](bench/groups/README.md) compares one parsing pass against repeated Wasm scans and JavaScript. The optional [Wasm JSON encoder](bench/groups/output.md) reduces JavaScript heap allocation for grouped responses.
+The [grouped stats Worker](examples/groups/README.md) expands `event_schema!` into a single pass for up to 16 overlapping measurement ranges. The [scaling study](bench/groups/README.md) compares one parsing pass against repeated Wasm scans and JavaScript. The optional [Wasm JSON encoder](bench/groups/output.md) reduces JavaScript heap allocation for grouped responses. For producers with predictable key order, try the [ordered matching hint](examples/groups/README.md#try-ordered-field-matching).
 
 The [distribution Worker](examples/distribution/README.md) computes summary statistics and a histogram together for latency and RGBA streams. The [comparison](bench/distribution/README.md) measures one scan against two scans of the same Wasm input and one JavaScript scan.
 
@@ -219,6 +219,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:groups:reuse:stage` | Build and dry-run the [buffer reuse comparison](bench/staging/README.md#compare-grouped-buffer-reuse). Requires Akashi and cf. |
 | `npm run bench:groups:phases` | Compare [six request stages](bench/groups/phases.md) on one local workerd connection. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:groups:phases:stage` | Dry-run the [single-origin diagnostic Worker](bench/staging/README.md#measure-grouped-request-stages-on-one-origin). Requires Akashi and cf. |
+| `npm run bench:groups:ordered` | Compare [standard and ordered field matching](bench/groups/ordered.md) in workerd. Requires Akashi, Linux procfs, and Python 3.9+. |
+| `npm run bundle:groups:ordered:stage` | Dry-run the [ordered matching comparison](bench/staging/README.md#compare-ordered-field-matching). Requires Akashi and cf. |
 | `npm run bundle:distribution` | Dry-run the [one-pass reports](examples/distribution/README.md). Use `npm run test:distribution` to check both builds. |
 | `npm run bench:distribution` | Compare [one and two passes](bench/distribution/README.md) with Hono JS. Add `-- --varied` for nested rows and mixed pixels. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:distribution:stage` | Build and dry-run the [three staged variants](bench/staging/README.md#compare-distribution-kernels). Requires Akashi and cf. |

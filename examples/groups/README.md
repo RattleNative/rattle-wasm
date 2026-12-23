@@ -79,3 +79,19 @@ To try the [concurrency experiment](../../bench/groups/reuse.md), pass `{ reuseR
 One Worker instance keeps at most one 128,768-byte spare across all group routes. Each request removes the spare before starting a read. Overlapping reads allocate their own storage if the slot is empty. BYOB transfers the target, so only the final returned buffer can go back into the slot. The adapter finishes consuming the last line and clears the entire buffer before saving it. A rejected upload or failed read leaves its buffer out of the slot.
 
 This bounds idle storage while allowing concurrent uploads to proceed independently. The slot can save allocations when requests finish between arrivals. It cannot reduce the storage needed for simultaneously active reads.
+
+## Try ordered field matching
+
+Use the optional `ordered` hint for compact JSON Lines from a producer that usually emits the predicate keys in declaration order, then the measurement. It is available for grouped statistics. For example, the following declaration favors rows such as `{"cached":false,"status":200,"duration_ms":37}`.
+
+```rust
+crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"duration_ms" by [
+    0..=9, 10..=99, 100..=999, 1000..=4294967295,
+], ordered);
+```
+
+Add the hint to the schema and use the [same build command](#build-a-custom-worker). The `aggregate` and `ranges` exports, JSON output, and input limits are unchanged. The default matcher remains available by omitting the hint. Field order is a performance hint only. Reordered or escaped keys, whitespace, extra members, and duplicate fields still use the original matching rules.
+
+The macro packs a quoted key and colon into up to two 64-bit comparisons. For a Boolean predicate the pattern includes the expected literal and following comma. A longer pattern, missing key, or different spelling transfers control to the existing matcher at the last complete member. Ambiguous numeric tokens can restart the row. No range receives a value before the row qualifies.
+
+Check the [paired measurements](../../bench/groups/ordered.md) before enabling this option. A producer that frequently sends the measurement first can incur extra work. The hint does not apply to the separate single-range benchmark control.
