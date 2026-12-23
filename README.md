@@ -217,6 +217,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:groups:output:stage` | Build and dry-run the [four grouped output variants](bench/staging/README.md#compare-grouped-output). Requires Akashi and cf. |
 | `npm run bench:groups:reuse` | Measure [overlapping grouped uploads](bench/groups/reuse.md) in local workerd. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:groups:reuse:stage` | Build and dry-run the [buffer reuse comparison](bench/staging/README.md#compare-grouped-buffer-reuse). Requires Akashi and cf. |
+| `npm run bench:groups:phases` | Compare [six request stages](bench/groups/phases.md) on one local workerd connection. Requires Akashi, Linux procfs, and Python 3.9+. |
+| `npm run bundle:groups:phases:stage` | Dry-run the [single-origin diagnostic Worker](bench/staging/README.md#measure-grouped-request-stages-on-one-origin). Requires Akashi and cf. |
 | `npm run bundle:distribution` | Dry-run the [one-pass reports](examples/distribution/README.md). Use `npm run test:distribution` to check both builds. |
 | `npm run bench:distribution` | Compare [one and two passes](bench/distribution/README.md) with Hono JS. Add `-- --varied` for nested rows and mixed pixels. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:distribution:stage` | Build and dry-run the [three staged variants](bench/staging/README.md#compare-distribution-kernels). Requires Akashi and cf. |

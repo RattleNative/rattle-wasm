@@ -4,6 +4,8 @@ On Cloudflare Workers, [keeping a single spare BYOB buffer](../../examples/group
 
 Use this option for repeated large grouped uploads when reducing isolate memory is a priority. It remains off by default. In the reverse four-client run, CPU increased 16.8% compared with the same Wasm encoder without reuse. Client p95 was higher than JS in all four runs. A deliberately synchronized local workload also showed that high concurrency on a single instance can erase most of the reuse benefit.
 
+See the [single-origin follow-up](phases.md) for client timing and the separate costs of the body reader, Wasm handoff, and matcher.
+
 ## Controls
 
 The [grouped output trial](output.md) describes the four overlapping range counts, the 256 KiB input, and the exact JSON responses. This follow-up replaces the JS renderer control with a Worker that reuses an upload buffer. All versions run Hono and process each JSON Lines record in one pass.

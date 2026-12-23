@@ -346,3 +346,28 @@ node metrics.mjs "$PROFILE" 4.json 8.json > metrics.json
 ```
 
 Each order generates 808 requests. Preserve the samples from each run until collection succeeds. Query Analytics separately for each deployment set until samples stabilize. Remove only the temporary Workers and private files, verify the original account list, and run `node bench/staging/report.js --group-reuse 4.json 8.json metrics.json` on each set of sanitized results.
+
+### Measure grouped request stages on one origin
+
+Use the [grouped example setup](../../examples/groups/README.md#run-the-example) and the [stage comparison](../groups/phases.md). The build contains a single key-protected Worker. Its partial reductions are diagnostic endpoints.
+
+```sh
+npm run bundle:groups:phases:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-phases
+sha256sum build/groups-phases.wasm "$BUILD"/phases/.cloudflare/output/v1/workers/default/bundle/*.wasm
+```
+
+Verify 19 responses and matching hashes. Use the [private deployment procedure](#run-another-comparison) with just the `phases` directory and endpoint key. Wait for the deployment to become available. Keep the same version and origin throughout. Run the following from the private directory. Each run replaces `samples.json`, so finish log collection before continuing.
+
+```sh
+for tag in a4 b8 c8 d4; do
+  node run.mjs "${tag#?}" --group-phases || exit 1
+  # Wait for ingestion. Retry collection without resending requests if needed.
+  node collect.mjs "$PROFILE" > "$tag.json" || exit 1
+  if [ "$tag" = b8 ]; then sleep 31; fi
+done
+node metrics.mjs "$PROFILE" a4.json b8.json c8.json d4.json > metrics.json
+```
+
+The gap keeps the earlier eight-client burst outside the next log query's 30-second lookback. The four runs send 892 requests of 256 KiB each. Repeat the Analytics query until results stabilize. Remove the temporary Worker and private files, verify the original account list, and inspect the sanitized runs with `node bench/staging/report.js --group-phases a4.json b8.json c8.json d4.json metrics.json`.
