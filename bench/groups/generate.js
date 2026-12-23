@@ -4,10 +4,12 @@ import { ranges, sizes } from "./limits.js";
 mkdirSync("build/groups", { recursive: true });
 for (const n of sizes) {
   const rules = ranges(n).map(([lo, hi]) => lo + "..=" + hi);
-  writeFileSync("build/groups/g" + n + ".rt", `#![dialect(Rattle)]
+  const schema = suffix => `#![dialect(Rattle)]
 
 crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"duration_ms" by [
     ${rules.join(", ")},
-]);
-`);
+]${suffix});
+`;
+  writeFileSync("build/groups/g" + n + ".rt", schema(""));
+  if (n === 16) writeFileSync("build/groups/ordered.rt", schema(", ordered"));
 }

@@ -128,8 +128,15 @@ macro_rules! event_schema {
     };
     // Each inclusive range owns independent count, sum, min, and max words.
     // Allow overlap so a row can contribute to several reports.
-    (@next $rules:tt $bit:tt, stats $amount:literal by [$($lo:literal ..= $hi:literal),+ $(,)?]) => {
+    (@next $rules:tt $bit:tt, stats $amount:literal by $bounds:tt) => {
+        crate::event_schema!(@group $rules $amount $bounds false);
+    };
+    (@next $rules:tt $bit:tt, stats $amount:literal by $bounds:tt, ordered) => {
+        crate::event_schema!(@group $rules $amount $bounds true);
+    };
+    (@group $rules:tt $amount:literal [$($lo:literal ..= $hi:literal),+ $(,)?] $ordered:literal) => {
         crate::event_schema!(@rule $rules GROUPED $amount);
+        crate::event_schema!(@ordered $rules);
         const BOUNDS: &[(u32, u32)] = &[$(($lo, $hi)),+];
         const N: usize = crate::schema::check_ranges(BOUNDS);
 
@@ -146,7 +153,15 @@ macro_rules! event_schema {
                 let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
                 offset = next;
                 mask = remaining;
-                let value = crate::schema::reading::<Row>(&bytes[start..end]);
+                let row = &bytes[start..end];
+                let value = if $ordered {
+                    match ordered_reading(row) {
+                        Some(n) => n,
+                        None => crate::schema::reading::<Row>(row),
+                    }
+                } else {
+                    crate::schema::reading::<Row>(row)
+                };
                 if value <= 4294967295 {
                     let mut index = 1;
                     $(
@@ -180,6 +195,46 @@ macro_rules! event_schema {
                 start = end + 1;
             }
             out
+        }
+    };
+    // Check compact members in declaration order. Resume after complete
+    // members on a key miss. None restarts the original row on token ambiguity.
+    (@ordered [$(($bit:tt $key:literal $boolean:literal $expected:literal $lo:literal $hi:literal))+]) => {
+        fn ordered_reading(bytes: &[u8]) -> Option<u64> {
+            if bytes.len() < MIN || bytes[0] != b'{' { return None; }
+            let mut pos = 1;
+            $(
+                {
+                    const LEN: usize = crate::schema::pattern($key, $boolean, $expected).0;
+                    const FIRST: u64 = crate::schema::pattern($key, $boolean, $expected).1;
+                    const LAST: u64 = crate::schema::pattern($key, $boolean, $expected).2;
+                    if !crate::schema::matches(bytes, pos, LEN, FIRST, LAST) {
+                        // All lower predicate bits have already matched.
+                        return Some(crate::schema::members::<Row>(bytes, pos - 1, $bit - 1, crate::events::MISSING));
+                    }
+                    pos += LEN;
+                }
+                if !$boolean {
+                    let (n, end) = crate::schema::short_number(bytes, pos);
+                    if end == 0 { return None; }
+                    if n < $lo || n > $hi { return Some(crate::events::MISSING); }
+                    if end == bytes.len() || bytes[end] != b',' { return None; }
+                    pos = end + 1;
+                }
+            )+
+            const FIRST: u64 = crate::schema::pattern(AMOUNT, false, false).1;
+            const LAST: u64 = crate::schema::pattern(AMOUNT, false, false).2;
+            if !crate::schema::matches(bytes, pos, AMOUNT.len() + 3, FIRST, LAST) {
+                return Some(crate::schema::members::<Row>(bytes, pos - 1, REQUIRED, crate::events::MISSING));
+            }
+            let (n, end) = crate::schema::short_number(bytes, pos + AMOUNT.len() + 3);
+            if end == 0 || end == bytes.len() { return None; }
+            if bytes[end] == b',' {
+                return Some(crate::schema::members::<Row>(bytes, end, REQUIRED, n));
+            }
+            if bytes[end] != b'}' { return None; }
+            if end + 1 != bytes.len() && !crate::schema::trailing_space(bytes, end + 1) { return None; }
+            Some(n)
         }
     };
     (@rule [$(($bit:tt $key:literal $boolean:literal $expected:literal $lo:literal $hi:literal))+] $op:ident $amount:literal) => {
@@ -376,6 +431,37 @@ pub(crate) fn tail(bytes: &[u8], pos: usize, key: &[u8]) -> bool {
     bytes[pos + 1 + key.len()] == 34 && bytes[pos + 2 + key.len()] == 58
 }
 
+// Fold each quoted key, colon, and any fixed Boolean plus comma into
+// two overlapping words. Longer patterns use the original field matcher.
+pub(crate) const fn pattern(key: &[u8], boolean: bool, expected: bool) -> (usize, u64, u64) {
+    let (suffix, width) = if !boolean { (0x3a22u64, 2) }
+        else if expected { (u64::from_le_bytes(*b"\":true,\0"), 7) }
+        else { (u64::from_le_bytes(*b"\":false,"), 8) };
+    let len = 1 + key.len() + width;
+    if len > 16 { return (len, 0, 0); }
+    let mut first = 34u64;
+    let mut last = 0u64;
+    let mut i = 1;
+    while i < len {
+        let b = if i <= key.len() { key[i - 1] } else { ((suffix >> ((i - key.len() - 1) * 8)) & 255) as u8 };
+        if i < 8 { first |= (b as u64) << (i * 8); }
+        if len > 8 && i + 8 >= len { last |= (b as u64) << ((i + 8 - len) * 8); }
+        i += 1;
+    }
+    (len, first, last)
+}
+
+#[inline(always)]
+pub(crate) fn matches(bytes: &[u8], pos: usize, len: usize, first: u64, last: u64) -> bool {
+    if len > 16 || bytes.len() - pos < len { return false; }
+    let Some((head, _)) = bytes[pos..].split_first_chunk::<8>() else { return false; };
+    let word = u64::from_le_bytes(*head);
+    if len <= 8 { return word & (0xffffffffffffffffu64 >> ((8 - len) * 8)) == first; }
+    if word != first { return false; }
+    let Some((end, _)) = bytes[pos + len - 8..].split_first_chunk::<8>() else { return false; };
+    u64::from_le_bytes(*end) == last
+}
+
 pub(crate) fn boolean(bytes: &[u8], pos: usize, expected: bool) -> usize {
     if expected {
         if bytes.len() - pos >= 4 && bytes[pos] == b't' && bytes[pos + 1] == b'r'
@@ -385,6 +471,25 @@ pub(crate) fn boolean(bytes: &[u8], pos: usize, expected: bool) -> usize {
         return pos + 5;
     }
     0
+}
+
+// Check short decimal tokens in one load. The caller verifies the
+// delimiter, including after zero. Longer numbers use the full u32 check.
+#[inline(always)]
+pub(crate) fn short_number(bytes: &[u8], pos: usize) -> (u64, usize) {
+    if let Some((chunk, _)) = bytes[pos..].split_first_chunk::<4>() {
+        let a = chunk[0].wrapping_sub(b'0');
+        let b = chunk[1].wrapping_sub(b'0');
+        let c = chunk[2].wrapping_sub(b'0');
+        if a > 9 { return (MISSING, 0); }
+        if a == 0 || b > 9 { return (a as u64, pos + 1); }
+        let pair = a as u64 * 10 + b as u64;
+        if c > 9 { return (pair, pos + 2); }
+        if chunk[3].wrapping_sub(b'0') > 9 {
+            return (pair * 10 + c as u64, pos + 3);
+        }
+    }
+    unsigned(bytes, pos)
 }
 
 pub(crate) fn unsigned(bytes: &[u8], mut pos: usize) -> (u64, usize) {
@@ -403,7 +508,7 @@ pub(crate) fn unsigned(bytes: &[u8], mut pos: usize) -> (u64, usize) {
 
 // Consume blocks of ASCII padding after the root object. A different byte
 // still needs the full JSON whitespace check, including tabs and CR.
-fn trailing_space(bytes: &[u8], mut pos: usize) -> bool {
+pub(crate) fn trailing_space(bytes: &[u8], mut pos: usize) -> bool {
     while bytes.len() - pos >= 32 {
         let block = u8x32::from_slice(&bytes[pos..]);
         if block.simd_eq(u8x32::splat(32)).to_bitmask() != 0xffffffff { break; }
@@ -426,10 +531,13 @@ pub(crate) fn initial<R: Rule>() -> u64 {
 // Only a complete object may contribute a value.
 pub(crate) fn reading<R: Rule>(bytes: &[u8]) -> u64 {
     if bytes.len() < R::minimum() { return MISSING; }
-    let mut pos = spaces(bytes, 0);
+    let pos = spaces(bytes, 0);
     if pos == bytes.len() || bytes[pos] != b'{' { return MISSING; }
-    let mut seen = 0u32;
-    let mut value = initial::<R>();
+    members::<R>(bytes, pos, 0, initial::<R>())
+}
+
+// Resume only at an opening brace or a comma after a complete member.
+pub(crate) fn members<R: Rule>(bytes: &[u8], mut pos: usize, mut seen: u32, mut value: u64) -> u64 {
     loop {
         pos = spaces(bytes, pos + 1);
         // Commit only complete members. The current numeric token may
