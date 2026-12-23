@@ -130,3 +130,25 @@ test("the probe compares distinct paired layouts with identical answers under ov
   assert.equal((await request("/ordered?case=declared-standard", "{}")).status, 404);
   assert.equal((await request(inputs[1].path, " ".repeat(groupWindow))).status, 413);
 });
+
+test("seeded edits around compact field boundaries preserve the standard reduction", t => {
+  const compare = comparator(module, "g16", "ordered", 16);
+  let state = 0x5eedd00d;
+  function random(n) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor(state / 4294967296 * n);
+  }
+  const tokens = [" ", "\t", "\r", "\n", ",", ":", "}", "{", '"', "[", "]", "0", "00", "1", "e0", ".0",
+    "true", "false", "null", "é", "\\u0061", '"status":201,', '"duration_ms":43,', '"cached":true,'];
+  const values = [0, 9, 10, 99, 100, 159, 160, 4294967295, 4294967296];
+  for (let i = 0; i < 20000; i++) {
+    let row = JSON.stringify({ cached: false, status: 200 + random(100), duration_ms: values[random(values.length)] });
+    if (random(2)) row = row.slice(0, -1) + ',"extra":[0,{"cached":true}]}';
+    for (let n = 1 + random(3); n > 0; n--) {
+      const index = random(row.length + 1);
+      row = row.slice(0, index) + tokens[random(tokens.length)] + row.slice(index + random(3));
+    }
+    compare(Buffer.from(row));
+  }
+  t.diagnostic("Checked 20,000 deterministic mutations against the default matcher");
+});
