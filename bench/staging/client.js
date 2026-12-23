@@ -30,6 +30,7 @@ export async function measure(endpoints, key, { rounds, clients = 4, fixtures = 
       method: "POST", body: input.body, redirect: "error",
       headers, signal: AbortSignal.timeout(paced ? 75000 : 30000),
     });
+    const headersMs = phases ? +(performance.now() - start).toFixed(3) : undefined;
     const body = await response.text();
     const ms = performance.now() - start;
     const [ray, colo] = (response.headers.get("cf-ray") ?? "").split("-");
@@ -43,16 +44,17 @@ export async function measure(endpoints, key, { rounds, clients = 4, fixtures = 
     const validSpare = variant !== "reused" || spare === "miss" || (spare === "hit" && first === "0");
     const ok = validSpare && (!bodies || read === expected) && validWidth && response.status === input.status && body === input.expected && ["0", "1"].includes(first);
     samples.push({ variant, label: input.label, phase, index, ms: +ms.toFixed(3),
-      status: response.status, ok, first: first === "1", ray, colo, width, read, spare });
+      status: response.status, ok, first: first === "1", ray, colo, width, read, spare, headersMs });
     if (!ok && phase !== "timed") throw new Error(`${variant} ${input.label} returned ${response.status}`);
   }
 
   const order = variants(endpoints);
+  const phases = order.includes("phases");
   const bodies = order.includes("buffered");
-  rounds ??= bodies || order.length === 4 ? 4 : order.length === 3 ? 6 : 8;
+  rounds ??= bodies || order.length === 4 ? 4 : phases || order.length === 3 ? 6 : 8;
   // Each variant occupies each position equally over a complete cycle.
   const [a, b, c, d] = order;
-  const schedule = d ? [[a, b, d, c], [b, c, a, d], [c, d, b, a], [d, a, c, b]]
+  const schedule = phases ? [order] : d ? [[a, b, d, c], [b, c, a, d], [c, d, b, a], [d, a, c, b]]
     : c ? [[a, b, c], [c, b, a], [b, c, a], [a, c, b], [c, a, b], [b, a, c]]
     : [[a, b], [b, a]];
   for (const variant of order) {
@@ -62,8 +64,10 @@ export async function measure(endpoints, key, { rounds, clients = 4, fixtures = 
   // Interleave group counts in the four-way output trial so all sizes
   // appear at each stage of the run. Preserve earlier studies' schedules.
   for (let step = 0; step < fixtures.length * rounds; step++) {
-    const round = d ? Math.floor(step / fixtures.length) : step % rounds;
-    const i = d ? (step + round) % fixtures.length : Math.floor(step / rounds);
+    const round = phases || d ? Math.floor(step / fixtures.length) : step % rounds;
+    // For the single-origin probe, balance positions and ordered neighbors.
+    const i = phases ? (round + [0, 1, 5, 2, 4, 3][step % 6]) % 6
+      : d ? (step + round) % fixtures.length : Math.floor(step / rounds);
     const input = fixtures[i];
     for (const variant of schedule[round % schedule.length]) {
       // Space out large bursts without changing concurrency or timing

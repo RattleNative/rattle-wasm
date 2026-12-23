@@ -33,12 +33,12 @@ function balancedCpu(rows) {
   return (byInput.reduce((sum, r) => sum + r.meanUs, 0) / byInput.length).toFixed(1);
 }
 
-const detailed = names.includes("combined") || names.includes("buffered") || names.includes("simd") || names.includes("aligned");
+const detailed = names.includes("phases") || names.includes("combined") || names.includes("buffered") || names.includes("simd") || names.includes("aligned");
 const pooled = [];
 const windows = [];
 const skew = process.argv.find(arg => arg.startsWith("--clock-skew-ms="));
 const skewMs = skew ? Number(skew.slice("--clock-skew-ms=".length)) : 0;
-for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output", "--group-reuse"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output", "--group-reuse", "--group-phases"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
@@ -98,6 +98,14 @@ for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stat
       if (names.includes("buffered")) {
         const read = variant === "buffered" && !large.has(label) ? "buffer" : "stream";
         if (rows.some(row => row.read !== read)) throw new Error("Unexpected body reader");
+      }
+      if (variant === "phases") {
+        if (rows.some(r => !Number.isFinite(r.headersMs) || r.headersMs < 0 || r.headersMs > r.ms)) {
+          throw new Error("Invalid response header timing");
+        }
+        const parts = rows.map(r => ({ ...r, drainMs: +(r.ms - r.headersMs).toFixed(3) }));
+        console.log(label, "headers ms", percentiles(parts, "headersMs").join("/"),
+          "body ms", percentiles(parts, "drainMs").join("/"));
       }
       if (variant === "reused") {
         if (rows.some(r => !["hit", "miss"].includes(r.spare) || (r.first && r.spare === "hit"))) {

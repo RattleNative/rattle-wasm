@@ -1,3 +1,4 @@
+import { phaseInputs } from "../groups/phase-inputs.js";
 import { groupInputs } from "../groups/fixtures.js";
 import { distributions } from "../distribution/fixtures.js";
 import { variableWords } from "./text.js";
@@ -101,6 +102,7 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--group-phases")) return phaseInputs();
   if (args.includes("--groups") || args.includes("--group-output") || args.includes("--group-reuse")) return groupInputs();
   if (args.includes("--distribution")) return distributions();
   if (args.includes("--bodies")) return runtimeInputs([1, 4, 64]);
