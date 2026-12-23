@@ -68,7 +68,11 @@ export function wasmRenderer(api) {
 
 export function compactWorker(module, names, { reuseReads = false, onTake } = {}) {
   const reads = reuseReads ? new GroupReadSpare(onTake) : undefined;
-  const api = new WebAssembly.Instance(module).exports;
+  return compactRoutes(new WebAssembly.Instance(module).exports, names, reads);
+}
+
+// The diagnostic Worker shares this instance and spare with the partial reductions.
+export function compactRoutes(api, names, reads) {
   const base = api.__input_base.value;
   const buffer = api.memory.buffer;
   const result = new Uint32Array(buffer, base, 130);

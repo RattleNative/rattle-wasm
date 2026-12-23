@@ -53,14 +53,14 @@ export function merge(total, count, sum, min, max) {
   total.sum += sum;
 }
 
-export function groupRoutes(reports) {
+export function groupRoutes(reports, reads) {
   const app = new Hono();
   for (const [name, { ranges, reduce }] of reports) {
     app.post("/" + name, async c => {
       const request = c.req.raw;
       const totals = ranges.map(([lo, hi]) => ({ lo, hi, count: 0, sum: 0n, min: null, max: null }));
       let records = 0;
-      const ok = await readGroupRows(request, bytes => { records += reduce(bytes, totals); });
+      const ok = await readGroupRows(request, bytes => { records += reduce(bytes, totals); }, reads);
       if (!ok) return new Response(null, { status: 413 });
       // Emit exact integer tokens even when a sum exceeds Number.MAX_SAFE_INTEGER.
       const groups = totals.map(({ lo, hi, count, sum, min, max }) =>

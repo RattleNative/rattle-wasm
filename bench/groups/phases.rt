@@ -1,0 +1,44 @@
+
+// Only the diagnostic build appends these exports to the generated schema.
+// Make a copy and a kernel call observable without scanning the whole window.
+pub fn bridge(bytes: &[u8]) -> u64 {
+    if bytes.is_empty() { return 0; }
+    bytes.len() as u64 + bytes[0] as u64 + bytes[bytes.len() - 1] as u64
+}
+
+pub fn lines(bytes: &[u8]) -> u64 {
+    let mut records = 0u64;
+    let mut start = 0;
+    let mut offset = 0;
+    let mut mask = 0u64;
+    while start < bytes.len() {
+        let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
+        offset = next;
+        mask = remaining;
+        records += 1;
+        start = end + 1;
+    }
+    records
+}
+
+// Keep the generated predicate and numeric extraction live, including rows
+// outside every histogram range. Skip all per-range comparisons and updates.
+pub fn parsed(bytes: &[u8]) -> [u64; 3] {
+    let mut out = [0u64; 3];
+    let mut start = 0;
+    let mut offset = 0;
+    let mut mask = 0u64;
+    while start < bytes.len() {
+        let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
+        offset = next;
+        mask = remaining;
+        let value = crate::schema::reading::<Row>(&bytes[start..end]);
+        if value <= 4294967295 {
+            out[1] += 1;
+            out[2] += value;
+        }
+        out[0] += 1;
+        start = end + 1;
+    }
+    out
+}

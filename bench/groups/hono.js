@@ -2,7 +2,7 @@ import { groupRoutes, merge } from "../../examples/groups/http.js";
 import { ranges, sizes } from "./limits.js";
 
 const decoder = new TextDecoder();
-function report(n) {
+export function report(n) {
   const bounds = ranges(n);
   function reduce(bytes, totals) {
     const text = decoder.decode(bytes);
