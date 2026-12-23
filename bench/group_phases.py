@@ -1,6 +1,7 @@
 """Compare cumulative stages on one workerd process and HTTP connection."""
 from http.client import HTTPConnection
 from pathlib import Path
+import argparse
 import json
 import os
 import statistics
@@ -12,17 +13,22 @@ from run import BIN, OUT, ROOT, ROUNDS, WORKERD_CPUS, config
 WARMUP = 48
 
 
-def measure(path, kib, requests):
+def measure(path, kib, requests, suite):
     script = """
 import { phaseInputs } from "./bench/groups/phase-inputs.js";
-const cases = phaseInputs(Number(process.argv[1]));
-console.log(JSON.stringify([cases[0].body, cases.map(({ label, path, expected }) => [label, path, expected])]));
+import { orderedInputs } from "./bench/groups/ordered-inputs.js";
+const inputs = process.argv[2] === "ordered" ? orderedInputs : phaseInputs;
+const cases = inputs(Number(process.argv[1]));
+console.log(JSON.stringify(cases.map(({ label, path, body, expected }) => [label, path, body, expected])));
 """
-    payload, cases = json.loads(sp.check_output(
-        ["node", "--input-type=module", "-e", script, str(kib)], cwd=ROOT))
-    body = payload.encode()
-    order = [k for k, _, _ in cases]
-    fixtures = {key: (route, answer.encode()) for key, route, answer in cases}
+    cases = json.loads(sp.check_output(
+        ["node", "--input-type=module", "-e", script, str(kib), suite], cwd=ROOT))
+    order = [k for k, _, _, _ in cases]
+    fixtures = {key: (route, body.encode(), answer.encode()) for key, route, body, answer in cases}
+    if suite == "ordered":
+        bodies = [item[1] for item in fixtures.values()]
+        if len(set(bodies)) != 3 or bodies[::2] != bodies[1::2]:
+            raise ValueError("Expected three distinct paired uploads")
     runs = {key: [] for key in order}
     command = [BIN / "workerd", "serve", "--control-fd=1", path]
     if WORKERD_CPUS:
@@ -34,7 +40,7 @@ console.log(JSON.stringify([cases[0].body, cases.map(({ label, path, expected })
         sched = Path(f"/proc/{proc.pid}/schedstat")
 
         def batch(key, count):
-            route, expected = fixtures[key]
+            route, body, expected = fixtures[key]
             start = int(sched.read_text().split()[0])
             before = time.perf_counter_ns()
             for _ in range(count):
@@ -64,9 +70,12 @@ console.log(JSON.stringify([cases[0].body, cases.map(({ label, path, expected })
 if __name__ == "__main__":
     if ROUNDS < 1:
         raise ValueError("ROUNDS must be positive")
-    path = config("phases", "groups")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ordered", action="store_true", help="Compare field matching on three layouts")
+    suite = "ordered" if parser.parse_args().ordered else "phases"
+    path = config(suite, "groups")
     result = dict(workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                   workerd_cpus=WORKERD_CPUS, driver_cpus=sorted(os.sched_getaffinity(0)),
                   warmup=WARMUP, rounds=ROUNDS,
-                  cases=[measure(path, kib, count) for kib, count in [(16, 256), (256, 96), (1024, 32)]])
-    (OUT / "group-phases-http.json").write_text(json.dumps(result, indent=2) + "\n")
+                  cases=[measure(path, kib, count, suite) for kib, count in [(16, 256), (256, 96), (1024, 32)]])
+    (OUT / f"group-{suite}-http.json").write_text(json.dumps(result, indent=2) + "\n")

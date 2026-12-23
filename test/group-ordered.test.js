@@ -98,3 +98,35 @@ crate::event_schema!(b"x" in 0..=4294967295 && b"verified" == true && b"abcde" i
     }
   }
 });
+
+test("the probe compares distinct paired layouts with identical answers under overlap", async () => {
+  const { orderedWorker } = await import("../bench/groups/ordered-probe.js");
+  const { transferReader } = await import("./transfer-reader.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { selectedVariants } = await import("../bench/staging/variants.js");
+  const app = orderedWorker(module);
+  const request = (path, body) => {
+    const req = new Request("https://example.org" + path, {
+      method: "POST", headers: { "Content-Length": String(body.length) },
+    });
+    Object.defineProperty(req, "body", { value: transferReader(Buffer.from(body)) });
+    return app.fetch(req);
+  };
+  const args = ["--group-ordered"];
+  assert.deepEqual(selectedVariants(args), ["phases"]);
+  const inputs = selectInputs(args);
+  assert.equal(new Set(inputs.map(f => f.body)).size, 3);
+  assert.equal(new Set(inputs.map(f => f.expected.trim())).size, 1);
+  assert.equal(new Set(inputs.map(f => f.expected.length)).size, 6);
+  for (const i of [0, 2, 4]) {
+    assert.equal(inputs[i].body, inputs[i + 1].body);
+    assert.equal(inputs[i].body.length, 256 * 1024);
+  }
+  const results = await Promise.all(inputs.map(f => request(f.path, f.body)));
+  for (const [i, res] of results.entries()) {
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), inputs[i].expected);
+  }
+  assert.equal((await request("/ordered?case=declared-standard", "{}")).status, 404);
+  assert.equal((await request(inputs[1].path, " ".repeat(groupWindow))).status, 413);
+});

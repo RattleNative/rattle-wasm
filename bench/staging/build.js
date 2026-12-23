@@ -18,7 +18,9 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const probe = process.argv.includes("--byob");
-if (process.argv.includes("--groups") || process.argv.includes("--group-output") || process.argv.includes("--group-reuse") || process.argv.includes("--group-phases")) {
+if (process.argv.includes("--group-ordered")) {
+  entries = [["phases", "bench/groups/ordered.js"]];
+} else if (process.argv.includes("--groups") || process.argv.includes("--group-output") || process.argv.includes("--group-reuse") || process.argv.includes("--group-phases")) {
   entries = selectedVariants(process.argv).map(name => [name, "bench/groups/" + name + ".js"]);
 } else if (process.argv.includes("--distribution")) {
   entries = [["hono", "bench/distribution/hono.js"], ["separate", "bench/distribution/separate.js"],
