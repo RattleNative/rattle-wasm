@@ -7,12 +7,8 @@ const N: usize = BOUNDS.len();
 // A single division finds the first matching group only for evenly
 // spaced cumulative thresholds. Reject other schemas at compile time.
 const fn width() -> u64 {
-    let step = BOUNDS[0].1 as u64 + 1;
-    let mut i = 0;
-    while i < N {
-        assert!(BOUNDS[i].0 == 0 && BOUNDS[i].1 as u64 + 1 == step * (i as u64 + 1));
-        i += 1;
-    }
+    let step = crate::schema::cumulative_width(BOUNDS);
+    assert!(step != 0);
     step
 }
 const STEP: u64 = width();
@@ -36,17 +32,6 @@ pub fn aggregate(bytes: &[u8]) -> [u64; 1 + N * 4] {
         start = end + 1;
     }
 
-    // Merge disjoint bins in place. The previous bin is already cumulative.
-    // A nonempty higher bin always has a larger maximum.
-    let mut i = 5;
-    while i < out.len() {
-        if out[i - 4] != 0 {
-            if out[i] == 0 { out[i + 3] = out[i - 1]; }
-            out[i + 2] = out[i - 2];
-            out[i] += out[i - 4];
-            out[i + 1] += out[i - 3];
-        }
-        i += 4;
-    }
+    crate::schema::merge_bins(&mut out);
     out
 }
