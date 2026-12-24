@@ -42,3 +42,14 @@ test("a fallback or short tail cannot discard adjacent readings or a pending LF"
     }
   }
 });
+
+test("cumulative bins preserve inclusive endpoints and propagate extrema across gaps", () => {
+  const prefix = comparator(module, "ordered", "prefix", 16);
+  for (let n = 0; n <= 160; n++) {
+    prefix(Buffer.from(row(n)));
+    prefix(Buffer.from([159, n, n, 0, 160, 4294967295].map(v => row(v)).join("\n")));
+  }
+  prefix(Buffer.from(""));
+  prefix(Buffer.from([113, 15, 15, 86, 29].map(v => row(v)).join("\n")));
+  prefix(Buffer.from(row(13, 500) + "\n{}\n" + row(2).replace("false", "true")));
+});

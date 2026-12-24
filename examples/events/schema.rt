@@ -137,7 +137,7 @@ macro_rules! event_schema {
     (@group $rules:tt $amount:literal [$($lo:literal ..= $hi:literal),+ $(,)?] $ordered:literal) => {
         crate::event_schema!(@rule $rules GROUPED $amount);
         crate::event_schema!(@ordered $rules);
-        const BOUNDS: &[(u32, u32)] = &[$(($lo, $hi)),+];
+        pub(crate) const BOUNDS: &[(u32, u32)] = &[$(($lo, $hi)),+];
         const N: usize = crate::schema::check_ranges(BOUNDS);
 
         pub fn ranges() -> [u64; 1 + N * 2] {

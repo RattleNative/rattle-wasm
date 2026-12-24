@@ -1,0 +1,52 @@
+#![dialect(Rattle)]
+
+use crate::ordered::{BOUNDS, read_ordered};
+
+const N: usize = BOUNDS.len();
+
+// A single division finds the first matching group only for evenly
+// spaced cumulative thresholds. Reject other schemas at compile time.
+const fn width() -> u64 {
+    let step = BOUNDS[0].1 as u64 + 1;
+    let mut i = 0;
+    while i < N {
+        assert!(BOUNDS[i].0 == 0 && BOUNDS[i].1 as u64 + 1 == step * (i as u64 + 1));
+        i += 1;
+    }
+    step
+}
+const STEP: u64 = width();
+
+pub fn ranges() -> [u64; 1 + N * 2] { crate::ordered::ranges() }
+
+pub fn aggregate(bytes: &[u8]) -> [u64; 1 + N * 4] {
+    let mut out = [0u64; 1 + N * 4];
+    let mut start = 0;
+    let mut offset = 0;
+    let mut mask = 0u64;
+    while start < bytes.len() {
+        let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
+        offset = next;
+        mask = remaining;
+        let value = read_ordered(&bytes[start..end]);
+        if value < STEP * N as u64 {
+            crate::schema::add_stats(&mut out, 1 + (value / STEP) as usize * 4, value);
+        }
+        out[0] += 1;
+        start = end + 1;
+    }
+
+    // Merge disjoint bins in place. The previous bin is already cumulative.
+    // A nonempty higher bin always has a larger maximum.
+    let mut i = 5;
+    while i < out.len() {
+        if out[i - 4] != 0 {
+            if out[i] == 0 { out[i + 3] = out[i - 1]; }
+            out[i + 2] = out[i - 2];
+            out[i] += out[i - 4];
+            out[i + 1] += out[i - 3];
+        }
+        i += 4;
+    }
+    out
+}

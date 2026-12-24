@@ -44,7 +44,7 @@
     "bundle:groups:output": "npm run build:groups:output && wrangler deploy --config examples/groups/wrangler.output.jsonc --dry-run --outdir ../../dist/groups-output",
     "bench:groups:output": "npm run build:groups:bench && node bench/groups/heap.js && python3 bench/groups.py --output",
     "build:groups:ordered": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-ordered.wasm build/groups/g16.rt build/groups/ordered.rt",
-    "build:groups:batched": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-batched.wasm build/groups/ordered.rt bench/groups/batched.rt",
+    "build:groups:batched": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-batched.wasm build/groups/ordered.rt bench/groups/batched.rt bench/groups/prefix.rt",
     "build:groups:phases": "node bench/groups/generate.js && bash tools/json.sh --groups-phases-hybrid build/groups-phases.wasm build/groups/g16.rt",
     "bench:groups:ordered": "npm run build:groups:ordered && python3 bench/group_phases.py --ordered",
     "bundle:groups:ordered:stage": "npm run build:groups:ordered && node bench/staging/build.js --group-ordered",
