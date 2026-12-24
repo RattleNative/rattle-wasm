@@ -134,3 +134,72 @@ test("staging distinguishes group counts without pooling unrelated sizes", () =>
   assert.match(output, /16-groups-256KiB combined/);
   assert.doesNotMatch(output, /NaN|1 MiB/);
 });
+
+test("automatic bins preserve arbitrary range semantics and the full u32 domain", t => {
+  const dir = mkdtempSync(join(tmpdir(), "group-plans-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const regular = (n, step) => Array.from({ length: n }, (_, i) => [0, (i + 1) * step - 1]);
+  const eight = regular(8, 11);
+  const plans = [
+    ["small", regular(7, 11), 0, ""],
+    ["eight", eight, 11, ""],
+    ["odd", regular(9, 1), 1, ", ordered"],
+    ["wide", regular(8, 2 ** 29), 2 ** 29, ", ordered"],
+    ["control", eight, 0, ", ordered, @direct"],
+    ["uneven", eight.with(7, [0, 88]), 0, ", ordered"],
+    ["shifted", eight.with(4, [1, 54]), 0, ""],
+    ["duplicate", eight.with(4, eight[3]), 0, ""],
+    ["reversed", eight.toReversed(), 0, ", ordered"],
+    ["overlap", [[1, 6], [3, 10], [0, 0], [12, 90], [1, 6], [4, 7], [20, 20], [0, 4294967295]], 0, ""],
+  ];
+  const files = [];
+  function source(name, text) {
+    const path = join(dir, name + ".rt");
+    writeFileSync(path, "#![dialect(Rattle)]\n" + text);
+    files.push(path);
+  }
+  for (const [name, bounds, , hint] of plans) {
+    const rules = bounds.map(([lo, hi]) => lo + "..=" + hi).join(", ");
+    source(name, `crate::event_schema!(b"ok" == true, stats b"n" by [${rules}]${hint});
+pub fn selected() -> u64 { BIN_WIDTH }
+`);
+  }
+  // Expose compile-time decisions only in this test module. Correct totals
+  // alone would also pass if the optimizer never selected cumulative bins.
+  source("probe", `pub fn ranges() -> [u64; ${plans.length}] {
+    [${plans.map(([name]) => "crate::" + name + "::selected()").join(", ")}]
+}
+pub fn aggregate(_: &[u8]) -> u64 { 0 }
+`);
+  const wasm = join(dir, "plans.wasm");
+  execFileSync("bash", ["tools/json.sh", "--groups-hybrid", wasm, ...files]);
+  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm))).exports;
+  const base = api.__input_base.value;
+  const words = new BigUint64Array(api.memory.buffer, base);
+  api["akashi::probe::ranges"](base);
+  assert.deepEqual([...words.slice(0, plans.length)], plans.map(([, , width]) => BigInt(width)));
+  const input = new Uint8Array(api.memory.buffer, base + 576, groupWindow);
+  const slice = new Uint32Array(api.memory.buffer, base + 544, 4);
+  slice[0] = input.byteOffset;
+  const edge = [0, 1, 6, 9, 10, 11, 12, 20, 54, 87, 88, 2 ** 29 - 1, 2 ** 29, 4294967295];
+  for (const values of [[], [0], [87], [4294967295], [54, 12, 12, 88], ...edge.map(n => [n]), edge, edge.toReversed()]) {
+    const lines = values.map(n => JSON.stringify({ ok: true, n }));
+    lines.push("", '{"ok":true,"n":4294967296}', '{"ok":false,"n":0}', '{"ok":true,"n":1}x');
+    const bytes = Buffer.from(lines.join("\r\n"));
+    input.set(bytes);
+    slice[2] = bytes.length;
+    for (const [name, bounds] of plans) {
+      const prefix = "akashi::" + name + "::";
+      api[prefix + "ranges"](base);
+      assert.deepEqual([...words.slice(0, 1 + 2 * bounds.length)], [bounds.length, ...bounds.flat()].map(BigInt));
+      api[prefix + "aggregate"](base, base + 544);
+      const expected = [lines.length, ...bounds.flatMap(([lo, hi]) => {
+        const hits = values.filter(n => lo <= n && n <= hi);
+        return hits.length ? [hits.length, hits.reduce((a, b) => a + b), Math.min(...hits), Math.max(...hits)]
+          : [0, 0, 0, 0];
+      })];
+      assert.deepEqual([...words.slice(0, expected.length)], expected.map(BigInt), name);
+    }
+  }
+  assert.equal(api.memory.buffer.byteLength, 65536);
+});
