@@ -220,6 +220,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:groups:phases` | Compare [six request stages](bench/groups/phases.md) on one local workerd connection. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:groups:phases:stage` | Dry-run the [single-origin diagnostic Worker](bench/staging/README.md#measure-grouped-request-stages-on-one-origin). Requires Akashi and cf. |
 | `npm run bench:groups:ordered` | Compare [standard and ordered field matching](bench/groups/ordered.md) in workerd. Requires Akashi, Linux procfs, and Python 3.9+. |
+| `npm run bench:groups:batched` | Compare [four-row SIMD decoding and cumulative bins](bench/groups/batched.md) with ordered matching in workerd. Requires Akashi, Linux procfs, and Python 3.9+. |
+| `npm run bundle:groups:batched:stage` | Dry-run the [three-kernel comparison](bench/staging/README.md#compare-batched-decoding-and-cumulative-bins). Requires Akashi and cf. |
 | `npm run bundle:groups:ordered:stage` | Dry-run the [ordered matching comparison](bench/staging/README.md#compare-ordered-field-matching). Requires Akashi and cf. |
 | `npm run bundle:distribution` | Dry-run the [one-pass reports](examples/distribution/README.md). Use `npm run test:distribution` to check both builds. |
 | `npm run bench:distribution` | Compare [one and two passes](bench/distribution/README.md) with Hono JS. Add `-- --varied` for nested rows and mixed pixels. Requires Akashi, Linux procfs, and Python 3.9+. |

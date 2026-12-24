@@ -396,3 +396,13 @@ node metrics.mjs "$PROFILE" a4.json b8.json c8.json d4.json > metrics.json
 ```
 
 The four runs issue 892 requests. Repeat the Analytics query until samples stabilize. Delete the temporary Worker and private trial directory and verify the original Worker list. Use `node bench/staging/report.js --group-ordered a4.json b8.json c8.json d4.json metrics.json` to inspect sanitized results.
+
+### Compare batched decoding and cumulative bins
+
+Use the [ordered comparison procedure](#compare-ordered-field-matching) with these substitutions for the [three-kernel experiment](../groups/batched.md). Keep the single `phases` endpoint and the same four client runs.
+
+| Ordered comparison | Batched comparison |
+| --- | --- |
+| `npm run bundle:groups:ordered:stage` | `npm run bundle:groups:batched:stage` |
+| `build/groups-ordered.wasm` | `build/groups-batched.wasm` |
+| `--group-ordered` for check, run, and report | `--group-batched` for all three commands |

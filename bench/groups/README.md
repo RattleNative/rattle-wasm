@@ -4,6 +4,8 @@ The [grouped Worker](../../examples/groups/README.md) computes count, sum, minim
 
 The [grouped output follow-up](output.md) interleaves group counts and measures how reusable totals and a Wasm JSON encoder affect allocation and isolate memory.
 
+The [four-row SIMD and cumulative bin experiment](batched.md) compares two ways to reduce CPU time for 16 overlapping thresholds.
+
 ## Controls
 
 All three Workers use Hono, the same streaming adapter, four windows per BYOB read, and identical responses. The [generator](generate.js) declares 2, 4, 8, or 16 cumulative thresholds ending at 159 ms. The 16-group case has ranges 0–9, 0–19, and so on through 0–159. They intentionally overlap. Each resolution uses exactly the same [64-byte rows](fixtures.js), including rejected records and values above all thresholds.
