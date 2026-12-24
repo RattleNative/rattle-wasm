@@ -11,5 +11,8 @@ crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"durat
 ]${suffix});
 `;
   writeFileSync("build/groups/g" + n + ".rt", schema(""));
+  const control = "build/groups/direct" + n;
+  mkdirSync(control, { recursive: true });
+  writeFileSync(control + "/ordered.rt", schema(", ordered, @direct"));
   if (n === 16) writeFileSync("build/groups/ordered.rt", schema(", ordered"));
 }

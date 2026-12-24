@@ -158,16 +158,24 @@ macro_rules! event_schema {
     // Each inclusive range owns independent count, sum, min, and max words.
     // Allow overlap so a row can contribute to several reports.
     (@next $rules:tt $bit:tt, stats $amount:literal by $bounds:tt) => {
-        crate::event_schema!(@group $rules $amount $bounds false);
+        crate::event_schema!(@group $rules $amount $bounds false true);
     };
     (@next $rules:tt $bit:tt, stats $amount:literal by $bounds:tt, ordered) => {
-        crate::event_schema!(@group $rules $amount $bounds true);
+        crate::event_schema!(@group $rules $amount $bounds true true);
     };
-    (@group $rules:tt $amount:literal [$($lo:literal ..= $hi:literal),+ $(,)?] $ordered:literal) => {
+    // Keep an independent ordered control in the benchmark module.
+    (@next $rules:tt $bit:tt, stats $amount:literal by $bounds:tt, ordered, @direct) => {
+        crate::event_schema!(@group $rules $amount $bounds true false);
+    };
+    (@group $rules:tt $amount:literal [$($lo:literal ..= $hi:literal),+ $(,)?] $ordered:literal $auto:literal) => {
         crate::event_schema!(@rule $rules GROUPED $amount);
         crate::event_schema!(@ordered $rules);
         pub(crate) const BOUNDS: &[(u32, u32)] = &[$(($lo, $hi)),+];
         const N: usize = crate::schema::check_ranges(BOUNDS);
+        // Small reports rarely amortize the per-window prefix merge.
+        const BIN_WIDTH: u64 = if $auto && N >= 8 {
+            crate::schema::cumulative_width(BOUNDS)
+        } else { 0 };
 
         pub fn ranges() -> [u64; 1 + N * 2] {
             [N as u64, $($lo, $hi),+]
@@ -208,10 +216,16 @@ macro_rules! event_schema {
                 } else {
                     crate::schema::reading::<Row>(row)
                 };
-                accumulate(&mut out, value);
+                if BIN_WIDTH == 0 {
+                    accumulate(&mut out, value);
+                } else if value < BIN_WIDTH * N as u64 {
+                    let bin = (value / BIN_WIDTH) as usize;
+                    crate::schema::add_stats(&mut out, 1 + bin * 4, value);
+                }
                 out[0] += 1;
                 start = end + 1;
             }
+            if BIN_WIDTH != 0 { crate::schema::merge_bins(&mut out); }
             out
         }
 
