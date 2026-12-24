@@ -18,7 +18,9 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const probe = process.argv.includes("--byob");
-if (process.argv.includes("--group-batched")) {
+if (process.argv.includes("--group-prefix")) {
+  entries = [["phases", "bench/groups/prefix.js"]];
+} else if (process.argv.includes("--group-batched")) {
   entries = [["phases", "bench/groups/batched.js"]];
 } else if (process.argv.includes("--group-ordered")) {
   entries = [["phases", "bench/groups/ordered.js"]];

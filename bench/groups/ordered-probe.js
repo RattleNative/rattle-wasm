@@ -4,6 +4,10 @@ import { cases as orderedCases } from "./ordered-cases.js";
 export function orderedWorker(module, cases = orderedCases) {
   const names = [...new Set(cases.map(c => c.name))];
   const app = compactWorker(module, names, { reuseReads: true });
+  return caseWorker(app, cases);
+}
+
+export function caseWorker(app, cases) {
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);

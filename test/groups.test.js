@@ -203,3 +203,40 @@ pub fn aggregate(_: &[u8]) -> u64 { 0 }
   }
   assert.equal(api.memory.buffer.byteLength, 65536);
 });
+
+test("the prefix probe shares uploads and results across direct, automatic, and JS routes", async () => {
+  const { prefixWorker } = await import("../bench/groups/prefix-probe.js");
+  const app = prefixWorker(load("groups-prefix"));
+  const args = ["--group-prefix"];
+  assert.deepEqual(selectedVariants(args), ["phases"]);
+  const fixtures = selectInputs(args);
+  assert.equal(new Set(fixtures.map(f => f.body)).size, 1);
+  assert.equal(new Set(fixtures.map(f => f.expected.length)).size, 6);
+  assert.equal(new Set(fixtures.map(f => f.expected.trim())).size, 2);
+  await Promise.all(fixtures.map(async ({ path, body, expected }) => {
+    const req = new Request("https://example.org" + path, {
+      method: "POST", headers: { "Content-Length": String(body.length) },
+    });
+    const stream = transferReader(Buffer.from(body));
+    Object.defineProperty(req, "body", { value: stream });
+    const response = await app.fetch(req);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), expected);
+    assert.equal(stream.released, true);
+  }));
+  // Include gaps, duplicate values, and ignored rows in the JS baseline.
+  const rows = [159, 0, 159, 80, 160].map(duration_ms =>
+    JSON.stringify({ cached: false, status: 201, duration_ms }));
+  const body = rows.concat(["null", "bad"]).join("\n");
+  for (const group of [fixtures.slice(0, 3), fixtures.slice(3)]) {
+    const answers = await Promise.all(group.map(async ({ path }) => {
+      const req = new Request("https://example.org" + path, { method: "POST", body });
+      const res = await app.fetch(req);
+      assert.equal(res.status, 200);
+      return res.json();
+    }));
+    assert.deepEqual(answers[1], answers[0]);
+    assert.deepEqual(answers[2], answers[0]);
+    assert.equal(answers[0].groups.at(-1).sum, 398);
+  }
+});

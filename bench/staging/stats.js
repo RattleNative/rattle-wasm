@@ -1,3 +1,4 @@
+import { prefixInputs } from "../groups/prefix-inputs.js";
 import { batchedInputs } from "../groups/batched-inputs.js";
 import { orderedInputs } from "../groups/ordered-inputs.js";
 import { phaseInputs } from "../groups/phase-inputs.js";
@@ -104,6 +105,7 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--group-prefix")) return prefixInputs();
   if (args.includes("--group-batched")) return batchedInputs();
   if (args.includes("--group-ordered")) return orderedInputs();
   if (args.includes("--group-phases")) return phaseInputs();

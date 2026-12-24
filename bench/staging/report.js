@@ -38,7 +38,7 @@ const pooled = [];
 const windows = [];
 const skew = process.argv.find(arg => arg.startsWith("--clock-skew-ms="));
 const skewMs = skew ? Number(skew.slice("--clock-skew-ms=".length)) : 0;
-for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output", "--group-reuse", "--group-phases", "--group-ordered", "--group-batched"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output", "--group-reuse", "--group-phases", "--group-ordered", "--group-batched", "--group-prefix"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
