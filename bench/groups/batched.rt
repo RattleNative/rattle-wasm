@@ -1,0 +1,83 @@
+#![dialect(Rattle)]
+
+use std::simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x16, u32x4};
+use std::simd::ToBytes;
+use crate::ordered::{accumulate, read_ordered};
+
+pub fn ranges() -> [u64; 33] { crate::ordered::ranges() }
+
+// This benchmark specializes the three keys and the 2xx predicate in
+// generate.js. Return zero to retry just this row with the ordered matcher.
+// A candidate contains three ASCII digits, left-padded with ASCII zeros.
+fn candidate(row: &[u8]) -> u32 {
+    if row.len() < 45 { return 0; }
+    let first = u8x16::from_slice(row);
+    if first.simd_eq(u8x16::from_array(*b"{\"cached\":false,")).to_bitmask() != 65535 { return 0; }
+    let second = u8x16::from_slice(&row[16..]);
+    let status = second.simd_eq(u8x16::from_array(*b"\"status\":200,\"du")).to_bitmask();
+    if status & 1023 != 1023 || row[26].wrapping_sub(48) > 9 || row[27].wrapping_sub(48) > 9 { return 0; }
+    let third = u8x16::from_slice(&row[28..]);
+    if third.simd_eq(u8x16::from_array(*b",\"duration_ms\":0")).to_bitmask() & 32767 != 32767 { return 0; }
+
+    let (word, end) = if row[44] == b'}' {
+        (u32::from_le_bytes([48, 48, row[43], 48]), 45)
+    } else if row[43] == b'0' || row.len() < 46 {
+        return 0;
+    } else if row[45] == b'}' {
+        (u32::from_le_bytes([48, row[43], row[44], 48]), 46)
+    } else if row.len() >= 47 && row[46] == b'}' {
+        (u32::from_le_bytes([row[43], row[44], row[45], 48]), 47)
+    } else {
+        return 0;
+    };
+    if end != row.len() && !crate::schema::trailing_space(row, end) { return 0; }
+    word
+}
+
+// Each group of four validity bits belongs to one row. A malformed
+// candidate can still be valid JSON with whitespace, so retry it too.
+fn decode(words: [u32; 4]) -> ([u32; 4], u64) {
+    let digits = u32x4::from_array(words).to_le_bytes() - u8x16::splat(48);
+    let mask = digits.simd_le(u8x16::splat(9)).to_bitmask();
+    let n = u32x4::from_le_bytes(digits);
+    let hundreds = (n & u32x4::splat(255)) * u32x4::splat(100);
+    let tens = ((n >> u32x4::splat(8)) & u32x4::splat(255)) * u32x4::splat(10);
+    let ones = n >> u32x4::splat(16);
+    ((hundreds + tens + ones).to_array(), mask)
+}
+
+pub fn aggregate(bytes: &[u8]) -> [u64; 65] {
+    let mut out = [0u64; 65];
+    let mut start = 0;
+    let mut offset = 0;
+    let mut mask = 0u64;
+    while start < bytes.len() {
+        let mut begins = [0usize; 4];
+        let mut ends = [0usize; 4];
+        let mut words = [0u32; 4];
+        let mut count = 0;
+        while count < 4 && start < bytes.len() {
+            let (end, next, remaining) = crate::batch::next_line(bytes, offset, mask);
+            offset = next;
+            mask = remaining;
+            begins[count] = start;
+            ends[count] = end;
+            words[count] = candidate(&bytes[start..end]);
+            start = end + 1;
+            count += 1;
+        }
+        let (values, valid) = decode(words);
+        let mut i = 0;
+        while i < count {
+            let value = if (valid >> (4 * i)) & 15 == 15 {
+                values[i] as u64
+            } else {
+                read_ordered(&bytes[begins[i]..ends[i]])
+            };
+            accumulate(&mut out, value);
+            i += 1;
+        }
+        out[0] += count as u64;
+    }
+    out
+}
