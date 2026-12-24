@@ -1,0 +1,497 @@
+{
+  "workerd": "workerd 2026-12-16\nv8 16.0.141.12",
+  "workerd_cpus": "4",
+  "driver_cpus": [
+    7
+  ],
+  "warmup": 48,
+  "rounds": 6,
+  "cases": [
+    {
+      "kib": 16,
+      "requests": 256,
+      "runs": {
+        "direct-8": [
+          {
+            "main_cpu_us": 125.42,
+            "wall_us": 206.32
+          },
+          {
+            "main_cpu_us": 110.256,
+            "wall_us": 143.919
+          },
+          {
+            "main_cpu_us": 108.059,
+            "wall_us": 148.155
+          },
+          {
+            "main_cpu_us": 72.045,
+            "wall_us": 115.805
+          },
+          {
+            "main_cpu_us": 110.103,
+            "wall_us": 162.538
+          },
+          {
+            "main_cpu_us": 106.077,
+            "wall_us": 168.378
+          }
+        ],
+        "auto-8": [
+          {
+            "main_cpu_us": 94.907,
+            "wall_us": 156.561
+          },
+          {
+            "main_cpu_us": 80.422,
+            "wall_us": 106.885
+          },
+          {
+            "main_cpu_us": 110.931,
+            "wall_us": 162.279
+          },
+          {
+            "main_cpu_us": 93.438,
+            "wall_us": 146.539
+          },
+          {
+            "main_cpu_us": 114.814,
+            "wall_us": 187.654
+          },
+          {
+            "main_cpu_us": 108.474,
+            "wall_us": 145.793
+          }
+        ],
+        "hono-8": [
+          {
+            "main_cpu_us": 107.964,
+            "wall_us": 147.229
+          },
+          {
+            "main_cpu_us": 131.664,
+            "wall_us": 196.579
+          },
+          {
+            "main_cpu_us": 183.43,
+            "wall_us": 255.72
+          },
+          {
+            "main_cpu_us": 127.205,
+            "wall_us": 223.268
+          },
+          {
+            "main_cpu_us": 184.306,
+            "wall_us": 270.275
+          },
+          {
+            "main_cpu_us": 180.624,
+            "wall_us": 246.437
+          }
+        ],
+        "direct-16": [
+          {
+            "main_cpu_us": 82.229,
+            "wall_us": 121.421
+          },
+          {
+            "main_cpu_us": 110.903,
+            "wall_us": 161.255
+          },
+          {
+            "main_cpu_us": 136.06,
+            "wall_us": 188.938
+          },
+          {
+            "main_cpu_us": 104.114,
+            "wall_us": 142.658
+          },
+          {
+            "main_cpu_us": 85.436,
+            "wall_us": 127.197
+          },
+          {
+            "main_cpu_us": 120.224,
+            "wall_us": 186.157
+          }
+        ],
+        "auto-16": [
+          {
+            "main_cpu_us": 72.119,
+            "wall_us": 112.509
+          },
+          {
+            "main_cpu_us": 90.921,
+            "wall_us": 136.456
+          },
+          {
+            "main_cpu_us": 105.815,
+            "wall_us": 154.688
+          },
+          {
+            "main_cpu_us": 119.803,
+            "wall_us": 179.906
+          },
+          {
+            "main_cpu_us": 100.297,
+            "wall_us": 142.669
+          },
+          {
+            "main_cpu_us": 116.137,
+            "wall_us": 169.976
+          }
+        ],
+        "hono-16": [
+          {
+            "main_cpu_us": 120.674,
+            "wall_us": 186.672
+          },
+          {
+            "main_cpu_us": 132.409,
+            "wall_us": 216.639
+          },
+          {
+            "main_cpu_us": 123.273,
+            "wall_us": 177.442
+          },
+          {
+            "main_cpu_us": 101.875,
+            "wall_us": 137.976
+          },
+          {
+            "main_cpu_us": 181.692,
+            "wall_us": 243.711
+          },
+          {
+            "main_cpu_us": 132.898,
+            "wall_us": 182.862
+          }
+        ]
+      }
+    },
+    {
+      "kib": 256,
+      "requests": 96,
+      "runs": {
+        "direct-8": [
+          {
+            "main_cpu_us": 503.327,
+            "wall_us": 605.434
+          },
+          {
+            "main_cpu_us": 387.067,
+            "wall_us": 452.482
+          },
+          {
+            "main_cpu_us": 401.871,
+            "wall_us": 469.039
+          },
+          {
+            "main_cpu_us": 474.089,
+            "wall_us": 596.372
+          },
+          {
+            "main_cpu_us": 461.694,
+            "wall_us": 548.739
+          },
+          {
+            "main_cpu_us": 311.397,
+            "wall_us": 358.008
+          }
+        ],
+        "auto-8": [
+          {
+            "main_cpu_us": 493.506,
+            "wall_us": 569.631
+          },
+          {
+            "main_cpu_us": 399.793,
+            "wall_us": 454.396
+          },
+          {
+            "main_cpu_us": 317.813,
+            "wall_us": 381.481
+          },
+          {
+            "main_cpu_us": 389.43,
+            "wall_us": 465.715
+          },
+          {
+            "main_cpu_us": 290.076,
+            "wall_us": 332.494
+          },
+          {
+            "main_cpu_us": 286.921,
+            "wall_us": 333.215
+          }
+        ],
+        "hono-8": [
+          {
+            "main_cpu_us": 1139.856,
+            "wall_us": 1246.85
+          },
+          {
+            "main_cpu_us": 951.755,
+            "wall_us": 1060.736
+          },
+          {
+            "main_cpu_us": 844.004,
+            "wall_us": 955.932
+          },
+          {
+            "main_cpu_us": 717.742,
+            "wall_us": 823.881
+          },
+          {
+            "main_cpu_us": 900.32,
+            "wall_us": 986.335
+          },
+          {
+            "main_cpu_us": 703.888,
+            "wall_us": 792.412
+          }
+        ],
+        "direct-16": [
+          {
+            "main_cpu_us": 549.168,
+            "wall_us": 616.597
+          },
+          {
+            "main_cpu_us": 466.129,
+            "wall_us": 550.85
+          },
+          {
+            "main_cpu_us": 387.288,
+            "wall_us": 465.458
+          },
+          {
+            "main_cpu_us": 453.974,
+            "wall_us": 544.149
+          },
+          {
+            "main_cpu_us": 616.199,
+            "wall_us": 751.598
+          },
+          {
+            "main_cpu_us": 340.21,
+            "wall_us": 449.647
+          }
+        ],
+        "auto-16": [
+          {
+            "main_cpu_us": 472.235,
+            "wall_us": 528.911
+          },
+          {
+            "main_cpu_us": 307.533,
+            "wall_us": 382.255
+          },
+          {
+            "main_cpu_us": 314.215,
+            "wall_us": 362.161
+          },
+          {
+            "main_cpu_us": 373.818,
+            "wall_us": 451.867
+          },
+          {
+            "main_cpu_us": 307.172,
+            "wall_us": 361.235
+          },
+          {
+            "main_cpu_us": 302.033,
+            "wall_us": 345.67
+          }
+        ],
+        "hono-16": [
+          {
+            "main_cpu_us": 1115.538,
+            "wall_us": 1407.012
+          },
+          {
+            "main_cpu_us": 796.182,
+            "wall_us": 911.113
+          },
+          {
+            "main_cpu_us": 795.231,
+            "wall_us": 906.663
+          },
+          {
+            "main_cpu_us": 885.446,
+            "wall_us": 973.888
+          },
+          {
+            "main_cpu_us": 937.807,
+            "wall_us": 1035.435
+          },
+          {
+            "main_cpu_us": 847.831,
+            "wall_us": 903.972
+          }
+        ]
+      }
+    },
+    {
+      "kib": 1024,
+      "requests": 32,
+      "runs": {
+        "direct-8": [
+          {
+            "main_cpu_us": 1073.734,
+            "wall_us": 1138.698
+          },
+          {
+            "main_cpu_us": 1155.786,
+            "wall_us": 1229.489
+          },
+          {
+            "main_cpu_us": 1059.049,
+            "wall_us": 1113.148
+          },
+          {
+            "main_cpu_us": 1099.878,
+            "wall_us": 1168.44
+          },
+          {
+            "main_cpu_us": 1120.606,
+            "wall_us": 1177.608
+          },
+          {
+            "main_cpu_us": 1052.333,
+            "wall_us": 1099.939
+          }
+        ],
+        "auto-8": [
+          {
+            "main_cpu_us": 1009.2,
+            "wall_us": 1058.522
+          },
+          {
+            "main_cpu_us": 1039.001,
+            "wall_us": 1160.619
+          },
+          {
+            "main_cpu_us": 992.017,
+            "wall_us": 1048.067
+          },
+          {
+            "main_cpu_us": 984.326,
+            "wall_us": 1029.573
+          },
+          {
+            "main_cpu_us": 1004.294,
+            "wall_us": 1053.953
+          },
+          {
+            "main_cpu_us": 976.711,
+            "wall_us": 1028.711
+          }
+        ],
+        "hono-8": [
+          {
+            "main_cpu_us": 2538.409,
+            "wall_us": 2629.578
+          },
+          {
+            "main_cpu_us": 2528.673,
+            "wall_us": 2627.165
+          },
+          {
+            "main_cpu_us": 2538.49,
+            "wall_us": 2625.291
+          },
+          {
+            "main_cpu_us": 2552.099,
+            "wall_us": 2665.92
+          },
+          {
+            "main_cpu_us": 2619.564,
+            "wall_us": 2729.641
+          },
+          {
+            "main_cpu_us": 2568.936,
+            "wall_us": 2672.291
+          }
+        ],
+        "direct-16": [
+          {
+            "main_cpu_us": 1205.898,
+            "wall_us": 1291.518
+          },
+          {
+            "main_cpu_us": 1188.369,
+            "wall_us": 1292.344
+          },
+          {
+            "main_cpu_us": 1186.6,
+            "wall_us": 1236.355
+          },
+          {
+            "main_cpu_us": 1222.338,
+            "wall_us": 1345.992
+          },
+          {
+            "main_cpu_us": 1182.505,
+            "wall_us": 1230.673
+          },
+          {
+            "main_cpu_us": 1149.531,
+            "wall_us": 1205.457
+          }
+        ],
+        "auto-16": [
+          {
+            "main_cpu_us": 1011.917,
+            "wall_us": 1064.509
+          },
+          {
+            "main_cpu_us": 1034.646,
+            "wall_us": 1089.823
+          },
+          {
+            "main_cpu_us": 1023.223,
+            "wall_us": 1081.418
+          },
+          {
+            "main_cpu_us": 999.679,
+            "wall_us": 1046.836
+          },
+          {
+            "main_cpu_us": 1015.689,
+            "wall_us": 1075.701
+          },
+          {
+            "main_cpu_us": 1005.608,
+            "wall_us": 1237.965
+          }
+        ],
+        "hono-16": [
+          {
+            "main_cpu_us": 2578.874,
+            "wall_us": 2671.416
+          },
+          {
+            "main_cpu_us": 2579.816,
+            "wall_us": 2687.635
+          },
+          {
+            "main_cpu_us": 2581.668,
+            "wall_us": 2701.171
+          },
+          {
+            "main_cpu_us": 2524.186,
+            "wall_us": 2600.389
+          },
+          {
+            "main_cpu_us": 2538.306,
+            "wall_us": 2644.083
+          },
+          {
+            "main_cpu_us": 2563.073,
+            "wall_us": 2654.293
+          }
+        ]
+      }
+    }
+  ]
+}
