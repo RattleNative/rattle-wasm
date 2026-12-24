@@ -12,7 +12,7 @@ function add(group, value) {
 export function report(n, cumulative = false) {
   const bounds = ranges(n);
   const width = bounds[0][1] + 1;
-  if (cumulative && bounds.some(([lo, hi], i) => lo !== 0 || hi + 1 !== width * (i + 1))) {
+  if (cumulative && (!Number.isInteger(width) || bounds.some(([lo, hi], i) => lo !== 0 || hi + 1 !== width * (i + 1)))) {
     throw new Error("Expected evenly spaced cumulative thresholds");
   }
   function reduce(bytes, totals) {

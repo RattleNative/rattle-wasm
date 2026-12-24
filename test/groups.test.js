@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createTestHarness } from "wrangler";
 import { groupInputs } from "../bench/groups/fixtures.js";
-import hono from "../bench/groups/hono.js";
+import hono, { report } from "../bench/groups/hono.js";
 import { sizes } from "../bench/groups/limits.js";
 import { selectInputs } from "../bench/staging/stats.js";
 import { selectedVariants } from "../bench/staging/variants.js";
@@ -202,6 +202,11 @@ pub fn aggregate(_: &[u8]) -> u64 { 0 }
     }
   }
   assert.equal(api.memory.buffer.byteLength, 65536);
+});
+
+test("the JS bin control requires whole, evenly spaced thresholds", () => {
+  // A 160 ms span cannot be divided into three or nine equal integer bins.
+  for (const n of [3, 9]) assert.throws(() => report(n, true), /evenly spaced/);
 });
 
 test("the prefix probe shares uploads and results across direct, automatic, and JS routes", async () => {
