@@ -144,6 +144,26 @@ macro_rules! event_schema {
             [N as u64, $($lo, $hi),+]
         }
 
+        #[inline(always)]
+        pub(crate) fn accumulate(out: &mut [u64; 1 + N * 4], value: u64) {
+            if value <= 4294967295 {
+                let mut index = 1;
+                $(
+                    if value >= $lo && value <= $hi {
+                        crate::schema::add_stats(out, index, value);
+                    }
+                    index += 4;
+                )+
+            }
+        }
+
+        pub(crate) fn read_ordered(row: &[u8]) -> u64 {
+            match ordered_reading(row) {
+                Some(n) => n,
+                None => crate::schema::reading::<Row>(row),
+            }
+        }
+
         pub fn aggregate(bytes: &[u8]) -> [u64; 1 + N * 4] {
             let mut out = [0u64; 1 + N * 4];
             let mut start = 0;
@@ -155,22 +175,11 @@ macro_rules! event_schema {
                 mask = remaining;
                 let row = &bytes[start..end];
                 let value = if $ordered {
-                    match ordered_reading(row) {
-                        Some(n) => n,
-                        None => crate::schema::reading::<Row>(row),
-                    }
+                    read_ordered(row)
                 } else {
                     crate::schema::reading::<Row>(row)
                 };
-                if value <= 4294967295 {
-                    let mut index = 1;
-                    $(
-                        if value >= $lo && value <= $hi {
-                            crate::schema::add_stats(&mut out, index, value);
-                        }
-                        index += 4;
-                    )+
-                }
+                accumulate(&mut out, value);
                 out[0] += 1;
                 start = end + 1;
             }
