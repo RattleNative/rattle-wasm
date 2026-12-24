@@ -406,3 +406,7 @@ Use the [ordered comparison procedure](#compare-ordered-field-matching) with the
 | `npm run bundle:groups:ordered:stage` | `npm run bundle:groups:batched:stage` |
 | `build/groups-ordered.wasm` | `build/groups-batched.wasm` |
 | `--group-ordered` for check, run, and report | `--group-batched` for all three commands |
+
+### Compare automatic cumulative thresholds
+
+Follow the [ordered comparison procedure](#compare-ordered-field-matching) for the [threshold study](../groups/prefix.md). Use `npm run bundle:groups:prefix:stage` and compare the staged Wasm against `build/groups-prefix.wasm`. Use `--group-prefix` for check, run, and report. All six cases use one upload and the same `phases` endpoint. Keep all four client runs, verify that the original Worker list is restored, and remove the private directory after collecting the samples.

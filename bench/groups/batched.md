@@ -4,6 +4,8 @@ For this 16-threshold report, **eliminating repeated updates was more promising 
 
 These are comparisons against the ordered Wasm kernel. All routes share the Hono adapter. This trial cannot establish a speedup over a JavaScript parser, a 10× improvement, or a general reduction in memory usage.
 
+The [follow-up](prefix.md) enables cumulative bins automatically for eligible schemas. The benchmark here still forces direct updates for the ordered and batched controls.
+
 ## What changed
 
 Three experimental routes share one Hono Worker, the same 42,119-byte Wasm module, and a reusable body reader. The staged bundle was 27.47 KiB compressed. Each request returns 16 groups with count, sum, minimum, and maximum. The input uses the existing [grouped latency schema](generate.js) and thresholds of 9, 19, …, 159 ms, each starting at zero.

@@ -8,11 +8,25 @@ crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"durat
 ]);
 ```
 
-Rattle expands the [schema macro](../events/schema.rt) into one row matcher and a sequence of range checks. Each qualifying row is parsed once. Each matching range receives a count, sum, minimum, and maximum. The reduction still performs more comparisons as the number of ranges grows.
+Rattle expands the [schema macro](../events/schema.rt) into one row matcher and chooses the range update strategy at compile time. Each row is parsed once. Each matching range receives a count, sum, minimum, and maximum.
 
 - Declare 1–16 inclusive unsigned 32-bit ranges in response order. Reversed bounds and more than 16 groups fail compilation.
 - Ranges can overlap. For example, with `[0..=9, 0..=99]` a 7 ms measurement updates both groups. A value in a gap contributes to neither. Adding the counts only gives a total for a complete, disjoint partition.
 - All ranges share the predicates and one numeric field. To change the predicates or field, declare another schema. The original scalar and ungrouped statistics syntax is unchanged.
+
+## Automatic cumulative thresholds
+
+With 8–16 ranges starting at zero and equally spaced upper bounds in ascending order, the compiler can update one bin per match. The first range determines the width. For width 10, the inclusive upper bounds must be 9, 19, 29, and so on.
+
+```rust
+crate::event_schema!(b"cached" == false && b"status" in 200..=299, stats b"duration_ms" by [
+    0..=9, 0..=19, 0..=29, 0..=39, 0..=49, 0..=59, 0..=69, 0..=79,
+]);
+```
+
+A 12 ms request increments the 10–19 ms bin once. At the end of the input window, an in-place prefix scan includes that request in every group ending at 19 ms or higher. A value over 79 contributes to no group. The result layout and the streaming merge stay the same.
+
+Both the default and `ordered` matchers use this optimization automatically. Smaller reports, nonzero lower bounds, uneven spacing, duplicate thresholds, and other orders keep independent range checks. The original four-range example above follows this path. See the [distribution and Worker measurements](../../bench/groups/prefix.md) for workloads that benefit most.
 
 ## Run the example
 
