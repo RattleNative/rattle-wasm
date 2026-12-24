@@ -1,3 +1,4 @@
+import { batchedInputs } from "../groups/batched-inputs.js";
 import { orderedInputs } from "../groups/ordered-inputs.js";
 import { phaseInputs } from "../groups/phase-inputs.js";
 import { groupInputs } from "../groups/fixtures.js";
@@ -103,6 +104,7 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--group-batched")) return batchedInputs();
   if (args.includes("--group-ordered")) return orderedInputs();
   if (args.includes("--group-phases")) return phaseInputs();
   if (args.includes("--groups") || args.includes("--group-output") || args.includes("--group-reuse")) return groupInputs();

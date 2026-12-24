@@ -1,8 +1,9 @@
 import { compactWorker } from "../../examples/groups/compact.js";
-import { cases } from "./ordered-cases.js";
+import { cases as orderedCases } from "./ordered-cases.js";
 
-export function orderedWorker(module) {
-  const app = compactWorker(module, ["g16", "ordered"], { reuseReads: true });
+export function orderedWorker(module, cases = orderedCases) {
+  const names = [...new Set(cases.map(c => c.name))];
+  const app = compactWorker(module, names, { reuseReads: true });
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);

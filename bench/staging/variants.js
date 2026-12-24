@@ -20,7 +20,7 @@ export function variants(endpoints) {
 }
 
 export function selectedVariants(args) {
-  if (args.includes("--group-phases") || args.includes("--group-ordered")) return ["phases"];
+  if (args.includes("--group-phases") || args.includes("--group-ordered") || args.includes("--group-batched")) return ["phases"];
   if (args.includes("--group-reuse")) return ["hono", "combined", "output", "reused"];
   if (args.includes("--group-output")) return ["hono", "combined", "packed", "output"];
   if (args.includes("--groups") || args.includes("--distribution")) return ["hono", "separate", "combined"];

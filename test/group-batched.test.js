@@ -53,3 +53,30 @@ test("cumulative bins preserve inclusive endpoints and propagate extrema across 
   prefix(Buffer.from([113, 15, 15, 86, 29].map(v => row(v)).join("\n")));
   prefix(Buffer.from(row(13, 500) + "\n{}\n" + row(2).replace("false", "true")));
 });
+
+test("the three routes agree under concurrent fixed and variable length uploads", async () => {
+  const { cases } = await import("../bench/groups/batched-cases.js");
+  const { orderedWorker } = await import("../bench/groups/ordered-probe.js");
+  const { transferReader } = await import("./transfer-reader.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { selectedVariants } = await import("../bench/staging/variants.js");
+  const app = orderedWorker(module, cases);
+  const args = ["--group-batched"];
+  assert.deepEqual(selectedVariants(args), ["phases"]);
+  const inputs = selectInputs(args);
+  assert.equal(new Set(inputs.map(f => f.body)).size, 2);
+  assert.equal(new Set(inputs.map(f => f.expected.trim())).size, 1);
+  assert.equal(new Set(inputs.map(f => f.expected.length)).size, 6);
+  assert.equal(new Set(inputs[3].body.trimEnd().split("\n").slice(0, -1).map(line => line.length)).size, 2);
+  await Promise.all(inputs.map(async ({ path, body, expected }, i) => {
+    assert.equal(body, inputs[i < 3 ? 0 : 3].body);
+    assert.equal(body.length, 256 * 1024);
+    const req = new Request("https://example.org" + path, {
+      method: "POST", headers: { "Content-Length": String(body.length) },
+    });
+    Object.defineProperty(req, "body", { value: transferReader(Buffer.from(body)) });
+    const res = await app.fetch(req);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), expected);
+  }));
+});

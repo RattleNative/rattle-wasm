@@ -17,7 +17,8 @@ def measure(path, kib, requests, suite):
     script = """
 import { phaseInputs } from "./bench/groups/phase-inputs.js";
 import { orderedInputs } from "./bench/groups/ordered-inputs.js";
-const inputs = process.argv[2] === "ordered" ? orderedInputs : phaseInputs;
+import { batchedInputs } from "./bench/groups/batched-inputs.js";
+const inputs = { phases: phaseInputs, ordered: orderedInputs, batched: batchedInputs }[process.argv[2]];
 const cases = inputs(Number(process.argv[1]));
 console.log(JSON.stringify(cases.map(({ label, path, body, expected }) => [label, path, body, expected])));
 """
@@ -25,10 +26,11 @@ console.log(JSON.stringify(cases.map(({ label, path, body, expected }) => [label
         ["node", "--input-type=module", "-e", script, str(kib), suite], cwd=ROOT))
     order = [k for k, _, _, _ in cases]
     fixtures = {key: (route, body.encode(), answer.encode()) for key, route, body, answer in cases}
-    if suite == "ordered":
+    if suite in ("ordered", "batched"):
+        width = 3 if suite == "batched" else 2
         bodies = [item[1] for item in fixtures.values()]
-        if len(set(bodies)) != 3 or bodies[::2] != bodies[1::2]:
-            raise ValueError("Expected three distinct paired uploads")
+        if len(set(bodies)) != 6 // width or any(bodies[i::width] != bodies[::width] for i in range(1, width)):
+            raise ValueError("Expected matching uploads within each distinct layout")
     runs = {key: [] for key in order}
     command = [BIN / "workerd", "serve", "--control-fd=1", path]
     if WORKERD_CPUS:
@@ -71,8 +73,11 @@ if __name__ == "__main__":
     if ROUNDS < 1:
         raise ValueError("ROUNDS must be positive")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ordered", action="store_true", help="Compare field matching on three layouts")
-    suite = "ordered" if parser.parse_args().ordered else "phases"
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--ordered", action="store_const", dest="suite", const="ordered")
+    options.add_argument("--batched", action="store_const", dest="suite", const="batched")
+    parser.set_defaults(suite="phases")
+    suite = parser.parse_args().suite
     path = config(suite, "groups")
     result = dict(workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                   workerd_cpus=WORKERD_CPUS, driver_cpus=sorted(os.sched_getaffinity(0)),
