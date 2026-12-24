@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { comparator } from "./group-comparator.js";
 
@@ -79,4 +82,63 @@ test("the three routes agree under concurrent fixed and variable length uploads"
     assert.equal(res.status, 200);
     assert.equal(await res.text(), expected);
   }));
+});
+
+function temporaryBuild(t) {
+  const dir = mkdtempSync(join(tmpdir(), "group-batched-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return { file: join(dir, "ordered.rt"), binary: join(dir, "probe.wasm") };
+}
+
+test("the SIMD path decodes each lane and retries only the affected rows", t => {
+  const { file, binary } = temporaryBuild(t);
+  // Substitute a sentinel for the slow path to detect accidental full fallback.
+  // Write each decoded value to its own word in the order seen.
+  writeFileSync(file, `#![dialect(Rattle)]
+pub fn read_ordered(_: &[u8]) -> u64 { 9999 }
+pub fn ranges() -> [u64; 33] { [0; 33] }
+pub fn aggregate(_: &[u8]) -> [u64; 65] { [0; 65] }
+pub fn accumulate(out: &mut [u64; 65], value: u64) {
+    out[1] += 1;
+    out[1 + out[1] as usize] = value;
+}
+`);
+  execFileSync("bash", ["tools/json.sh", "--groups-hybrid", binary, file, "bench/groups/batched.rt"]);
+  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(binary))).exports;
+  const base = api.__input_base.value;
+  const probe = lines => {
+    const body = Buffer.from(lines.join("\n"));
+    new Uint8Array(api.memory.buffer, base + 576).set(body);
+    new Uint32Array(api.memory.buffer, base + 544, 4).set([base + 576, 0, body.length, 0]);
+    api["akashi::batched::aggregate"](base, base + 544);
+    return [...new BigUint64Array(api.memory.buffer, base, 2 + lines.length)].map(Number);
+  };
+  const rows = [row(0), row(92, 299), row(193), row(999)];
+  assert.deepEqual(probe(rows), [4, 4, 0, 92, 193, 999]);
+  for (let i = 0; i < 4; i++) {
+    for (const miss of [row(1000), row(2, 301), row(58).replace("58", "5x"), row(1) + "x"]) {
+      assert.deepEqual(probe(rows.with(i, miss)), [4, 4, ...[0, 92, 193, 999].with(i, 9999)]);
+    }
+  }
+});
+
+test("prefix reduction checks its schema and handles a full u32 upper bound", t => {
+  const { file, binary } = temporaryBuild(t);
+  const compile = ranges => {
+    writeFileSync(file, `#![dialect(Rattle)]
+crate::event_schema!(b"ok" == true, stats b"n" by [${ranges}], ordered);
+`);
+    return spawnSync("bash", ["tools/json.sh", "--groups-hybrid", binary, file, "bench/groups/prefix.rt"],
+      { encoding: "utf8" });
+  };
+  const valid = compile("0..=2147483647, 0..=4294967295");
+  assert.equal(valid.status, 0, valid.stderr);
+  const check = comparator(new WebAssembly.Module(readFileSync(binary)), "ordered", "prefix", 2);
+  const values = [2147483647, 2147483648, 4294967295, 4294967295, 4294967296];
+  check(Buffer.from(values.map(n => JSON.stringify({ ok: true, n })).join("\n")));
+  for (const ranges of ["0..=9, 0..=20", "1..=9, 0..=19"]) {
+    const result = compile(ranges);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /width/);
+  }
 });
