@@ -69,3 +69,29 @@ export function samplesByRun(rows, runs, skewMs = 0) {
   }
   return groups;
 }
+
+// Startup percentiles describe only the sampled invocations that reported
+// startup CPU. Keep observed event counts separate from weighted estimates.
+export function sampledResources(rows) {
+  if (!rows.length) throw new Error("Missing resource samples");
+  let weightedGc = 0;
+  let total = 0;
+  let fullGc = 0;
+  let withGc = 0;
+  for (const row of rows) {
+    const n = weight(row);
+    const fields = [row.startupCpuTimeUs, row.gcTimeUs, row.fullGcCount, row.wasmMemoryBytes];
+    if (fields.some(v => !Number.isSafeInteger(v) || v < 0)) throw new Error("Invalid resource measurement");
+    total += n;
+    weightedGc += row.gcTimeUs * n;
+    fullGc += row.fullGcCount;
+    if (row.gcTimeUs > 0) withGc++;
+  }
+  const starts = rows.filter(r => r.startupCpuTimeUs > 0);
+  return {
+    count: rows.length, starts: starts.length,
+    startupUs: starts.length ? weightedPercentiles(starts, "startupCpuTimeUs") : null,
+    memoryBytes: memoryPercentiles(rows), wasmBytes: weightedPercentiles(rows, "wasmMemoryBytes"),
+    withGc, fullGc, meanGcUs: weightedGc / total, gcUs: weightedPercentiles(rows, "gcTimeUs"),
+  };
+}

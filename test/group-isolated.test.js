@@ -56,3 +56,21 @@ test("each isolated workload gets identical responses, balanced positions and bo
     assert.deepEqual(first, ["jsbins", "wasmbins", "wasmbins", "jsbins"]);
   }
 });
+
+test("resource samples keep startup and GC observations distinct from weighted statistics", async () => {
+  const { sampledResources } = await import("../bench/staging/sampled.js");
+  const row = { startupCpuTimeUs: 0, gcTimeUs: 0, fullGcCount: 0, memoryUsageBytes: 1000,
+    wasmMemoryBytes: 0, sampleInterval: "4" };
+  assert.equal(sampledResources([row]).startupUs, null);
+  const gc = { ...row, gcTimeUs: 120, fullGcCount: 2, memoryUsageBytes: 2000,
+    startupCpuTimeUs: 15, wasmMemoryBytes: 65536, sampleInterval: "1" };
+  assert.deepEqual(sampledResources([row, gc, { ...gc, startupCpuTimeUs: 25, fullGcCount: 0 }]), {
+    count: 3, starts: 2, startupUs: [15, 25], memoryBytes: [1000, 2000], wasmBytes: [0, 65536],
+    withGc: 2, fullGc: 2, meanGcUs: 40, gcUs: [0, 120],
+  });
+  assert.throws(() => sampledResources([]), /Missing/);
+  for (const field of ["startupCpuTimeUs", "gcTimeUs", "fullGcCount", "wasmMemoryBytes"]) {
+    assert.throws(() => sampledResources([{ ...row, [field]: -1 }]), /Invalid resource/);
+    assert.throws(() => sampledResources([{ ...row, [field]: undefined }]), /Invalid resource/);
+  }
+});
