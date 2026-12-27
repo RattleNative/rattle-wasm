@@ -84,9 +84,19 @@ const config :Workerd.Config = (
     endpoints[name] = "http://127.0.0.1:" + JSON.parse(value).port;
     assert.equal((await fetch(endpoints[name])).status, 404);
   }
-  const { samples } = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, rounds: 1 });
-  assert.ok(samples.every(s => s.ok && s.first === (s.phase === "initial")));
-  console.log(samples.length, "verified local staging responses");
+  if (endpoints.jsrows) {
+    const run = await measureUpload(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2 });
+    assert.equal(run.samples.length, 80);
+    assert.ok(run.samples.every(s => s.ok && (s.variant !== "wasmbase" || s.spare === "sized")));
+    for (const name of ["jscompact", "wasmpool"]) {
+      assert.ok(run.samples.some(s => s.variant === name && s.spare === "hit"));
+    }
+    console.log(run.samples.length, "verified runtime responses with buffer reuse");
+  } else {
+    const { samples } = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, rounds: 1 });
+    assert.ok(samples.every(s => s.ok && s.first === (s.phase === "initial")));
+    console.log(samples.length, "verified local staging responses");
+  }
   if (process.argv.includes("--upload-timing") || process.argv.includes("--group-wire") || process.argv.includes("--group-lookahead")) {
     const run = await measureUpload(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2 });
     assert.equal(run.samples.length, process.argv.includes("--compact") ? 160 : endpoints.jsbins ? 72 : 84);

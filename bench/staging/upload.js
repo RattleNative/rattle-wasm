@@ -95,7 +95,8 @@ async function sendHttp(url, key, body, state, signal, agent, streaming, type = 
 export async function measureUpload(endpoints, key, { clients, fixtures, rounds = 4 }) {
   const names = variants(endpoints);
   const decoder = names.includes("phases");
-  const wire = decoder || names.includes("jswire");
+  const runtime = names.includes("jsrows");
+  const wire = runtime || decoder || names.includes("jswire");
   const small = fixtures.find(f => f.label === "16-groups-16KiB");
   const large = fixtures.find(f => f.label === "16-groups-1MiB");
   if (!wire && (!names.includes("jsbins") || !small || !large)) throw new Error("Expected isolated group fixtures");
@@ -129,16 +130,32 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
       const elapsed = t => +(t - start).toFixed(3);
       const first = res.headers.get("X-Stage-First");
       const [ray, colo] = (res.headers.get("cf-ray") ?? "").split("-");
-      const ok = res.status === input.status && res.text === input.expected && ["0", "1"].includes(first);
+      const spare = runtime ? res.headers.get("X-Stage-Spare") : undefined;
+      const ok = (!runtime || ["hit", "miss", "sized"].includes(spare)) && res.status === input.status && res.text === input.expected && ["0", "1"].includes(first);
       return { variant, label: input.label, phase, index: id, round, position, mode, lane, reused,
         readyMs: elapsed(ready), sentMs: elapsed(sent), headersMs: elapsed(headers), ms: elapsed(end),
-        status: res.status, first: first === "1", ok, ray, colo };
+        status: res.status, first: first === "1", ok, ray, colo, spare };
     }));
     samples.push(...batch);
     if (batch.some(s => !s.ok)) throw new Error("Unexpected response from " + variant);
   }
 
   try {
+    if (runtime) {
+      // Each origin occupies every position once per distribution. Alternate
+      // the first distribution and send a separate full-size warm-up.
+      for (let round = -1; round < 4; round++) {
+        const order = round < 0 ? names : [0, 1, 3, 2].map(i => names[(round + i) % 4]);
+        const indices = round < 0 ? [1, 3] : round % 2 ? [2, 0] : [0, 2];
+        for (const i of indices) {
+          for (const [pos, name] of order.entries()) {
+            const field = name === "jsrows" ? "json" : name === "jscompact" ? "js" : "wasm";
+            await burst(name, "pooled", round < 0 ? "warmup" : "timed", round, pos, fixtures[i][field]);
+          }
+        }
+      }
+      return { started, ended: Date.now(), clients, rounds: 4, node: process.version, samples };
+    }
     if (wire) {
       const compact = fixtures.length === wireCases.length;
       const orders = decoder ? Array.from({ length: 6 }, (_, r) => [0, 1, 5, 2, 4, 3].map(i => (r + i) % 6))

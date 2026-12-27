@@ -17,9 +17,10 @@ let entries = process.argv.includes("--stats")
 const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
+const groupRuntime = process.argv.includes("--group-runtime");
 const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
-if (wire || process.argv.includes("--group-isolated")) {
+if (groupRuntime || wire || process.argv.includes("--group-isolated")) {
   entries = selectedVariants(process.argv).map(name => [name, "bench/groups/" + name + ".js"]);
 } else if (process.argv.includes("--group-lookahead")) {
   entries = [["phases", "bench/groups/lookahead.js"]];
@@ -77,7 +78,14 @@ for (const [variant, entry] of entries) {
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
   const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
-  const handler = bodies ? `
+  const handler = groupRuntime ? (variant.startsWith("js") ? `
+    import { runtimeJS } from "../../../../bench/groups/runtime.js";
+    const worker = runtimeJS(${variant === "jsrows"});
+  ` : `
+    import module from "../../../../build/groups-lookahead.wasm";
+    import { runtimeWasm } from "../../../../bench/groups/runtime.js";
+    const worker = runtimeWasm(module, ${variant === "wasmpool"});
+  `) : bodies ? `
     import module from "../../../../build/fused-hybrid.wasm";
     import { bodyWorker } from "../../../../bench/staging/bodies.js";
     const worker = bodyWorker(module, ${entry});
@@ -128,11 +136,11 @@ for (const [variant, entry] of entries) {
       delete worker.manifest.modules[file];
     }
   }
-  if (wire || process.argv.includes("--group-isolated")) {
+  if (groupRuntime || wire || process.argv.includes("--group-isolated")) {
     const modules = Object.keys(worker.manifest.modules).filter(file => file.endsWith(".wasm"));
-    const valid = (variant === "jsbins" || variant === "jswire") ? modules.length === 0
+    const valid = variant.startsWith("js") ? modules.length === 0
       : modules.length === 1 && readFileSync(resolve(output, "bundle", modules[0]))
-        .equals(readFileSync(wire ? "build/groups-wire.wasm" : "build/groups-isolated.wasm"));
+        .equals(readFileSync(groupRuntime ? "build/groups-lookahead.wasm" : wire ? "build/groups-wire.wasm" : "build/groups-isolated.wasm"));
     if (!valid) {
       throw new Error("Unexpected Wasm payload in " + variant);
     }

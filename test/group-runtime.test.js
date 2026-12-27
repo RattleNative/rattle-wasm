@@ -112,3 +112,45 @@ test("a malformed final frame cannot contaminate a later pooled response", async
     assert.equal(await (await worker.fetch(request(input))).text(), input.expected);
   }
 });
+
+test("the pooled driver pairs the same records across four balanced Worker positions", async t => {
+  const { once } = await import("node:events");
+  const { createServer } = await import("node:http");
+  const { measureUpload } = await import("../bench/staging/upload.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { selectedVariants, variants } = await import("../bench/staging/variants.js");
+  const args = ["--group-runtime"];
+  const targets = {};
+  const inputs = selectInputs(args);
+  let omit = false;
+  for (const name of selectedVariants(args)) {
+    const field = name === "jsrows" ? "json" : name === "jscompact" ? "js" : "wasm";
+    const server = createServer(async (req, res) => {
+      const parts = [];
+      for await (const part of req) parts.push(part);
+      const body = Buffer.concat(parts);
+      const matched = inputs.find(c => c[field].body.equals(body));
+      assert.equal(new URL(req.url, "http://localhost").pathname, matched[field].path);
+      res.setHeader("X-Stage-First", "0");
+      if (!omit) res.setHeader("X-Stage-Spare", "sized");
+      res.end(matched.expected);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    targets[name] = "http://127.0.0.1:" + server.address().port;
+  }
+  assert.deepEqual(variants(targets), ["jsrows", "jscompact", "wasmbase", "wasmpool"]);
+  const options = { fixtures: inputs, clients: 2 };
+  const { samples } = await measureUpload(targets, "test", options);
+  assert.equal(samples.length, 80);
+  assert.ok(samples.every(s => s.ok && s.spare === "sized" && s.label.endsWith("-warm") === (s.phase === "warmup")));
+  for (const variant of variants(targets)) {
+    for (const label of ["normal", "long"]) {
+      const group = samples.filter(s => s.variant === variant && s.label === label && !s.lane);
+      assert.deepEqual(group.map(s => s.position).sort(), [0, 1, 2, 3]);
+    }
+  }
+  omit = true;
+  await assert.rejects(measureUpload(targets, "test", options), /Unexpected response/);
+});
