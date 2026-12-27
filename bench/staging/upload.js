@@ -2,6 +2,7 @@
 // to the local transport does not establish when it arrived at the edge.
 import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import http from "node:http";
 import https from "node:https";
 import { decoderCases } from "../groups/lookahead-probe.js";
@@ -57,7 +58,7 @@ function observeFetch() {
   };
 }
 
-async function sendHttp(url, key, body, state, signal, agent, streaming, type = "text/plain;charset=UTF-8") {
+async function sendHttp(url, key, body, state, signal, agent, streaming, type = "text/plain;charset=UTF-8", paced = false) {
   const secure = url.protocol === "https:";
   const client = secure ? https : http;
   const req = client.request(url, { method: "POST", agent, signal, headers: {
@@ -71,7 +72,13 @@ async function sendHttp(url, key, body, state, signal, agent, streaming, type = 
   });
   req.once("finish", () => { state.sent = now(); });
   async function write() {
-    if (streaming) {
+    if (paced) {
+      // Make overlap possible even on fast connections. The edge may still
+      // distribute a burst across isolates or buffer it before dispatch.
+      req.write(body.subarray(0, 16384));
+      await delay(200, undefined, { signal });
+      req.end(body.subarray(16384));
+    } else if (streaming) {
       for (let offset = 0; offset < body.length; offset += chunk) {
         if (!req.write(body.subarray(offset, offset + chunk))) await once(req, "drain", { signal });
       }
@@ -92,10 +99,11 @@ async function sendHttp(url, key, body, state, signal, agent, streaming, type = 
   return response;
 }
 
-export async function measureUpload(endpoints, key, { clients, fixtures, rounds = 4 }) {
+export async function measureUpload(endpoints, key, { clients, fixtures, rounds = 4, paced = false }) {
   const names = variants(endpoints);
   const decoder = names.includes("phases");
-  const runtime = names.includes("jsrows");
+  const hold = paced && names.includes("pool4");
+  const runtime = names.includes("jsrows") || names.includes("pool4");
   const wire = runtime || decoder || names.includes("jswire");
   const small = fixtures.find(f => f.label === "16-groups-16KiB");
   const large = fixtures.find(f => f.label === "16-groups-1MiB");
@@ -120,7 +128,7 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
       const times = {};
       const res = mode === "fetch"
         ? await observer.send(url, key, input.body, times, signal)
-        : await sendHttp(url, key, bytes, times, signal, mode === "fresh" ? false : pools[url.protocol], mode === "chunks", input.type);
+        : await sendHttp(url, key, bytes, times, signal, mode === "fresh" ? false : pools[url.protocol], mode === "chunks", input.type, hold);
       const end = now();
       const { ready, sent, headers, reused } = times;
       if (!(start <= ready && ready <= sent && sent <= headers && headers <= end) ||
@@ -154,7 +162,8 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
           }
         }
       }
-      return { started, ended: Date.now(), clients, rounds: 4, node: process.version, samples };
+      return { started, ended: Date.now(), clients, rounds: 4, node: process.version,
+        ...(names.includes("pool4") ? { paced: hold } : {}), samples };
     }
     if (wire) {
       const compact = fixtures.length === wireCases.length;

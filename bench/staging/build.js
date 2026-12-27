@@ -17,7 +17,7 @@ let entries = process.argv.includes("--stats")
 const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
-const groupRuntime = process.argv.includes("--group-runtime");
+const groupRuntime = process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
 const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
 if (groupRuntime || wire || process.argv.includes("--group-isolated")) {
@@ -83,8 +83,10 @@ for (const [variant, entry] of entries) {
     const worker = runtimeJS(${variant === "jsrows"});
   ` : `
     import module from "../../../../build/groups-lookahead.wasm";
-    import { runtimeWasm } from "../../../../bench/groups/runtime.js";
-    const worker = runtimeWasm(module, ${variant === "wasmpool"});
+    import { runtimeWasm, adaptiveWasm } from "../../../../bench/groups/runtime.js";
+    const worker = ${variant.startsWith("pool")
+      ? `adaptiveWasm(module, ${Number(variant.slice(4))})`
+      : `runtimeWasm(module, ${variant === "wasmpool"})`};
   `) : bodies ? `
     import module from "../../../../build/fused-hybrid.wasm";
     import { bodyWorker } from "../../../../bench/staging/bodies.js";

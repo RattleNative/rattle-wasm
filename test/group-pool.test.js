@@ -118,3 +118,37 @@ test("a failed transfer or invalid extension loses only its own backing buffer",
   assert.equal(await read(req, () => {}), true);
   assert.deepEqual(req.body.reads, [capacity]);
 });
+
+test("the pool trial sends only compact bodies to every Worker in a balanced order", async t => {
+  const { once } = await import("node:events");
+  const { createServer } = await import("node:http");
+  const { measureUpload } = await import("../bench/staging/upload.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { selectedVariants, variants } = await import("../bench/staging/variants.js");
+  const args = ["--group-pool"];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const part of req) chunks.push(part);
+    const bytes = Buffer.concat(chunks);
+    const input = inputs.find(f => f.body.equals(bytes));
+    assert.equal(new URL(req.url, "http://localhost").pathname, input.path);
+    res.setHeader("X-Stage-First", "0");
+    res.setHeader("X-Stage-Spare", "sized");
+    res.end(input.expected);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const endpoints = Object.fromEntries(selectedVariants(args).map(name => [name, origin]));
+  assert.deepEqual(variants(endpoints), ["wasmbase", "wasmpool", "pool4", "pool8"]);
+  const { samples, paced } = await measureUpload(endpoints, "test", { clients: 2, fixtures: selectInputs(args) });
+  assert.equal(samples.length, 80);
+  assert.equal(paced, false);
+  for (const variant of variants(endpoints)) {
+    for (const label of ["normal", "long"]) {
+      const rows = samples.filter(s => s.variant === variant && s.label === label && !s.lane);
+      assert.deepEqual(rows.map(s => s.position).sort(), [0, 1, 2, 3]);
+    }
+  }
+});

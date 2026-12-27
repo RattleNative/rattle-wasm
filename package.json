@@ -45,6 +45,7 @@
     "bench:groups:output": "npm run build:groups:bench && node bench/groups/heap.js && python3 bench/groups.py --output",
     "build:groups:ordered": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-ordered.wasm build/groups/g16.rt build/groups/ordered.rt",
     "bundle:groups:wire:stage": "npm run build:groups:wire && node bench/staging/build.js --group-wire",
+    "bundle:groups:pool:stage": "npm run build:groups:lookahead && node bench/staging/build.js --group-pool",
     "bundle:groups:runtime:stage": "npm run build:groups:lookahead && node bench/staging/build.js --group-runtime",
     "bundle:groups:lookahead:stage": "npm run build:groups:lookahead && node bench/staging/build.js --group-lookahead",
     "build:groups:lookahead": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-lookahead.wasm build/groups/auto16.rt bench/groups/binary.rt bench/groups/compact.rt bench/groups/lookahead.rt",

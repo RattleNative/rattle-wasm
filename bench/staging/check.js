@@ -14,7 +14,7 @@ import { selectedVariants } from "./variants.js";
 
 // Exercise a single local isolate with uploads held below the first read
 // threshold. A normal burst can finish without overlapping in one isolate.
-async function checkOverlap(origin, count, fixture) {
+async function checkOverlap(origin, count, fixture, slots) {
   const body = fixture ? Buffer.from(fixture.body) : Buffer.alloc(1048576, 65);
   const uploads = Array.from({ length: count }, () => request(new URL(fixture?.path ?? "/words", origin), {
     method: "POST", headers: { "X-Stage-Key": "local", "Content-Length": body.length },
@@ -40,6 +40,13 @@ async function checkOverlap(origin, count, fixture) {
     });
     const [results] = await Promise.all([Promise.all(replies), finish]);
     if (fixture) {
+      if (slots !== undefined) {
+        if (!slots) return;
+        const hits = Math.min(slots, count);
+        assert.deepEqual(results.sort(), [...Array(hits).fill("hit"), ...Array(count - hits).fill("sized")]);
+        console.log(count, "overlapping uploads, buffers reused:", hits);
+        return;
+      }
       assert.deepEqual(results.sort(), ["hit", ...Array(count - 1).fill("miss")]);
       console.log(count, "overlapping uploads, one reused buffer");
       return;
@@ -84,14 +91,27 @@ const config :Workerd.Config = (
     endpoints[name] = "http://127.0.0.1:" + JSON.parse(value).port;
     assert.equal((await fetch(endpoints[name])).status, 404);
   }
-  if (endpoints.jsrows) {
-    const run = await measureUpload(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2 });
+  if (endpoints.jsrows || endpoints.pool4) {
+    const paced = process.argv.includes("--paced");
+    const run = await measureUpload(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, paced });
+    if (endpoints.pool4) {
+      assert.equal(run.paced, paced);
+      if (paced) assert.ok(run.samples.every(s => s.sentMs >= 190));
+    }
     assert.equal(run.samples.length, 80);
     assert.ok(run.samples.every(s => s.ok && (s.variant !== "wasmbase" || s.spare === "sized")));
-    for (const name of ["jscompact", "wasmpool"]) {
+    for (const name of endpoints.pool4 ? ["pool4", "pool8", "wasmpool"] : ["jscompact", "wasmpool"]) {
       assert.ok(run.samples.some(s => s.variant === name && s.spare === "hit"));
     }
     console.log(run.samples.length, "verified runtime responses with buffer reuse");
+    if (endpoints.pool4) {
+      const fixture = selectInputs(process.argv)[0].wasm;
+      for (const [name, slots] of [["wasmpool", 1], ["pool4", 4], ["pool8", 8]]) {
+        // Warm all slots together before checking the next overlapping burst.
+        await checkOverlap(endpoints[name], 8, fixture, 0);
+        await checkOverlap(endpoints[name], 8, fixture, slots);
+      }
+    }
   } else {
     const { samples } = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, rounds: 1 });
     assert.ok(samples.every(s => s.ok && s.first === (s.phase === "initial")));
