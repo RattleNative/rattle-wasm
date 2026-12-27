@@ -73,7 +73,7 @@ The Wasm module used one 64 KiB page. The memory columns measure the entire isol
 
 ## Decision and reproduction
 
-For a producer that already emits JSONL and faces slow uploads, test gzip against its latency and CPU budgets. For a controlled producer with typed records and a CPU budget, the fixed layout is the stronger option. Keep both formats experimental. A useful next comparison would pack common values into four bytes with an escape for larger values and measure whether preserving the full integer ranges still beats gzip on bytes and binary on CPU. Include a second distribution with frequent large durations to expose the escape cost.
+For a producer that already emits JSONL and faces slow uploads, test gzip against its latency and CPU budgets. For a controlled producer with typed records and a CPU budget, the fixed layout is the stronger option. Keep both formats experimental. The [compact follow-up](compact.md) tests four-byte headers with extensions across two duration distributions.
 
 Run the offline report from the repository root. It verifies the sample order, lanes, successful outcomes, response size groups, and client time windows. It also prints the separate concurrency groups and per-run medians.
 

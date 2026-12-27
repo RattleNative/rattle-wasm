@@ -483,3 +483,37 @@ node encode.mjs > encode.json
 ```
 
 Copy the joined a4, b8, c8, d4, metrics, and encode JSON files to a local results directory after reviewing their fields. Run `node bench/groups/wire-report.js "$RESULTS"` from the repository root. Verify every sample and remove the two new Workers and private files. Compare the Worker list against the pretrial inventory.
+
+### Compare compact records
+
+Use the [wire format procedure](#compare-wire-formats) and add `--compact` to the client commands. The same two Worker builds expose the compact and long-duration cases. Run the local checks before deploying.
+
+```sh
+npm run bundle:groups:wire:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-wire --compact
+node_modules/.bin/esbuild bench/groups/wire-encode.js --bundle --platform=node --format=esm --outfile="$BUILD/encode.mjs"
+```
+
+Expect 50 ordinary requests, 160 pooled requests, and 12 rejections. Use the same private deployment procedure, then run the client loop below. The trial sends 1,920 requests totaling about 515 MiB. The 31-second break separates the two Analytics time windows, each with 960 requests. This keeps both queries below the collector's row limit.
+
+```sh
+for tag in a4 b8 c8 d4; do
+  node run.mjs "${tag#?}" --group-wire --compact || exit 1
+  cp samples.json "samples-$tag.json"
+  sleep 8
+  node collect.mjs "$PROFILE" > "$tag.json" || exit 1
+  if [ "$tag" = b8 ]; then sleep 31; fi
+done
+node metrics.mjs "$PROFILE" a4.json b8.json > metrics0.json
+node metrics.mjs "$PROFILE" c8.json d4.json > metrics1.json
+node encode.mjs --compact > encode.json
+```
+
+As above, resume incomplete log collection without resending requests. Repeat each Analytics query until stable and check that the last requests are represented. Combine the two disjoint arrays with `node -p 'JSON.stringify([...require("./metrics0.json"), ...require("./metrics1.json")])' > metrics.json`. Review and copy only the four joined runs, combined metrics, and producer samples. Verify the results with `node bench/groups/wire-report.js --compact "$RESULTS"`. Delete the two trial Workers and private files and check the Worker inventory. See the [compact results](../groups/compact.md) for the separate local decoder comparison.
+
+### Compare the decoders on one Worker
+
+Use `npm run bundle:groups:lookahead:stage`, then `node bench/staging/check.js "$BUILD" --group-lookahead` with the printed directory. Expect 19 ordinary checks and 84 pooled requests. Follow the private deployment procedure with only `phases` as the endpoint key, its prebuilt output directory, and the run, collect, and metrics scripts.
+
+Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-lookahead` in place of `--group-isolated`. Expect 1,008 requests and about 95 MiB of bodies. Keep the pause between the two eight-client runs to avoid overlapping invocation queries. Collect the four joined runs and a single stable metrics file. Review the exported fields and run `node bench/groups/wire-report.js --lookahead "$RESULTS"` locally. Delete the temporary Worker and private files and verify the baseline inventory.

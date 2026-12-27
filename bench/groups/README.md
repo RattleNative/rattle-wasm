@@ -10,6 +10,8 @@ The [automatic threshold study](prefix.md) measures the current compile-time cho
 
 The [isolated deployment study](isolated.md) compares startup, memory, GC, and CPU with separate Workers using the same cumulative algorithm.
 
+The [compact record study](compact.md) measures two duration distributions, checked extensions, and two decoders for identical compact bytes.
+
 The [wire format study](wire.md) compares producer CPU, upload time, Worker CPU, and isolate memory for the same rows in three formats.
 
 The [upload timing study](upload.md) compares Fetch, fresh connections, pooled connections, and streamed request writes on those same builds.
