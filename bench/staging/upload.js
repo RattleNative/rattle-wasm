@@ -4,7 +4,16 @@ import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
+import { wireCases } from "../groups/wire.js";
 import { variants } from "./variants.js";
+
+// A balanced four-format order for each distribution. Alternate which
+// distribution runs first while rotating every format through every slot.
+export const compactOrders = Array.from({ length: 4 }, (_, round) => {
+  const order = [0, 1, 3, 2].map(i => (round + i) % 4);
+  const long = order.map(i => i + 4);
+  return round % 2 ? long.concat(order) : order.concat(long);
+});
 
 export const modes = ["fetch", "pooled", "fresh", "chunks"];
 const chunk = 64 * 1024;
@@ -129,11 +138,13 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
 
   try {
     if (wire) {
-      // Each format occupies each position once per variant order.
-      const orders = [[0, 1, 2], [0, 2, 1], [1, 2, 0], [2, 1, 0], [2, 0, 1], [1, 0, 2]];
-      if (fixtures.map(f => f.label).join() !== "jsonl,gzip,binary") throw new Error("Expected wire fixtures");
+      const compact = fixtures.length === wireCases.length;
+      const orders = compact ? compactOrders : [[0, 1, 2], [0, 2, 1], [1, 2, 0], [2, 1, 0], [2, 0, 1], [1, 0, 2]];
+      const labels = compact ? wireCases.map(f => f.label).join() : "jsonl,gzip,binary";
+      if (fixtures.map(f => f.label).join() !== labels) throw new Error("Expected wire fixtures");
       for (const input of fixtures) {
-        for (const name of names) await burst(name, "pooled", "warmup", -1, -1, input);
+        const warm = compact ? { ...input, path: input.path + "-warm", expected: input.expected + " ".repeat(8) } : input;
+        for (const name of names) await burst(name, "pooled", "warmup", -1, -1, warm);
       }
       for (const [round, indices] of orders.entries()) {
         const order = round % 2 ? names.toReversed() : names;

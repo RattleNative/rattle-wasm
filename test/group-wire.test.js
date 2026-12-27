@@ -184,3 +184,46 @@ for (const [name, worker] of Object.entries({ js, wasm })) {
     assert.equal(await valid.text(), input.expected);
   });
 }
+
+test("compact uploads separate warm-up responses and balance format positions", async t => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const { measureUpload } = await import("../bench/staging/upload.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  assert.deepEqual(selectInputs(["--group-wire", "--compact"]), compactInputs());
+  const small = [...wireInputs([row], 0, 4), ...wireInputs([{ ...row, duration_ms: 65536 }], 4, 4)];
+  const sizes = new Set();
+  const server = createServer(async (req, res) => {
+    const body = [];
+    for await (const chunk of req) body.push(chunk);
+    const response = await js.fetch(new Request("http://localhost" + req.url, {
+      method: "POST", body: Buffer.concat(body),
+    }));
+    const text = await response.text();
+    sizes.add(text.length);
+    res.setHeader("X-Stage-First", "0");
+    res.end(text);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port;
+  const { samples } = await measureUpload({ jswire: url, wasmwire: url }, "local", { clients: 2, fixtures: small });
+  assert.equal(samples.length, 160);
+  assert.equal(sizes.size, 16);
+  for (const variant of ["jswire", "wasmwire"]) {
+    for (const suffix of ["", "-long"]) {
+      const positions = Array.from({ length: 4 }, () => new Set());
+      for (let round = 0; round < 4; round++) {
+        const group = samples.filter(s => s.round === round && s.variant === variant && s.lane === 0 &&
+          s.label.endsWith("-long") === Boolean(suffix));
+        assert.equal(group.length, 4);
+        for (const [i, sample] of group.entries()) {
+          assert.equal(sample.position, (round + Number(variant === "wasmwire")) % 2);
+          positions[i].add(sample.label);
+        }
+      }
+      assert.ok(positions.every(p => p.size === 4));
+    }
+  }
+});

@@ -89,16 +89,20 @@ const config :Workerd.Config = (
   console.log(samples.length, "verified local staging responses");
   if (process.argv.includes("--upload-timing") || process.argv.includes("--group-wire")) {
     const run = await measureUpload(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2 });
-    assert.equal(run.samples.length, endpoints.jswire ? 84 : 72);
+    assert.equal(run.samples.length, endpoints.jswire ? (process.argv.includes("--compact") ? 160 : 84) : 72);
     assert.ok(run.samples.every(s => s.ok));
     console.log(run.samples.length, "verified upload timing responses");
   }
   if (endpoints.jswire) {
     const { gzipSync } = await import("node:zlib");
-    const [, gzip, binary] = selectInputs(process.argv);
+    const [, gzip, binary, compact] = selectInputs(process.argv);
     const extra = gzipSync(("{}".padEnd(1023) + "\n").repeat(1024) + "x");
     for (const origin of Object.values(endpoints)) {
       for (const [input, body, expected] of [
+        ...(compact ? [
+          [compact, Buffer.from([200, 0, 0, 128]), 400],
+          [compact, Buffer.from([200, 0, 0, 128, 0, 0, 4, 0]), 400],
+        ] : []),
         [binary, binary.body.subarray(0, -1), 400],
         [gzip, Buffer.from("bad"), 400],
         [gzip, gzip.body.subarray(0, -4), 400],
@@ -111,7 +115,7 @@ const config :Workerd.Config = (
         assert.equal(response.status, expected, input.label + " bytes " + body.length);
       }
     }
-    console.log("8 verified wire format rejections");
+    console.log(compact ? 12 : 8, "verified wire format rejections");
   }
   if (endpoints.aligned) {
     for (const clients of [4, 8]) {
