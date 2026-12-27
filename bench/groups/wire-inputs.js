@@ -1,3 +1,4 @@
+import { decoderCases } from "./lookahead-probe.js";
 import { gzipSync } from "node:zlib";
 import { ranges } from "./limits.js";
 import { wireCases } from "./wire.js";
@@ -62,4 +63,13 @@ export function wireInputs(rows = wireRows(), start = 0, count = 3) {
 
 export function compactInputs() {
   return [...wireInputs(wireRows(), 0, 4), ...wireInputs(wireRows(true), 4, 4)];
+}
+
+export function decoderInputs() {
+  const rows = [wireInputs(wireRows(), 2, 2), wireInputs(wireRows(true), 6, 2)];
+  return decoderCases.map(({ name, label, type }, i) => {
+    const input = rows[Math.floor(i / 3)][name === "binary" ? 0 : 1];
+    return { label, type, path: "/" + name + "?case=" + label, body: input.body, status: 200,
+      expected: input.expected.trimEnd().padEnd(1024 + i) };
+  });
 }

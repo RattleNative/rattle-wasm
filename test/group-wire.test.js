@@ -276,3 +276,26 @@ test("lookahead and deployed reducers agree with an independent compact decoder"
     }
   }
 });
+
+test("decoder staging reuses identical compact bodies and checks both extension paths", async () => {
+  const { decoderWorker } = await import("../bench/groups/lookahead-probe.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { selectedVariants } = await import("../bench/staging/variants.js");
+  const args = ["--group-lookahead"];
+  assert.deepEqual(selectedVariants(args), ["phases"]);
+  const inputs = selectInputs(args);
+  const worker = decoderWorker(new WebAssembly.Module(readFileSync("build/groups-lookahead.wasm")));
+  for (const start of [0, 3]) {
+    assert.equal(inputs[start + 1].body, inputs[start + 2].body);
+    for (const input of inputs.slice(start, start + 3)) {
+      const result = await worker.fetch(request(input, fragmented(input.body)));
+      assert.equal(await result.text(), input.expected);
+      const warm = await worker.fetch(request({ ...input, path: input.path + "-warm" }));
+      assert.equal(await warm.text(), input.expected + " ".repeat(6));
+    }
+  }
+  for (const input of inputs.slice(1, 3)) {
+    const bad = Buffer.from([200, 0, 0, 128, 0, 0, 4, 0]);
+    assert.equal((await worker.fetch(request(input, bad))).status, 400);
+  }
+});

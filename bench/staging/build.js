@@ -21,6 +21,8 @@ const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
 if (wire || process.argv.includes("--group-isolated")) {
   entries = selectedVariants(process.argv).map(name => [name, "bench/groups/" + name + ".js"]);
+} else if (process.argv.includes("--group-lookahead")) {
+  entries = [["phases", "bench/groups/lookahead.js"]];
 } else if (process.argv.includes("--group-prefix")) {
   entries = [["phases", "bench/groups/prefix.js"]];
 } else if (process.argv.includes("--group-batched")) {

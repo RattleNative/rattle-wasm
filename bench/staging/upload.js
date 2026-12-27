@@ -4,6 +4,7 @@ import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
+import { decoderCases } from "../groups/lookahead-probe.js";
 import { wireCases } from "../groups/wire.js";
 import { variants } from "./variants.js";
 
@@ -93,7 +94,8 @@ async function sendHttp(url, key, body, state, signal, agent, streaming, type = 
 
 export async function measureUpload(endpoints, key, { clients, fixtures, rounds = 4 }) {
   const names = variants(endpoints);
-  const wire = names.includes("jswire");
+  const decoder = names.includes("phases");
+  const wire = decoder || names.includes("jswire");
   const small = fixtures.find(f => f.label === "16-groups-16KiB");
   const large = fixtures.find(f => f.label === "16-groups-1MiB");
   if (!wire && (!names.includes("jsbins") || !small || !large)) throw new Error("Expected isolated group fixtures");
@@ -139,11 +141,14 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
   try {
     if (wire) {
       const compact = fixtures.length === wireCases.length;
-      const orders = compact ? compactOrders : [[0, 1, 2], [0, 2, 1], [1, 2, 0], [2, 1, 0], [2, 0, 1], [1, 0, 2]];
-      const labels = compact ? wireCases.map(f => f.label).join() : "jsonl,gzip,binary";
+      const orders = decoder ? Array.from({ length: 6 }, (_, r) => [0, 1, 5, 2, 4, 3].map(i => (r + i) % 6))
+        : compact ? compactOrders : [[0, 1, 2], [0, 2, 1], [1, 2, 0], [2, 1, 0], [2, 0, 1], [1, 0, 2]];
+      const labels = decoder ? decoderCases.map(f => f.label).join() : compact ? wireCases.map(f => f.label).join() : "jsonl,gzip,binary";
       if (fixtures.map(f => f.label).join() !== labels) throw new Error("Expected wire fixtures");
       for (const input of fixtures) {
-        const warm = compact ? { ...input, path: input.path + "-warm", expected: input.expected + " ".repeat(8) } : input;
+        const warm = compact || decoder ? {
+          ...input, path: input.path + "-warm", expected: input.expected + " ".repeat(fixtures.length),
+        } : input;
         for (const name of names) await burst(name, "pooled", "warmup", -1, -1, warm);
       }
       for (const [round, indices] of orders.entries()) {

@@ -22,6 +22,7 @@ export function variants(endpoints) {
 }
 
 export function selectedVariants(args) {
+  if (args.includes("--group-lookahead")) return ["phases"];
   if (args.includes("--group-wire")) return ["jswire", "wasmwire"];
   if (args.includes("--group-isolated")) return ["jsbins", "wasmbins"];
   if (args.includes("--group-phases") || args.includes("--group-ordered") || args.includes("--group-batched") || args.includes("--group-prefix")) return ["phases"];

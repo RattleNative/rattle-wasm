@@ -87,9 +87,9 @@ const config :Workerd.Config = (
   const { samples } = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, rounds: 1 });
   assert.ok(samples.every(s => s.ok && s.first === (s.phase === "initial")));
   console.log(samples.length, "verified local staging responses");
-  if (process.argv.includes("--upload-timing") || process.argv.includes("--group-wire")) {
+  if (process.argv.includes("--upload-timing") || process.argv.includes("--group-wire") || process.argv.includes("--group-lookahead")) {
     const run = await measureUpload(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2 });
-    assert.equal(run.samples.length, endpoints.jswire ? (process.argv.includes("--compact") ? 160 : 84) : 72);
+    assert.equal(run.samples.length, process.argv.includes("--compact") ? 160 : endpoints.jsbins ? 72 : 84);
     assert.ok(run.samples.every(s => s.ok));
     console.log(run.samples.length, "verified upload timing responses");
   }

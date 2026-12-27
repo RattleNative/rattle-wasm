@@ -13,8 +13,8 @@ export const wireCases = [...formats, ...formats.map(f => ({ ...f, label: f.labe
 // Distinct response lengths let Analytics separate warm-ups from timed calls.
 export const allWireCases = [...wireCases, ...wireCases.map(f => ({ ...f, label: f.label + "-warm" }))];
 
-export function checkedCompact(api) {
-  const key = "akashi::compact::aggregate";
+export function checkedCompact(api, name = "compact") {
+  const key = "akashi::" + name + "::aggregate";
   const result = new Uint32Array(api.memory.buffer, api.__input_base.value, 2);
   return {
     ...api,
@@ -55,7 +55,7 @@ export async function readWire(request, consume, spare) {
   if (label === "jsonl") return readGroupRows(request, consume, spare);
   if (label === "gzip") return inflate(request.body, consume);
 
-  const compact = label === "compact";
+  const compact = label === "compact" || label === "lookahead";
   // Only an extended header can have bit 31 set. Carry it to the next
   // window without scanning each record in JS before the Wasm reduction.
   const tail = await readWindows(request.body, groupWindow, block => {
