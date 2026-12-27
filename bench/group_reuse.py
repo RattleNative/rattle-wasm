@@ -14,7 +14,7 @@ from run import BIN, OUT, ROUNDS, WORKERD_CPUS, config, memory
 REQUESTS = 96
 
 
-def measure(path, clients, route, body, answer, observe):
+def measure(path, clients, route, body, answer, observe, *, staged=False):
     command = [BIN / "workerd", "serve", "--control-fd=1", path]
     if WORKERD_CPUS:
         command = ["taskset", "-c", WORKERD_CPUS, *command]
@@ -29,6 +29,8 @@ def measure(path, clients, route, body, answer, observe):
             for conn in lanes:
                 conn.putrequest("POST", route)
                 conn.putheader("Content-Length", len(body))
+                if staged:
+                    conn.putheader("X-Stage-Key", "local")
                 conn.endheaders(first)
             # Hold every upload below the first read threshold before finishing any.
             if clients > 1:
@@ -42,7 +44,7 @@ def measure(path, clients, route, body, answer, observe):
                     raise ValueError("Incorrect grouped response")
                 if observe:
                     decision = response.getheader("X-Stage-Spare")
-                    if decision not in ("hit", "miss"):
+                    if decision not in ("hit", "miss") and not (staged and decision == "sized"):
                         raise ValueError("Missing buffer decision")
                     hits += decision == "hit"
             return hits
