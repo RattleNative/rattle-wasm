@@ -49,12 +49,15 @@ export async function measure(endpoints, key, { rounds, clients = 4, fixtures = 
   }
 
   const order = variants(endpoints);
+  const isolated = order.includes("jsbins");
+  if (isolated && fixtures.length !== 4) throw new Error("Expected four isolated workloads");
   const phases = order.includes("phases");
   const bodies = order.includes("buffered");
-  rounds ??= bodies || order.length === 4 ? 4 : phases || order.length === 3 ? 6 : 8;
+  rounds ??= isolated || bodies || order.length === 4 ? 4 : phases || order.length === 3 ? 6 : 8;
   // Each variant occupies each position equally over a complete cycle.
   const [a, b, c, d] = order;
-  const schedule = phases ? [order] : d ? [[a, b, d, c], [b, c, a, d], [c, d, b, a], [d, a, c, b]]
+  const schedule = isolated ? [[a, b], [b, a], [b, a], [a, b]]
+    : phases ? [order] : d ? [[a, b, d, c], [b, c, a, d], [c, d, b, a], [d, a, c, b]]
     : c ? [[a, b, c], [c, b, a], [b, c, a], [a, c, b], [c, a, b], [b, a, c]]
     : [[a, b], [b, a]];
   for (const variant of order) {
@@ -64,9 +67,10 @@ export async function measure(endpoints, key, { rounds, clients = 4, fixtures = 
   // Interleave group counts in the four-way output trial so all sizes
   // appear at each stage of the run. Preserve earlier studies' schedules.
   for (let step = 0; step < fixtures.length * rounds; step++) {
-    const round = phases || d ? Math.floor(step / fixtures.length) : step % rounds;
-    // For the single-origin probe, balance positions and ordered neighbors.
-    const i = phases ? (round + [0, 1, 5, 2, 4, 3][step % 6]) % 6
+    const round = isolated || phases || d ? Math.floor(step / fixtures.length) : step % rounds;
+    // Rotate each workload through every position and ordered neighbor.
+    const i = isolated ? (round + [0, 1, 3, 2][step % 4]) % 4
+      : phases ? (round + [0, 1, 5, 2, 4, 3][step % 6]) % 6
       : d ? (step + round) % fixtures.length : Math.floor(step / rounds);
     const input = fixtures[i];
     for (const variant of schedule[round % schedule.length]) {

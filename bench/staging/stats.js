@@ -105,6 +105,14 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--group-isolated")) {
+    // Distinct natural response lengths identify each case in Analytics.
+    const inputs = [groupInputs(16).at(-1), ...groupInputs(256).slice(-2), groupInputs(1024).at(-1)];
+    if (new Set(inputs.map(f => Buffer.byteLength(f.expected))).size !== inputs.length) {
+      throw new Error("Ambiguous response sizes");
+    }
+    return inputs.map(f => ({ ...f, path: f.path.replace("/g", "/auto") }));
+  }
   if (args.includes("--group-prefix")) return prefixInputs();
   if (args.includes("--group-batched")) return batchedInputs();
   if (args.includes("--group-ordered")) return orderedInputs();

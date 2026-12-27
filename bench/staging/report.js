@@ -33,12 +33,12 @@ function balancedCpu(rows) {
   return (byInput.reduce((sum, r) => sum + r.meanUs, 0) / byInput.length).toFixed(1);
 }
 
-const detailed = names.includes("phases") || names.includes("combined") || names.includes("buffered") || names.includes("simd") || names.includes("aligned");
+const detailed = names.includes("jsbins") || names.includes("phases") || names.includes("combined") || names.includes("buffered") || names.includes("simd") || names.includes("aligned");
 const pooled = [];
 const windows = [];
 const skew = process.argv.find(arg => arg.startsWith("--clock-skew-ms="));
 const skewMs = skew ? Number(skew.slice("--clock-skew-ms=".length)) : 0;
-for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output", "--group-reuse", "--group-phases", "--group-ordered", "--group-batched", "--group-prefix"].includes(arg))) {
+for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stats", "--nested", "--buffers", "--hybrid", "--runtime", "--fusion", "--handoff", "--adaptive", "--pixels", "--transport", "--bodies", "--distribution", "--groups", "--group-output", "--group-reuse", "--group-phases", "--group-ordered", "--group-batched", "--group-prefix", "--group-isolated"].includes(arg))) {
   const data = JSON.parse(readFileSync(path === "-" ? 0 : path));
   if (Array.isArray(data)) {
     if (data.some(r => !names.includes(r.variant))) throw new Error("Unexpected Analytics variant");
@@ -46,7 +46,7 @@ for (const path of process.argv.slice(2).filter(arg => arg !== skew && !["--stat
       const rows = data.filter(r => r.variant === variant);
       if (!rows.length) throw new Error("Missing Analytics variant");
       reportCpu(variant, rows);
-      if (names.includes("phases") || names.includes("combined") || names.includes("aligned") || names.includes("buffered")) {
+      if (names.includes("jsbins") || names.includes("phases") || names.includes("combined") || names.includes("aligned") || names.includes("buffered")) {
         reportCpu(variant + " zero startup", rows.filter(row => row.startupCpuTimeUs === 0));
       }
       if ((names.includes("single") || detailed) && windows.length) {
