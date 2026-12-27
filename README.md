@@ -219,6 +219,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:groups:reuse:stage` | Build and dry-run the [buffer reuse comparison](bench/staging/README.md#compare-grouped-buffer-reuse). Requires Akashi and cf. |
 | `npm run bench:groups:phases` | Compare [six request stages](bench/groups/phases.md) on one local workerd connection. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:groups:phases:stage` | Dry-run the [single-origin diagnostic Worker](bench/staging/README.md#measure-grouped-request-stages-on-one-origin). Requires Akashi and cf. |
+| `npm run bundle:groups:runtime:stage` | Compare [upload buffer reuse, GC, CPU, and isolate memory](bench/groups/runtime.md) across four independent Hono Workers. Requires Akashi and cf. |
 | `npm run bundle:groups:lookahead:stage` | Compare [three binary decoders on one Worker](bench/groups/compact.md). Run `npm run bench:groups:compact:kernel` for the local decoder benchmark. |
 | `npm run bundle:groups:wire:stage` | Compare [JSONL, gzip, and fixed-width records](bench/groups/wire.md) plus [four-byte records with extensions](bench/groups/compact.md) on independent JS and Wasm Workers. Requires Akashi and cf. |
 | `npm run bundle:groups:isolated:stage` | Build and dry-run [independent JS and Wasm Workers](bench/groups/isolated.md) for CPU, memory, GC, startup, and [upload timing](bench/groups/upload.md) comparisons. Requires Akashi and cf. |

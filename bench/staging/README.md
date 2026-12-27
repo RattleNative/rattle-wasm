@@ -517,3 +517,18 @@ As above, resume incomplete log collection without resending requests. Repeat ea
 Use `npm run bundle:groups:lookahead:stage`, then `node bench/staging/check.js "$BUILD" --group-lookahead` with the printed directory. Expect 19 ordinary checks and 84 pooled requests. Follow the private deployment procedure with only `phases` as the endpoint key, its prebuilt output directory, and the run, collect, and metrics scripts.
 
 Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-lookahead` in place of `--group-isolated`. Expect 1,008 requests and about 95 MiB of bodies. Keep the pause between the two eight-client runs to avoid overlapping invocation queries. Collect the four joined runs and a single stable metrics file. Review the exported fields and run `node bench/groups/wire-report.js --lookahead "$RESULTS"` locally. Delete the temporary Worker and private files and verify the baseline inventory.
+
+### Compare runtime buffer policies
+
+The [runtime study](../groups/runtime.md) uses four independent Hono Workers. Build the exact bundles and verify response bodies and actual buffer reuse locally. The optional local CPU and RSS experiment requires Linux procfs and two available CPUs.
+
+```sh
+npm run bundle:groups:runtime:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-runtime
+ROUNDS=8 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_runtime.py "$BUILD"
+```
+
+Expect 80 successful local staging checks. The Python driver writes `build/group-runtime-local.json`. For a live trial use the private deployment procedure with `jsrows`, `jscompact`, `wasmbase`, and `wasmpool` as endpoint keys. Transfer only their prebuilt output directories and the run, collect, and metrics scripts.
+
+Follow the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-runtime` in place of `--group-isolated`. Expect 960 requests and about 242 MiB of request bodies. Retry incomplete collection with the saved sample file and wait for stable Analytics. Review the four joined files and metrics before copying them to a local directory. Verify with `node bench/groups/runtime-report.js "$RESULTS"`. Remove the temporary Workers and private files, and verify the pretrial Worker inventory.
