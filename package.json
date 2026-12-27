@@ -50,6 +50,7 @@
     "bundle:groups:lookahead:stage": "npm run build:groups:lookahead && node bench/staging/build.js --group-lookahead",
     "build:groups:histogram": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-histogram.wasm build/groups/auto16.rt bench/groups/lookahead.rt bench/groups/histogram.rt",
     "build:groups:lookahead": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-lookahead.wasm build/groups/auto16.rt bench/groups/binary.rt bench/groups/compact.rt bench/groups/lookahead.rt",
+    "bench:groups:histogram:kernel": "npm run build:groups:histogram && node bench/groups/histogram-kernel.js",
     "bench:groups:compact:kernel": "npm run build:groups:lookahead && node bench/groups/compact-kernel.js",
     "build:groups:wire": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-wire.wasm build/groups/auto16.rt bench/groups/binary.rt bench/groups/compact.rt",
     "build:groups:isolated": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-isolated.wasm build/groups/auto8.rt build/groups/auto16.rt",
