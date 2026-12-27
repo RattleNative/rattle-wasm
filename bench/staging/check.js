@@ -93,6 +93,26 @@ const config :Workerd.Config = (
     assert.ok(run.samples.every(s => s.ok));
     console.log(run.samples.length, "verified upload timing responses");
   }
+  if (endpoints.jswire) {
+    const { gzipSync } = await import("node:zlib");
+    const [, gzip, binary] = selectInputs(process.argv);
+    const extra = gzipSync(("{}".padEnd(1023) + "\n").repeat(1024) + "x");
+    for (const origin of Object.values(endpoints)) {
+      for (const [input, body, expected] of [
+        [binary, binary.body.subarray(0, -1), 400],
+        [gzip, Buffer.from("bad"), 400],
+        [gzip, gzip.body.subarray(0, -4), 400],
+        [gzip, extra, 413],
+      ]) {
+        const response = await fetch(new URL(input.path, origin), {
+          method: "POST", body, headers: { "X-Stage-Key": "local", "Content-Type": input.type },
+        });
+        await response.arrayBuffer();
+        assert.equal(response.status, expected, input.label + " bytes " + body.length);
+      }
+    }
+    console.log("8 verified wire format rejections");
+  }
   if (endpoints.aligned) {
     for (const clients of [4, 8]) {
       const run = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients });
