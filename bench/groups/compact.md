@@ -105,6 +105,8 @@ Lookahead reduced weighted mean CPU relative to the original compact decoder by 
 
 For a controlled producer with typed telemetry and an upload bottleneck, favor compact records with lookahead. The smaller bodies retained most of the CPU efficiency of fixed records. The lookahead mean CPU exceeded fixed by 1.9% and 8.8% in the two distributions. Prefer fixed records for a simple decoder with the lowest measured mean CPU. Keep using JSONL when additional fields or compatibility matter. No trial here demonstrated a stable 10× mean CPU or client latency improvement. The [runtime follow-up](runtime.md) measures buffer reuse with independent compact JS and Wasm controls.
 
+The [histogram study](histogram.md) keeps lookahead validation and changes how the reducer counts matching durations. It includes a separate measurement of the input copy.
+
 Run the reports offline from the repository root. The first report also prints the local kernel results. For a new kernel trial, use `npm run bench:groups:compact:kernel`. See the [two-Worker](../staging/README.md#compare-compact-records) and [single-Worker](../staging/README.md#compare-the-decoders-on-one-worker) procedures for live trials.
 
 ```sh

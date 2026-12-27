@@ -564,3 +564,20 @@ node metrics.mjs "$PROFILE" a8.json b8.json c8.json d8.json > metrics.json
 ```
 
 Retry missing logs for the saved sample file without repeating the load. Wait for Analytics to stabilize and cover the last burst. Review the four joined runs and metrics before transferring them. Use `node bench/groups/runtime-report.js --pool "$RESULTS"` locally. Delete the temporary Workers and private files and verify the pretrial inventory.
+
+### Compare compact duration histograms
+
+The [histogram study](../groups/histogram.md) holds the input bytes and read policy constant across two Wasm reducers and a compact JS control. A fourth Worker processes the same records as JSONL in JS. The build checks that both Wasm Workers use the same module and that the JS Workers contain no Wasm.
+
+```sh
+npm run bundle:groups:histogram:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-histogram
+ROUNDS=8 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_runtime.py --histogram "$BUILD"
+```
+
+Expect 80 local staging responses. The optional Linux trial uses procfs and two available CPUs. It writes `build/group-histogram-local.json`. Adjust CPU numbers to match your machine.
+
+Use the [private deployment procedure](#run-another-comparison) with `jsrows`, `jscompact`, `wasmpool`, and `histogram`. Transfer only the prebuilt outputs and run, collect, and metrics scripts. Check the two JS routes at `/events`, the lookahead route at `/lookahead`, and the histogram route at `/histogram`. Keep preflight requests more than ten seconds outside the measurement window.
+
+Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-histogram` in place of `--group-isolated`. Expect 960 requests and about 242 MiB of request bodies. Retry incomplete log collection with the saved samples. Wait for Analytics to stabilize and cover the final burst. Review the joined runs and metrics, then run `node bench/groups/runtime-report.js --histogram "$RESULTS"` locally. Delete the four temporary Workers and private files. Check the account inventory against the original list.
