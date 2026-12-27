@@ -3,16 +3,21 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { groupWindow } from "../../examples/groups/http.js";
 import { sampleGroups, sampledCpu, sampledResources, samplesByRun } from "../staging/sampled.js";
-import { histogramNames, runtimeNames, poolNames } from "../staging/variants.js";
+import { histogramNames, lineNames, runtimeNames, poolNames } from "../staging/variants.js";
 import { runtimeInputs } from "./runtime-inputs.js";
 import { durations } from "./upload-stats.js";
 
-const pool = process.argv.includes("--pool");
-const histogram = process.argv.includes("--histogram");
-assert.ok(!(histogram && pool), "Choose one comparison");
-const names = histogram ? histogramNames : pool ? poolNames : runtimeNames;
-const prefix = histogram ? "group-histogram-" : pool ? "group-pool-" : "group-runtime-";
-const directory = process.argv.slice(2).find(arg => arg !== "--pool" && arg !== "--histogram");
+const args = process.argv.slice(2);
+const studies = { "--histogram": histogramNames, "--pool": poolNames, "--lines": lineNames };
+const flags = args.filter(arg => arg.startsWith("--"));
+assert.ok(flags.length <= 1 && flags.every(flag => Object.hasOwn(studies, flag)), "Choose one comparison");
+const [flag] = flags;
+const pool = flag === "--pool";
+const histogram = flag === "--histogram";
+const lines = flag === "--lines";
+const names = studies[flag] ?? runtimeNames;
+const prefix = "group-" + (flag?.slice(2) ?? "runtime") + "-";
+const directory = args.find(arg => !arg.startsWith("--"));
 const load = tag => JSON.parse(readFileSync(directory ? join(directory, tag + ".json")
   : new URL("../results/" + prefix + tag + ".json", import.meta.url)));
 const inputs = runtimeInputs();
@@ -52,7 +57,7 @@ for (const { samples, clients, rounds, node, paced } of runs) {
     assert.ok(["hit", "miss", "sized"].includes(s.spare));
     if (paced) assert.ok(s.sentMs >= 190);
     if (s.variant === "wasmbase") assert.equal(s.spare, "sized");
-    if (s.variant === "jsrows") assert.notEqual(s.spare, "sized");
+    if (lines || s.variant === "jsrows") assert.notEqual(s.spare, "sized");
   }
 }
 
@@ -72,7 +77,7 @@ for (const condition of conditions) {
       const group = samples.filter(s => s.variant === name && s.label === label);
       const counts = ["hit", "miss", "sized"].map(type => group.filter(s => s.spare === type).length);
       const fixture = inputs.find(f => f.label === label);
-      const length = name === "jsrows" ? fixture.json.body.length : fixture.wasm.body.length;
+      const length = lines || name === "jsrows" ? fixture.json.body.length : fixture.wasm.body.length;
       const fresh = counts[1] * 4 * groupWindow + counts[2] * (length + 1);
       const times = group.map(s => s.ms);
       row(condition, name, label, group.length, ...counts, Math.round(fresh / group.length),
@@ -82,8 +87,10 @@ for (const condition of conditions) {
 }
 
 // Two samples from the final burst of pool run A fall in the second
-// starting 144 ms after the client's end time. Runs are over 26 s apart.
-const byRun = samplesByRun(metrics, runs, pool ? 144 : 0).map(({ group }) => {
+// starting 144 ms after the client's end time. JSONL run D has one
+// observation 87 ms past its end. Both studies separate runs by over 25 s.
+const skewMs = pool ? 144 : lines ? 87 : 0;
+const byRun = samplesByRun(metrics, runs, skewMs).map(({ group }) => {
   const cases = [...sampleGroups(group, inputs)];
   assert.equal(cases.reduce((sum, c) => sum + c.group.length, 0), group.length);
   return cases.filter(c => labels.includes(c.label)).flatMap(c => c.group);
@@ -109,12 +116,21 @@ for (const condition of conditions) {
   }
 }
 
-if (histogram) {
-  console.log("Input, weighted mean CPU ratios vs histogram for JSONL JS, compact JS and lookahead");
+if (histogram || lines) {
+  console.log(lines ? "Input, weighted mean CPU ratios vs SIMD Akashi for JS, ordered and SIMD Rason"
+    : "Input, weighted mean CPU ratios vs histogram for JSONL JS, compact JS and lookahead");
   for (const label of labels) {
     const means = names.map(name => sampledCpu(observations.filter(r => r.variant === name), inputs)
       .find(c => c.label === label).meanUs);
-    row(label, ...means.slice(0, 3).map(mean => (mean / means[3]).toFixed(2)));
+    const target = means.splice(lines ? 2 : 3, 1)[0];
+    row(label, ...means.map(mean => (mean / target).toFixed(2)));
+  }
+}
+if (lines) {
+  console.log("Input, weighted mean CPU excluding samples with startup CPU in Worker order (us)");
+  for (const label of labels) {
+    row(label, ...names.map(name => sampledCpu(observations.filter(r =>
+      r.variant === name && !r.startupCpuTimeUs), inputs).find(c => c.label === label)?.meanUs.toFixed(1) ?? "n/a"));
   }
 }
 console.log("Run, input, weighted mean CPU in Worker order (us)");
@@ -128,6 +144,7 @@ for (const [i, rows] of byRun.entries()) {
 for (const tag of directory ? [] : pool ? ["local", "repeat"] : ["local"]) {
   const { rounds, requests, cases } = load(tag);
   if (pool) console.log(tag, "last columns show median paired CPU ratio and wins against one slot");
+  if (lines) console.log(tag, "last columns show median paired CPU ratio and wins against ordered");
   if (histogram) console.log(tag, "last columns show median paired CPU ratio and wins against lookahead");
   const median = values => {
     const sorted = values.toSorted((a, b) => a - b);
@@ -138,16 +155,20 @@ for (const tag of directory ? [] : pool ? ["local", "repeat"] : ["local"]) {
     for (const name of names) {
       const group = runs[name];
       assert.equal(group.length, rounds);
+      if (lines) {
+        for (const run of group) assert.equal(run.hits, requests / clients);
+      }
       if (pool) {
         const slots = { wasmbase: 0, wasmpool: 1, pool4: 4, pool8: 8 }[name];
         const expected = Math.min(slots, clients) * requests / clients;
         for (const run of group) assert.equal(run.hits, expected);
       }
-      const ratios = pool || histogram ? group.map((r, i) => r.main_cpu_us / runs.wasmpool[i].main_cpu_us) : [];
+      const control = lines ? runs.ordered : runs.wasmpool;
+      const ratios = flag ? group.map((r, i) => r.main_cpu_us / control[i].main_cpu_us) : [];
       row(label, clients, name, median(group.map(r => r.main_cpu_us)).toFixed(1),
         (median(group.map(r => r.peak_kib)) / 1024).toFixed(2),
         group.reduce((n, r) => n + r.hits, 0), rounds * requests,
-        ...(pool || histogram ? [median(ratios).toFixed(3), ratios.filter(r => r < 1).length] : []));
+        ...(flag ? [median(ratios).toFixed(3), ratios.filter(r => r < 1).length] : []));
     }
   }
 }
