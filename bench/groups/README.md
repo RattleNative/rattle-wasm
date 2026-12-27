@@ -10,6 +10,8 @@ The [automatic threshold study](prefix.md) measures the current compile-time cho
 
 The [isolated deployment study](isolated.md) compares startup, memory, GC, and CPU with separate Workers using the same cumulative algorithm.
 
+The [adaptive pool study](pool.md) measures the CPU and memory cost of retaining up to four or eight reusable buffers.
+
 The [runtime study](runtime.md) compares a single reusable upload buffer and in-place final reads on Cloudflare and under forced local overlap.
 
 The [compact record study](compact.md) measures two duration distributions, checked extensions, and two decoders for identical compact bytes.

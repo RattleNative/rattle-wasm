@@ -532,3 +532,35 @@ ROUNDS=8 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_runtime.py "$BUILD"
 Expect 80 successful local staging checks. The Python driver writes `build/group-runtime-local.json`. For a live trial use the private deployment procedure with `jsrows`, `jscompact`, `wasmbase`, and `wasmpool` as endpoint keys. Transfer only their prebuilt output directories and the run, collect, and metrics scripts.
 
 Follow the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-runtime` in place of `--group-isolated`. Expect 960 requests and about 242 MiB of request bodies. Retry incomplete collection with the saved sample file and wait for stable Analytics. Review the four joined files and metrics before copying them to a local directory. Verify with `node bench/groups/runtime-report.js "$RESULTS"`. Remove the temporary Workers and private files, and verify the pretrial Worker inventory.
+
+### Compare adaptive group pools
+
+Build the four Wasm variants and exercise both upload modes. The [pool study](../groups/pool.md) compares sized reads, one reusable buffer, and adaptive pools capped at four or eight buffers.
+
+```sh
+npm run bundle:groups:pool:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-pool
+node bench/staging/check.js "$BUILD" --group-pool --paced
+ROUNDS=8 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_runtime.py --pool "$BUILD"
+```
+
+Each local check verifies 80 ordinary benchmark responses plus two eight-request bursts per reusable policy. The second burst checks the hit count under forced overlap. The optional Linux CPU and RSS trial needs procfs and two available CPUs. It writes `build/group-pool-local.json`. Save a copy before repeating it.
+
+Follow the [private deployment procedure](#run-another-comparison) with `wasmbase`, `wasmpool`, `pool4`, and `pool8` as endpoint keys. Transfer only their prebuilt outputs and the run, collect, and metrics scripts. Check that each new Worker serves the expected response before timing, and allow more than ten seconds between any preflight requests and the first run. The four runs send 1,280 requests with eight clients per burst. The middle two runs pause for 200 ms after the first 16 KiB of each upload.
+
+```sh
+for tag in a8 b8 c8 d8; do
+  case "$tag" in
+    b8|c8) node run.mjs 8 --group-pool --paced || exit 1 ;;
+    *) node run.mjs 8 --group-pool || exit 1 ;;
+  esac
+  cp samples.json "samples-$tag.json"
+  sleep 8
+  node collect.mjs "$PROFILE" > "$tag.json" || exit 1
+  if [ "$tag" = b8 ]; then sleep 31; fi
+done
+node metrics.mjs "$PROFILE" a8.json b8.json c8.json d8.json > metrics.json
+```
+
+Retry missing logs for the saved sample file without repeating the load. Wait for Analytics to stabilize and cover the last burst. Review the four joined runs and metrics before transferring them. Use `node bench/groups/runtime-report.js --pool "$RESULTS"` locally. Delete the temporary Workers and private files and verify the pretrial inventory.

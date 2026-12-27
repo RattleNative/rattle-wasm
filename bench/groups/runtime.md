@@ -71,6 +71,8 @@ The [local results](../results/group-runtime-local.json) show the median across 
 
 With forced overlap only one request per burst reused a buffer. Median CPU increased by about 2–3% and the RSS savings shrank. Keep the policy opt-in for workloads with evidence of repeat use. An application with many overlapping uploads should measure its hit rate and memory budget before enabling it.
 
+The [adaptive pool study](pool.md) follows up with a hard byte budget and automatic shrinkage after bursts.
+
 ## Reproduce
 
 Run `node bench/groups/runtime-report.js` to check the recorded runs, print the per-concurrency breakdown, and reproduce the local medians. Run `node --test test/group-runtime.test.js` after `npm run build:groups:lookahead` for the transfer checks. The [staging instructions](../staging/README.md#compare-runtime-buffer-policies) cover the four bundles, local workerd measurements, and another live trial.
