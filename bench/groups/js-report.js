@@ -43,17 +43,40 @@ export function report(n, cumulative = false) {
       }
       start = end + 1;
     }
-    for (const [i, group] of groups.entries()) {
-      if (cumulative && i > 0) {
-        const previous = groups[i - 1];
-        group.count += previous.count;
-        group.sum += previous.sum;
-        group.min = Math.min(previous.min, group.min);
-        group.max = Math.max(previous.max, group.max);
-      }
-      if (group.count) merge(totals[i], group.count, BigInt(group.sum), group.min, group.max);
-    }
+    finish(groups, totals, cumulative);
     return records;
+  }
+  return { ranges: bounds, reduce };
+}
+
+function finish(groups, totals, cumulative) {
+  for (const [i, group] of groups.entries()) {
+    if (cumulative && i > 0) {
+      const previous = groups[i - 1];
+      group.count += previous.count;
+      group.sum += previous.sum;
+      group.min = Math.min(previous.min, group.min);
+      group.max = Math.max(previous.max, group.max);
+    }
+    if (group.count) merge(totals[i], group.count, BigInt(group.sum), group.min, group.max);
+  }
+}
+
+export function binaryReport() {
+  const bounds = ranges(16);
+  const width = bounds[0][1] + 1;
+  function reduce(bytes, totals) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    const groups = bounds.map(() => ({ count: 0, sum: 0, min: Infinity, max: 0 }));
+    for (let i = 0; i < bytes.length; i += 8) {
+      const status = view.getUint32(i, true);
+      const value = view.getUint32(i + 4, true);
+      if (status >= 200 && status <= 299 && value < width * bounds.length) {
+        add(groups[Math.floor(value / width)], value);
+      }
+    }
+    finish(groups, totals, true);
+    return bytes.length / 8;
   }
   return { ranges: bounds, reduce };
 }

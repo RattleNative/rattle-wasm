@@ -1,0 +1,30 @@
+#![dialect(Rattle)]
+
+use crate::auto16::BOUNDS;
+
+const N: usize = BOUNDS.len();
+const STEP: u64 = {
+    let width = crate::schema::cumulative_width(BOUNDS);
+    assert!(width != 0);
+    width
+};
+
+pub fn ranges() -> [u64; 1 + N * 2] { crate::auto16::ranges() }
+
+// The HTTP reader passes complete records only. The low word combines
+// status, cached, and reserved so only uncached 2xx rows can match.
+pub fn aggregate(mut bytes: &[u8]) -> [u64; 1 + N * 4] {
+    let mut out = [0u64; 1 + N * 4];
+    while let Some((chunk, rest)) = bytes.split_first_chunk::<8>() {
+        let record = u64::from_le_bytes(*chunk);
+        let status = record & 0xffffffff;
+        let value = record >> 32;
+        if status >= 200 && status <= 299 && value < STEP * N as u64 {
+            crate::schema::add_stats(&mut out, 1 + (value / STEP) as usize * 4, value);
+        }
+        out[0] += 1;
+        bytes = rest;
+    }
+    crate::schema::merge_bins(&mut out);
+    out
+}

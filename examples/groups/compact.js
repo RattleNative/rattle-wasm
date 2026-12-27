@@ -72,7 +72,7 @@ export function compactWorker(module, names, { reuseReads = false, onTake } = {}
 }
 
 // The diagnostic Worker shares this instance and spare with the partial reductions.
-export function compactRoutes(api, names, reads) {
+export function compactRoutes(api, names, reads, read = readGroupRows) {
   const base = api.__input_base.value;
   const buffer = api.memory.buffer;
   const result = new Uint32Array(buffer, base, 130);
@@ -98,7 +98,7 @@ export function compactRoutes(api, names, reads) {
       spare = undefined;
       words.set(initial);
       try {
-        const ok = await readGroupRows(c.req.raw, bytes => {
+        const ok = await read(c.req.raw, bytes => {
           input.set(bytes);
           slice[2] = bytes.length;
           aggregate(base, base + 544);
