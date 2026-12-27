@@ -8,6 +8,8 @@ The [four-row SIMD and cumulative bin experiment](batched.md) compares two ways 
 
 The [automatic threshold study](prefix.md) measures the current compile-time choice for 8–16 evenly spaced cumulative ranges. The scaling results below predate that optimization. To reproduce the original range updates, use the parent of `7a20dd7`.
 
+The [isolated deployment study](isolated.md) compares startup, memory, GC, and CPU with separate Workers using the same cumulative algorithm.
+
 ## Controls
 
 All three Workers use Hono, the same streaming adapter, four windows per BYOB read, and identical responses. The [generator](generate.js) declares 2, 4, 8, or 16 cumulative thresholds ending at 159 ms. The 16-group case has ranges 0–9, 0–19, and so on through 0–159. They intentionally overlap. Each resolution uses exactly the same [64-byte rows](fixtures.js), including rejected records and values above all thresholds.

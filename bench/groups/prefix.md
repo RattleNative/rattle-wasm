@@ -84,7 +84,7 @@ For each group count, the table compares the pooled means and counts how often a
 
 The eight-group JS mean was sensitive to slow samples. The p95 was 12,185 µs while the median was 2,864 µs. Sample counts differ by case, and the difference between the two JS means does not establish that adding groups reduced CPU. The eight-group improvement over direct Wasm was modest. Small local HTTP requests sometimes cost more with bins.
 
-All samples reported 65,536 bytes of Wasm memory. Every route shared the instance and an upload buffer pool with one idle slot, including JS requests. The isolate readings cannot establish how much memory a standalone JS deployment would use. To compare memory, run separate deployments.
+All samples reported 65,536 bytes of Wasm memory. Every route shared the instance and an upload buffer pool with one idle slot, including JS requests. The isolate readings cannot establish how much memory a standalone JS deployment would use. See the [independent deployment study](isolated.md) for a memory comparison.
 
 Client p50 / p95 in milliseconds includes upload and response consumption. Each case contributed 48 timed requests at four clients and 96 at eight. At eight clients the eight-group auto median was higher than direct, while the sixteen-group median was lower.
 

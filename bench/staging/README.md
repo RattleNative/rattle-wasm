@@ -410,3 +410,31 @@ Use the [ordered comparison procedure](#compare-ordered-field-matching) with the
 ### Compare automatic cumulative thresholds
 
 Follow the [ordered comparison procedure](#compare-ordered-field-matching) for the [threshold study](../groups/prefix.md). Use `npm run bundle:groups:prefix:stage` and compare the staged Wasm against `build/groups-prefix.wasm`. Use `--group-prefix` for check, run, and report. All six cases use one upload and the same `phases` endpoint. Keep all four client runs, verify that the original Worker list is restored, and remove the private directory after collecting the samples.
+
+### Compare independent cumulative Workers
+
+The [isolated comparison](../groups/isolated.md) uses separate JavaScript and Wasm deployments. Build and check the bundles on the development host.
+
+```sh
+npm run bundle:groups:isolated:stage
+# Set BUILD to the directory printed by the build.
+node bench/staging/check.js "$BUILD" --group-isolated
+WORKERD_CPUS=4 taskset -c 7 python3 bench/group_isolated.py "$BUILD"
+```
+
+The build checks that `jsbins` contains no Wasm module and that `wasmbins` contains exactly the local `build/groups-isolated.wasm`. Expect 26 verified local responses and one unrelated 404 per Worker. The optional last command uses Linux procfs and two available CPUs to measure fresh processes using the local configs written by the check.
+
+For a live trial, follow the [private deployment procedure](#run-another-comparison). Transfer only the three client scripts and `{jsbins,wasmbins}/.cloudflare/output`. Use those two names as endpoint keys. Deploy once with a fresh key, then use the same pair for all four runs. Save each private sample file before attempting collection.
+
+```sh
+for tag in a4 b8 c8 d4; do
+  node run.mjs "${tag#?}" --group-isolated || exit 1
+  cp samples.json "samples-$tag.json"
+  sleep 8
+  node collect.mjs "$PROFILE" > "$tag.json" || exit 1
+  if [ "$tag" = b8 ]; then sleep 31; fi
+done
+node metrics.mjs "$PROFILE" a4.json b8.json c8.json d4.json > metrics.json
+```
+
+If ingestion lags, retry collection for the current `samples.json` without resending requests. Resume with the next tag after successful collection. The four runs issue 808 requests. Repeat the Analytics query until results stabilize and cover the final requests. Check the sanitized outputs with `node bench/staging/report.js --group-isolated a4.json b8.json c8.json d4.json metrics.json`. Remove the two trial Workers and private files, and verify the original Worker list.
