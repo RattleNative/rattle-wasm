@@ -96,3 +96,24 @@ test("adaptive reads release the budget on errors and keep ordinary streams boun
   assert.equal(tail.length, 0);
   assert.deepEqual(widths, [2, 2, 2, 2, 2, 2, 1]);
 });
+
+test("a terminal BYOB suffix can stay at its original offset after partial drains", async () => {
+  for (const length of [0, 1, 7, 8, 12, 31, 32, 33, 65, 100]) {
+    const bytes = Buffer.from(Array.from({ length }, (_, i) => i));
+    for (const step of [4, 8]) {
+      const body = transferReader(bytes);
+      const chunks = [];
+      const tail = await readWindows(body, 8, block => {
+        chunks.push(Buffer.from(block.subarray(0, step)));
+        return step;
+      }, { windowsPerRead: 4, finalView: true });
+      if (length === 12) assert.equal(tail.byteOffset, 8);
+      assert.deepEqual(Buffer.concat([...chunks, tail]), bytes);
+      assert.ok(body.released && !body.canceled);
+    }
+  }
+  const body = transferReader(Buffer.alloc(17));
+  const tail = await readWindows(body, 8, () => 0, { windowsPerRead: 4, finalView: true });
+  assert.equal(tail, null);
+  assert.ok(body.canceled && body.released);
+});

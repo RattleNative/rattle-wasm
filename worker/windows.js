@@ -73,7 +73,7 @@ export function requestReadOptions(request, options) {
 // Each full window belongs to this request. The synchronous consumer returns
 // the number of bytes it accepted. Zero rejects the upload. Return the final
 // partial window at EOF so each application can validate its own framing.
-export async function readWindows(body, size, consume, { lengthHint, byob = true, windowsPerRead = 1, spare } = {}) {
+export async function readWindows(body, size, consume, { lengthHint, byob = true, windowsPerRead = 1, spare, finalView = false } = {}) {
   if (!Number.isSafeInteger(size) || size < 1) throw new RangeError("Invalid window size");
   const adaptive = windowsPerRead instanceof AdaptiveReads;
   if (!adaptive && (!Number.isSafeInteger(windowsPerRead) || windowsPerRead < 1
@@ -176,8 +176,16 @@ export async function readWindows(body, size, consume, { lengthHint, byob = true
         block = new Uint8Array(value.buffer);
         used += value.length;
         // Only Workers' readAtLeast treats a short read as EOF.
+        const last = done || (reader.readAtLeast && value.length < requested);
+        // No later read needs space at the front. Callers that accept a
+        // nonzero byte offset can leave the last suffix where it arrived.
+        if (finalView && last) {
+          const start = drain();
+          if (start < 0) break;
+          return block.subarray(start, used);
+        }
         if ((used === block.length || used >= size) && !advance()) break;
-        if (done || (reader.readAtLeast && value.length < requested)) return block.subarray(0, used);
+        if (last) return block.subarray(0, used);
       } else {
         const { value, done } = await reader.read();
         if (done) return block.subarray(0, used);
