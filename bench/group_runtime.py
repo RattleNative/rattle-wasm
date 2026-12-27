@@ -15,7 +15,9 @@ from run import BIN, OUT, ROOT, ROUNDS, WORKERD_CPUS
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="Runtime staging directory after check.js")
-    root = parser.parse_args().build
+    parser.add_argument("--pool", action="store_true", help="Compare four Wasm buffer policies")
+    args = parser.parse_args()
+    root = args.build
     if ROUNDS < 1:
         raise ValueError("ROUNDS must be positive")
     fixtures = json.loads(sp.check_output(["node", "--input-type=module", "-e", """
@@ -26,11 +28,12 @@ console.log(JSON.stringify(inputs.map(f => ({
   json: f.json.body.toString("base64"), compact: f.wasm.body.toString("base64"),
 }))));
 """], cwd=ROOT))
-    names = ["jsrows", "jscompact", "wasmbase", "wasmpool"]
+    names = (["wasmbase", "wasmpool", "pool4", "pool8"] if args.pool else
+             ["jsrows", "jscompact", "wasmbase", "wasmpool"])
     cases = []
     for fixture in fixtures:
         bodies = [base64.b64decode(fixture[key]) for key in ("json", "compact")]
-        for clients in [1, 8]:
+        for clients in ([1, 2, 4, 8] if args.pool else [1, 8]):
             runs = {name: [] for name in names}
             for r in range(ROUNDS):
                 for i in [0, 1, 3, 2]:
@@ -49,7 +52,8 @@ console.log(JSON.stringify(inputs.map(f => ({
     data = dict(workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                 workerd_cpus=WORKERD_CPUS, driver_cpus=sorted(os.sched_getaffinity(0)),
                 rounds=ROUNDS, warmup=WARMUP, requests=REQUESTS, cases=cases)
-    (OUT / "group-runtime-local.json").write_text(json.dumps(data, indent=2) + "\n")
+    path = "group-pool-local.json" if args.pool else "group-runtime-local.json"
+    (OUT / path).write_text(json.dumps(data, indent=2) + "\n")
 
 
 if __name__ == "__main__":
