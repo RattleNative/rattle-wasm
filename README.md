@@ -219,6 +219,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:groups:reuse:stage` | Build and dry-run the [buffer reuse comparison](bench/staging/README.md#compare-grouped-buffer-reuse). Requires Akashi and cf. |
 | `npm run bench:groups:phases` | Compare [six request stages](bench/groups/phases.md) on one local workerd connection. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:groups:phases:stage` | Dry-run the [single-origin diagnostic Worker](bench/staging/README.md#measure-grouped-request-stages-on-one-origin). Requires Akashi and cf. |
+| `npm run bundle:groups:lines:stage` | Compare [SIMD JSONL scanning with Akashi and Rason](bench/groups/lines.md) on the same input as Hono JS. Use `npm run test:groups:lines` for both parsers. Staging also requires cf. |
 | `npm run bundle:groups:histogram:stage` | Dry-run the [duration histogram comparison](bench/groups/histogram.md) against lookahead and two Hono JS controls. Use `npm run bench:groups:histogram:kernel` to measure the local kernel and input copy. |
 | `npm run bundle:groups:pool:stage` | Compare [adaptive read pools](bench/groups/pool.md) with sized and single-slot reads under forced overlap and on four Workers. Requires Akashi and cf. |
 | `npm run bundle:groups:runtime:stage` | Compare [upload buffer reuse, GC, CPU, and isolate memory](bench/groups/runtime.md) across four independent Hono Workers. Requires Akashi and cf. |

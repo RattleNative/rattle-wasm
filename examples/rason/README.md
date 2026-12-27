@@ -32,6 +32,8 @@ curl http://localhost:8787/http/latency --data-binary '{"cached":false,"status":
 - [The adapter](http.js) reuses the [reports stream reader](../events/stream.js). Each line can contain up to 32,456 bytes before LF. A longer line returns 413. A request may span many windows. Only request-owned bytes and values survive an await.
 - `npm run test:rason` also needs an [Akashi checkout](../../bench/parsers.md#reproduction). It exercises both Akashi controls, malformed input, duplicate keys, escapes, nested arrays and objects, arena reuse, fragmented reads, and concurrent local workerd requests. It runs separately from the default suite so other users can work without Rason.
 
+The [grouped JSONL experiment](../../bench/groups/lines.md) uses Rason Direct for rows outside a specialized SIMD layout. Build and test it with `npm run test:groups:lines` from the repository root with both Rason and Akashi available.
+
 ## Scratch allocation
 
 Use `rattle-wasm --optimize --arena` for the original build or `--optimize --arena-small` for the two-page variants. The SDK loads additional MIR for type layouts and reachable allocation routines. The [allocator hooks](../../backend/arena.rt) run entirely inside Wasm. OS services, native I/O, and a persistent heap remain unsupported.

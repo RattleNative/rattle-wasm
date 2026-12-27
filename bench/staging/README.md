@@ -581,3 +581,20 @@ Expect 80 local staging responses. The optional Linux trial uses procfs and two 
 Use the [private deployment procedure](#run-another-comparison) with `jsrows`, `jscompact`, `wasmpool`, and `histogram`. Transfer only the prebuilt outputs and run, collect, and metrics scripts. Check the two JS routes at `/events`, the lookahead route at `/lookahead`, and the histogram route at `/histogram`. Keep preflight requests more than ten seconds outside the measurement window.
 
 Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-histogram` in place of `--group-isolated`. Expect 960 requests and about 242 MiB of request bodies. Retry incomplete log collection with the saved samples. Wait for Analytics to stabilize and cover the final burst. Review the joined runs and metrics, then run `node bench/groups/runtime-report.js --histogram "$RESULTS"` locally. Delete the four temporary Workers and private files. Check the account inventory against the original list.
+
+### Compare JSONL scanners with identical inputs
+
+The [JSONL study](../groups/lines.md) builds four independent Hono Workers. Both Akashi variants use the same Wasm file. Rason uses a separate module with its Direct parser and scratch arena. Set `AKASHI` and `RASON` to the source checkouts described in the [Rason setup](../../examples/rason/README.md#build-and-run-locally).
+
+```sh
+npm run bundle:groups:lines:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-lines
+ROUNDS=8 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_runtime.py --lines "$BUILD"
+```
+
+The check verifies 80 responses, routing, and read buffer reuse. The optional local HTTP trial requires Linux procfs and two available CPUs. It records the two cloud inputs and three additional layouts in `build/group-lines-local.json`. Adjust CPU numbers to match the host.
+
+Follow the [private deployment procedure](#run-another-comparison) with `jsrows`, `ordered`, `simdrows`, and `rasonrows` as endpoint keys. Use the prebuilt outputs and the run, collect, and metrics scripts. All four Workers accept JSONL at `POST /events`. Check each endpoint and leave more than ten seconds between any preflight or aborted warm-up and the first measured run.
+
+Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-lines` in place of `--group-isolated`. The four runs issue 960 requests with about 739 MiB of bodies. Wait for collection to succeed before advancing, retrying with the saved samples when needed. Repeat the Analytics query until it covers the final burst and stabilizes. Review the joined runs and metrics before transferring them. Run `node bench/groups/runtime-report.js --lines "$RESULTS"` locally. Delete the four temporary Workers and private files and verify the original Worker inventory.

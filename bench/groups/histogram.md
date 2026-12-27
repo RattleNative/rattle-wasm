@@ -78,6 +78,8 @@ Consider the histogram for large compact batches with many events inside a narro
 
 On identical compact inputs, Hono JS used **2.49× and 2.20×** the histogram Worker's sampled mean CPU. Moving from JSONL JS to compact Wasm changed both the format and the computation, giving **11.87× and 8.82×**. Neither comparison demonstrates a consistent tenfold improvement. Every compact byte still crosses into Wasm once. Both implementations wrote 32,192 + 32,188 + 3,296 bytes for normal durations and 32,192 + 32,192 + 32,192 + 1,484 bytes for long durations. The measured cost of these copies gives little reason to change the shared memory interface for this workload.
 
+The [JSON Lines study](lines.md) applies the same cumulative frequency scan to text records and measures both Akashi and Rason fallbacks.
+
 ## Reproduce
 
 Run the two reports offline from the repository root.
