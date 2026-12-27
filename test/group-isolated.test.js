@@ -104,10 +104,23 @@ test("upload timing pairs identical bytes, rotates modes and observes real socke
     t.after(() => { server.close(); server.closeAllConnections(); });
     targets[name] = "http://127.0.0.1:" + server.address().port;
   }
-  const options = { clients: 2, fixtures };
+  const options = { clients: 4, fixtures };
   await assert.rejects(measureUpload(targets, "local", { ...options, fixtures: fixtures.slice(1) }), /isolated/);
-  const { samples } = await measureUpload(targets, "local", options);
-  assert.equal(samples.length, 72);
+  const run = await measureUpload(targets, "local", options);
+  const { samples } = run;
+  assert.equal(samples.length, 144);
+  const { validate, durations, pairs } = await import("../bench/groups/upload-stats.js");
+  const joined = { ...run, samples: samples.map(s => ({ ...s, outcome: "ok", wall: 1, cpu: 0 })) };
+  validate(joined);
+  const last = joined.samples.at(-1);
+  for (const change of [{ sentMs: -1 }, { sentMs: last.ms + 1 }, { outcome: "error" },
+    { index: 0 }, { lane: 0 }, { position: 0 }, { mode: "wrong" }]) {
+    assert.throws(() => validate({ ...joined, samples: joined.samples.with(-1, { ...last, ...change }) }));
+  }
+  const d = durations(last);
+  assert.ok(Math.abs(d.ready + d.write + d.wait + d.drain - d.total) < 1e-6);
+  assert.deepEqual(pairs([joined], "pooled").map(pair => pair.map(rows => rows.length)),
+    [[4, 4], [4, 4], [4, 4], [4, 4]]);
   assert.equal(seen.size, samples.length);
   for (const s of samples) {
     assert.deepEqual(seen.get(s.index), { variant: s.variant, reused: s.reused });
@@ -118,11 +131,52 @@ test("upload timing pairs identical bytes, rotates modes and observes real socke
   const timed = samples.filter(s => s.phase === "timed");
   for (const mode of modes) {
     const rows = timed.filter(s => s.mode === mode);
-    assert.equal(rows.length, 16);
+    assert.equal(rows.length, 32);
     if (mode !== "fresh") assert.ok(rows.some(s => s.reused));
-    assert.equal(rows.filter(s => s.position === 0 && s.variant === "jsbins").length, 4);
-    assert.equal(new Set(rows.map(s => Math.floor((s.index - 8) / 4) % 4)).size, 4);
+    assert.equal(rows.filter(s => s.position === 0 && s.variant === "jsbins").length, 8);
+    assert.equal(new Set(rows.map(s => Math.floor((s.index - 16) / 8) % 4)).size, 4);
   }
   mismatch = true;
   await assert.rejects(measureUpload(targets, "local", options), /Unexpected response/);
+});
+
+test("both reducers consume the same complete windows before the next BYOB read", async () => {
+  const { transferReader } = await import("./transfer-reader.js");
+  const { groupRoutes, groupWindow, GroupReadSpare } = await import("../examples/groups/http.js");
+  const { compactRoutes } = await import("../examples/groups/compact.js");
+  const { report } = await import("../bench/groups/js-report.js");
+  const { path, body, expected } = fixtures.at(-1);
+  const js = report(16, true);
+  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync("build/groups-isolated.wasm"))).exports;
+  const wasmCall = "akashi::auto16::aggregate";
+  const trace = async make => {
+    const reader = transferReader(Buffer.from(body));
+    const calls = [];
+    const app = make(size => calls.push([reader.reads.length, size]));
+    const request = new Request("https://local" + path, {
+      method: "POST", headers: { "Content-Length": String(body.length) },
+    });
+    Object.defineProperty(request, "body", { value: reader });
+    const res = await app.fetch(request);
+    assert.equal(await res.text(), expected);
+    assert.ok(reader.released && !reader.canceled);
+    assert.deepEqual(calls.slice(0, 4), Array(4).fill([1, groupWindow]));
+    assert.equal(calls[4][0], 2);
+    assert.equal(calls.reduce((sum, [, size]) => sum + size, 0), body.length);
+    return { reads: reader.reads, calls };
+  };
+  const jsTrace = await trace(record => groupRoutes([["auto16", {
+    ranges: js.ranges, reduce(bytes, totals) {
+      record(bytes.length);
+      return js.reduce(bytes, totals);
+    },
+  }]], new GroupReadSpare()));
+  const wasmTrace = await trace(record => compactRoutes({
+    ...api,
+    [wasmCall](base, descriptor) {
+      record(new DataView(api.memory.buffer).getUint32(descriptor + 8, true));
+      api[wasmCall](base, descriptor);
+    },
+  }, ["auto16"], new GroupReadSpare()));
+  assert.deepEqual(wasmTrace, jsTrace);
 });
