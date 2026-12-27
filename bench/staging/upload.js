@@ -47,11 +47,11 @@ function observeFetch() {
   };
 }
 
-async function sendHttp(url, key, body, state, signal, agent, streaming) {
+async function sendHttp(url, key, body, state, signal, agent, streaming, type = "text/plain;charset=UTF-8") {
   const secure = url.protocol === "https:";
   const client = secure ? https : http;
   const req = client.request(url, { method: "POST", agent, signal, headers: {
-    "X-Stage-Key": key, "Content-Length": body.length, "Content-Type": "text/plain;charset=UTF-8",
+    "X-Stage-Key": key, "Content-Length": body.length, "Content-Type": type,
   } });
   req.once("socket", socket => {
     state.reused = req.reusedSocket;
@@ -84,20 +84,21 @@ async function sendHttp(url, key, body, state, signal, agent, streaming) {
 
 export async function measureUpload(endpoints, key, { clients, fixtures, rounds = 4 }) {
   const names = variants(endpoints);
+  const wire = names.includes("jswire");
   const small = fixtures.find(f => f.label === "16-groups-16KiB");
   const large = fixtures.find(f => f.label === "16-groups-1MiB");
-  if (!names.includes("jsbins") || !small || !large) throw new Error("Expected isolated group fixtures");
-  const payload = Buffer.from(large.body);
+  if (!wire && (!names.includes("jsbins") || !small || !large)) throw new Error("Expected isolated group fixtures");
+  const payload = wire ? undefined : Buffer.from(large.body);
   const options = { keepAlive: true, maxSockets: clients, maxFreeSockets: clients };
   const pools = { "http:": new http.Agent(options), "https:": new https.Agent(options) };
-  const observer = observeFetch();
+  const observer = wire ? null : observeFetch();
   const started = Date.now();
   const samples = [];
   let index = 0;
 
-  async function burst(variant, mode, phase, round, position) {
-    const input = phase === "warmup" ? small : large;
-    const bytes = phase === "warmup" ? Buffer.from(small.body) : payload;
+  async function burst(variant, mode, phase, round, position, fixture) {
+    const input = fixture ?? (phase === "warmup" ? small : large);
+    const bytes = fixture?.body ?? (phase === "warmup" ? Buffer.from(small.body) : payload);
     const batch = await Promise.all(Array.from({ length: clients }, async (_, lane) => {
       const id = index++;
       const url = new URL(input.path, endpoints[variant]);
@@ -107,7 +108,7 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
       const times = {};
       const res = mode === "fetch"
         ? await observer.send(url, key, input.body, times, signal)
-        : await sendHttp(url, key, bytes, times, signal, mode === "fresh" ? false : pools[url.protocol], mode === "chunks");
+        : await sendHttp(url, key, bytes, times, signal, mode === "fresh" ? false : pools[url.protocol], mode === "chunks", input.type);
       const end = now();
       const { ready, sent, headers, reused } = times;
       if (!(start <= ready && ready <= sent && sent <= headers && headers <= end) ||
@@ -127,6 +128,21 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
   }
 
   try {
+    if (wire) {
+      // Each format occupies each position once per variant order.
+      const orders = [[0, 1, 2], [0, 2, 1], [1, 2, 0], [2, 1, 0], [2, 0, 1], [1, 0, 2]];
+      if (fixtures.map(f => f.label).join() !== "jsonl,gzip,binary") throw new Error("Expected wire fixtures");
+      for (const input of fixtures) {
+        for (const name of names) await burst(name, "pooled", "warmup", -1, -1, input);
+      }
+      for (const [round, indices] of orders.entries()) {
+        const order = round % 2 ? names.toReversed() : names;
+        for (const i of indices) {
+          for (const [position, name] of order.entries()) await burst(name, "pooled", "timed", round, position, fixtures[i]);
+        }
+      }
+      return { started, ended: Date.now(), clients, rounds: orders.length, node: process.version, samples };
+    }
     // Warm both independent connection pools at the full concurrency.
     for (const mode of ["fetch", "pooled"]) {
       for (const name of names) await burst(name, mode, "warmup", -1, -1);
@@ -140,7 +156,7 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
     }
     return { started, ended: Date.now(), clients, rounds, node: process.version, samples };
   } finally {
-    observer.close();
+    observer?.close();
     for (const pool of Object.values(pools)) pool.destroy();
   }
 }

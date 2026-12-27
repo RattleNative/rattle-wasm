@@ -1,3 +1,4 @@
+import { wireInputs } from "../groups/wire-inputs.js";
 import { prefixInputs } from "../groups/prefix-inputs.js";
 import { batchedInputs } from "../groups/batched-inputs.js";
 import { orderedInputs } from "../groups/ordered-inputs.js";
@@ -105,6 +106,7 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--group-wire")) return wireInputs();
   if (args.includes("--group-isolated")) {
     // Distinct natural response lengths identify each case in Analytics.
     const inputs = [groupInputs(16).at(-1), ...groupInputs(256).slice(-2), groupInputs(1024).at(-1)];

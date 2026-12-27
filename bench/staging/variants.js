@@ -1,6 +1,7 @@
 // Only use known variants when constructing the staging hostname pattern.
 export function variants(endpoints) {
-  const names = Object.hasOwn(endpoints, "jsbins") ? ["jsbins", "wasmbins"]
+  const names = Object.hasOwn(endpoints, "jswire") ? ["jswire", "wasmwire"]
+    : Object.hasOwn(endpoints, "jsbins") ? ["jsbins", "wasmbins"]
     : Object.hasOwn(endpoints, "phases") ? ["phases"]
     : Object.hasOwn(endpoints, "reused") ? ["hono", "combined", "output", "reused"]
     : Object.hasOwn(endpoints, "output") ? ["hono", "combined", "packed", "output"]
@@ -21,6 +22,7 @@ export function variants(endpoints) {
 }
 
 export function selectedVariants(args) {
+  if (args.includes("--group-wire")) return ["jswire", "wasmwire"];
   if (args.includes("--group-isolated")) return ["jsbins", "wasmbins"];
   if (args.includes("--group-phases") || args.includes("--group-ordered") || args.includes("--group-batched") || args.includes("--group-prefix")) return ["phases"];
   if (args.includes("--group-reuse")) return ["hono", "combined", "output", "reused"];

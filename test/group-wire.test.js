@@ -92,3 +92,49 @@ for (const [name, worker] of Object.entries({ js, wasm })) {
     assert.equal(await last.text(), input.expected);
   });
 }
+
+test("pooled uploads balance all six orders, both Workers, and every lane", async t => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const { measureUpload } = await import("../bench/staging/upload.js");
+  const { selectInputs } = await import("../bench/staging/stats.js");
+  const { selectedVariants, variants } = await import("../bench/staging/variants.js");
+  const args = ["--group-wire"];
+  const targets = {};
+  const small = wireInputs([row]);
+  assert.deepEqual(selectInputs(args), fixtures);
+  for (const variant of selectedVariants(args)) {
+    const server = createServer(async (req, res) => {
+      const input = small.find(f => req.url.startsWith(f.path + "&sample="));
+      assert.equal(req.headers["content-type"], input.type);
+      const body = [];
+      for await (const part of req) body.push(part);
+      assert.deepEqual(Buffer.concat(body), input.body);
+      res.setHeader("X-Stage-First", "0");
+      res.end(input.expected);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    targets[variant] = "http://127.0.0.1:" + server.address().port;
+  }
+  assert.deepEqual(variants(targets), ["jswire", "wasmwire"]);
+  await assert.rejects(measureUpload(targets, "local", { clients: 2, fixtures: small.slice(1) }), /wire fixtures/);
+  const { samples } = await measureUpload(targets, "local", { clients: 2, fixtures: small });
+  assert.equal(samples.length, 84);
+  const timed = samples.filter(s => s.phase === "timed");
+  assert.ok(timed.every(s => s.reused && s.ok && s.mode === "pooled"));
+  for (const name of variants(targets)) {
+    for (const lane of [0, 1]) {
+      const rows = timed.filter(s => s.variant === name && s.lane === lane);
+      const permutations = new Set();
+      for (let r = 0; r < 6; r++) {
+        const round = rows.filter(s => s.round === r);
+        assert.ok(round.every(s => s.position === (r + Number(name === "wasmwire")) % 2));
+        assert.deepEqual(round.map(s => s.label).sort(), ["binary", "gzip", "jsonl"]);
+        permutations.add(round.map(s => s.label).join());
+      }
+      assert.equal(permutations.size, 6);
+    }
+  }
+});

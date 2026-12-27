@@ -17,8 +17,9 @@ let entries = process.argv.includes("--stats")
 const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
+const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
-if (process.argv.includes("--group-isolated")) {
+if (wire || process.argv.includes("--group-isolated")) {
   entries = selectedVariants(process.argv).map(name => [name, "bench/groups/" + name + ".js"]);
 } else if (process.argv.includes("--group-prefix")) {
   entries = [["phases", "bench/groups/prefix.js"]];
@@ -125,11 +126,11 @@ for (const [variant, entry] of entries) {
       delete worker.manifest.modules[file];
     }
   }
-  if (process.argv.includes("--group-isolated")) {
+  if (wire || process.argv.includes("--group-isolated")) {
     const modules = Object.keys(worker.manifest.modules).filter(file => file.endsWith(".wasm"));
-    const valid = variant === "jsbins" ? modules.length === 0
+    const valid = (variant === "jsbins" || variant === "jswire") ? modules.length === 0
       : modules.length === 1 && readFileSync(resolve(output, "bundle", modules[0]))
-        .equals(readFileSync("build/groups-isolated.wasm"));
+        .equals(readFileSync(wire ? "build/groups-wire.wasm" : "build/groups-isolated.wasm"));
     if (!valid) {
       throw new Error("Unexpected Wasm payload in " + variant);
     }
