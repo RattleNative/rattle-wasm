@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { measureUpload } from "./upload.js";
 import { measure } from "./client.js";
 import { selectInputs } from "./stats.js";
 import { selectedVariants } from "./variants.js";
@@ -86,6 +87,12 @@ const config :Workerd.Config = (
   const { samples } = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, rounds: 1 });
   assert.ok(samples.every(s => s.ok && s.first === (s.phase === "initial")));
   console.log(samples.length, "verified local staging responses");
+  if (process.argv.includes("--upload-timing")) {
+    const run = await measureUpload(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2 });
+    assert.equal(run.samples.length, 72);
+    assert.ok(run.samples.every(s => s.ok));
+    console.log(run.samples.length, "verified upload timing responses");
+  }
   if (endpoints.aligned) {
     for (const clients of [4, 8]) {
       const run = await measure(endpoints, "local", { fixtures: selectInputs(process.argv), clients });

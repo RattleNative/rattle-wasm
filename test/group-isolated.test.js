@@ -74,3 +74,55 @@ test("resource samples keep startup and GC observations distinct from weighted s
     assert.throws(() => sampledResources([{ ...row, [field]: undefined }]), /Invalid resource/);
   }
 });
+
+test("upload timing pairs identical bytes, rotates modes and observes real socket reuse", async t => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const { measureUpload, modes } = await import("../bench/staging/upload.js");
+  const targets = {};
+  const seen = new Map();
+  let mismatch = false;
+  for (const name of Object.keys(endpoints)) {
+    const sockets = new WeakSet();
+    const server = createServer(async (req, res) => {
+      const id = Number(new URL(req.url, "http://local").searchParams.get("sample"));
+      const length = Number(req.headers["content-length"]);
+      const input = fixtures.find(f => f.body.length === length);
+      seen.set(id, { variant: name, reused: sockets.has(req.socket) });
+      sockets.add(req.socket);
+      const chunks = [];
+      for await (const data of req) chunks.push(data);
+      if (!input || Buffer.concat(chunks).toString() !== input.body || req.headers["x-stage-key"] !== "local") {
+        res.writeHead(400).end();
+        return;
+      }
+      res.writeHead(200, { "X-Stage-First": "0", "cf-ray": "sample-DFW" });
+      res.end(mismatch ? "invalid" : input.expected);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => { server.close(); server.closeAllConnections(); });
+    targets[name] = "http://127.0.0.1:" + server.address().port;
+  }
+  const options = { clients: 2, fixtures };
+  await assert.rejects(measureUpload(targets, "local", { ...options, fixtures: fixtures.slice(1) }), /isolated/);
+  const { samples } = await measureUpload(targets, "local", options);
+  assert.equal(samples.length, 72);
+  assert.equal(seen.size, samples.length);
+  for (const s of samples) {
+    assert.deepEqual(seen.get(s.index), { variant: s.variant, reused: s.reused });
+    assert.ok(s.readyMs >= 0 && s.sentMs >= s.readyMs && s.headersMs >= s.sentMs && s.ms >= s.headersMs);
+    assert.ok(s.ok && s.colo === "DFW" && s.ray === "sample");
+    if (s.mode === "fresh") assert.equal(s.reused, false);
+  }
+  const timed = samples.filter(s => s.phase === "timed");
+  for (const mode of modes) {
+    const rows = timed.filter(s => s.mode === mode);
+    assert.equal(rows.length, 16);
+    if (mode !== "fresh") assert.ok(rows.some(s => s.reused));
+    assert.equal(rows.filter(s => s.position === 0 && s.variant === "jsbins").length, 4);
+    assert.equal(new Set(rows.map(s => Math.floor((s.index - 8) / 4) % 4)).size, 4);
+  }
+  mismatch = true;
+  await assert.rejects(measureUpload(targets, "local", options), /Unexpected response/);
+});

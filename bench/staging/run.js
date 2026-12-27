@@ -1,6 +1,7 @@
 import { selectedVariants, variants } from "./variants.js";
 import { selectInputs } from "./stats.js";
 import { readFileSync, writeFileSync } from "node:fs";
+import { measureUpload } from "./upload.js";
 import { measure } from "./client.js";
 
 const { STAGE_KEY } = JSON.parse(readFileSync("stage.json"));
@@ -18,7 +19,8 @@ if (variants(endpoints).join() !== selectedVariants(process.argv).join()) {
   throw new Error("Staging deployment does not match the selected benchmark");
 }
 const fixtures = selectInputs(process.argv);
-const result = await measure(endpoints, STAGE_KEY, { clients, fixtures, paced: process.argv.includes("--paced") });
+const driver = process.argv.includes("--upload-timing") ? measureUpload : measure;
+const result = await driver(endpoints, STAGE_KEY, { clients, fixtures, paced: process.argv.includes("--paced") });
 writeFileSync("samples.json", JSON.stringify(result));
 console.log("Samples", result.samples.length, "failed", result.samples.filter(s => !s.ok).length);
 if (result.samples.some(s => !s.ok)) process.exitCode = 1;
