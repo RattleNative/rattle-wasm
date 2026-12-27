@@ -3,24 +3,28 @@ import { readFileSync } from "node:fs";
 import { memoryPercentiles, sampledCpu, sampleGroups, samplesByRun } from "../staging/sampled.js";
 import { join } from "node:path";
 import { compactOrders } from "../staging/upload.js";
-import { compactInputs, wireInputs } from "./wire-inputs.js";
+import { compactInputs, decoderInputs, wireInputs } from "./wire-inputs.js";
 import { durations } from "./upload-stats.js";
 
 const compact = process.argv.includes("--compact");
-const directory = process.argv.slice(2).find(arg => arg !== "--compact");
-const prefix = compact ? "group-compact-" : "group-wire-";
+const decoder = process.argv.includes("--lookahead");
+assert.ok(!(decoder && compact));
+const directory = process.argv.slice(2).find(arg => !arg.startsWith("--"));
+const prefix = decoder ? "group-lookahead-" : compact ? "group-compact-" : "group-wire-";
 const load = tag => JSON.parse(readFileSync(directory ? join(directory, tag + ".json")
   : new URL("../results/" + prefix + tag + ".json", import.meta.url)));
-const inputs = compact ? compactInputs() : wireInputs();
+const inputs = decoder ? decoderInputs() : compact ? compactInputs() : wireInputs();
 const labels = inputs.map(f => f.label);
-const variants = ["jswire", "wasmwire"];
+const variants = decoder ? ["phases"] : ["jswire", "wasmwire"];
 const runs = ["a4", "b8", "c8", "d4"].map(load);
-const producer = load("encode");
+const producer = decoder ? null : load("encode");
 const observations = load("metrics");
-const metrics = compact ? observations.filter(r => Number(r.responseBodyBytes) < 1032) : observations;
-if (compact) {
-  const warm = observations.filter(r => Number(r.responseBodyBytes) >= 1032);
-  assert.ok(warm.length && warm.every(r => Number(r.responseBodyBytes) <= 1039));
+const separateWarmups = compact || decoder;
+const firstWarm = 1024 + inputs.length;
+const metrics = separateWarmups ? observations.filter(r => Number(r.responseBodyBytes) < firstWarm) : observations;
+if (separateWarmups) {
+  const warm = observations.filter(r => Number(r.responseBodyBytes) >= firstWarm);
+  assert.ok(warm.length && warm.every(r => Number(r.responseBodyBytes) < firstWarm + inputs.length));
   assert.equal(warm.length + metrics.length, observations.length);
   samplesByRun(warm, runs);
   console.log("Analytics samples, warm-ups excluded, timed samples, timed startups");
@@ -31,23 +35,30 @@ const row = (...cells) => console.log("| " + cells.join(" | ") + " |");
 
 assert.deepEqual(runs.map(r => r.clients), [4, 8, 8, 4]);
 for (const { samples, clients, rounds, node } of runs) {
-  assert.equal(node, producer.version);
+  assert.equal(node, producer?.version ?? runs[0].node);
   assert.equal(rounds, compact ? 4 : 6);
-  const size = 2 * inputs.length * clients;
+  const size = variants.length * inputs.length * clients;
   assert.equal(samples.length, (rounds + 1) * size);
   const orders = new Set();
+  const positions = labels.map(() => new Set());
+  const neighbors = new Set();
   for (let round = -1; round < rounds; round++) {
     const group = samples.slice((round + 1) * size, (round + 2) * size);
-    const order = inputs.map((_, i) => group[2 * i * clients].label);
+    const order = inputs.map((_, i) => group[variants.length * i * clients].label);
     assert.deepEqual(order.toSorted(), labels.toSorted());
     if (round >= 0) {
       orders.add(order.join());
+      for (const [i, label] of order.entries()) {
+        positions[i].add(label);
+        if (i) neighbors.add(order[i - 1] + "/" + label);
+      }
       if (compact) assert.deepEqual(order, compactOrders[round].map(i => labels[i]));
     }
     for (const [i, s] of group.entries()) {
-      const pos = Math.floor(i / clients) % 2;
-      assert.equal(s.label, order[Math.floor(i / (clients * 2))]);
-      assert.equal(s.variant, variants[pos ^ Number(round % 2 === 1)]);
+      const pos = Math.floor(i / clients) % variants.length;
+      assert.equal(s.label, order[Math.floor(i / (clients * variants.length))]);
+      const reverse = variants.length > 1 && round % 2 === 1;
+      assert.equal(s.variant, variants[reverse ? 1 - pos : pos]);
       assert.equal(s.position, round < 0 ? -1 : pos);
       assert.equal(s.round, round);
       assert.equal(s.phase, round < 0 ? "warmup" : "timed");
@@ -58,16 +69,22 @@ for (const { samples, clients, rounds, node } of runs) {
     }
   }
   assert.equal(orders.size, rounds);
+  if (decoder) {
+    assert.ok(positions.every(p => p.size === labels.length));
+    assert.equal(neighbors.size, labels.length * (labels.length - 1));
+  }
 }
 
-console.log("Producer bytes, median thread CPU and elapsed microseconds per batch item");
-for (const input of inputs) {
-  const rows = producer.samples.filter(r => r.label === input.label);
-  assert.equal(rows.length, 60);
-  assert.ok(rows.every((r, i) => r.round === i && r.bytes === rows[0].bytes && r.wallUs > 0 && r.cpuUs > 0));
-  // Deflate output can differ across zlib versions.
-  if (!input.label.startsWith("gzip")) assert.equal(rows[0].bytes, input.body.length);
-  row(input.label, rows[0].bytes, rank(rows.map(s => s.cpuUs)), rank(rows.map(s => s.wallUs)));
+if (producer) {
+  console.log("Producer bytes, median thread CPU and elapsed microseconds per batch item");
+  for (const input of inputs) {
+    const rows = producer.samples.filter(r => r.label === input.label);
+    assert.equal(rows.length, 60);
+    assert.ok(rows.every((r, i) => r.round === i && r.bytes === rows[0].bytes && r.wallUs > 0 && r.cpuUs > 0));
+    // Deflate output can differ across zlib versions.
+    if (!input.label.startsWith("gzip")) assert.equal(rows[0].bytes, input.body.length);
+    row(input.label, rows[0].bytes, rank(rows.map(s => s.cpuUs)), rank(rows.map(s => s.wallUs)));
+  }
 }
 
 const grouped = samplesByRun(metrics, runs);
@@ -102,14 +119,26 @@ for (const clients of [4, 8, "all"]) {
   }
 }
 
-const target = compact ? "compact" : "binary";
+if (decoder) {
+  console.log("Run, distribution, weighted mean CPU (us) in fixed / compact / lookahead order");
+  for (const [i, { group }] of grouped.entries()) {
+    const cpu = sampledCpu(group, inputs);
+    assert.equal(cpu.length, inputs.length);
+    for (const suffix of ["", "-long"]) {
+      const results = cpu.filter(s => s.label.endsWith("-long") === Boolean(suffix));
+      row(i + 1, suffix ? "long" : "normal", ...results.map(s => s.meanUs.toFixed(1)));
+    }
+  }
+}
+
+const target = decoder ? "lookahead" : compact ? "compact" : "binary";
 console.log("Run, variant, distribution, median total (ms) in input order,", target, "wins over each control");
 for (const [i, run] of runs.entries()) {
   for (const variant of variants) {
     const rows = run.samples.filter(s => s.variant === variant && s.phase === "timed");
     const median = (label, round) => rank(rows.filter(s => s.label === label &&
       (round === undefined || s.round === round)).map(s => s.ms));
-    for (const suffix of compact ? ["", "-long"] : [""]) {
+    for (const suffix of separateWarmups ? ["", "-long"] : [""]) {
       const formats = labels.filter(label => label.endsWith("-long") === Boolean(suffix));
       const wins = other => Array.from({ length: run.rounds }, (_, r) =>
         median(target + suffix, r) < median(other, r)).filter(Boolean).length;
