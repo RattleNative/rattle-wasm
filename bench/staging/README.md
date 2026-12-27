@@ -462,3 +462,24 @@ done
 ```
 
 Each 4-client run sends 144 requests and each 8-client run sends 288. Allow about 770 MiB of request bodies across the four runs. If logs are incomplete, retry collection against the same private sample file before continuing with the next tag. The collector removes request identifiers and joins invocation wall times. All four modes use the same response size, so Analytics cannot distinguish them. This study needs only the four joined files. Delete the trial Workers, verify the previous Worker list, and remove the private files.
+
+### Compare wire formats
+
+The [wire study](../groups/wire.md) uses two independent deployments and three prebuilt request bodies. Build and check the exact bundles first.
+
+```sh
+npm run bundle:groups:wire:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-wire
+node_modules/.bin/esbuild bench/groups/wire-encode.js --bundle --platform=node --format=esm --outfile="$BUILD/encode.mjs"
+```
+
+Expect 20 ordinary checks, 84 pooled requests, and eight rejected uploads. Follow the [private deployment procedure](#run-another-comparison) with `jswire` and `wasmwire` as endpoint keys. Transfer their `.cloudflare/output` directories and the run, collect, metrics, and encode scripts. Use one fresh key and the same two deployments throughout. Allow time for startup and verify the account and new Worker names before deployment.
+
+Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-wire` in place of `--group-isolated`. Expect 1,008 requests including warm-ups and about 319 MiB of request bodies. Keep each private sample file until its logs join. Retry collection after ingestion delays without repeating the load. Query Analytics until stable, then run the producer benchmark separately on the same client with the same Node.js version.
+
+```sh
+node encode.mjs > encode.json
+```
+
+Copy the joined a4, b8, c8, d4, metrics, and encode JSON files to a local results directory after reviewing their fields. Run `node bench/groups/wire-report.js "$RESULTS"` from the repository root. Verify every sample and remove the two new Workers and private files. Compare the Worker list against the pretrial inventory.

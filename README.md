@@ -219,6 +219,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:groups:reuse:stage` | Build and dry-run the [buffer reuse comparison](bench/staging/README.md#compare-grouped-buffer-reuse). Requires Akashi and cf. |
 | `npm run bench:groups:phases` | Compare [six request stages](bench/groups/phases.md) on one local workerd connection. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run bundle:groups:phases:stage` | Dry-run the [single-origin diagnostic Worker](bench/staging/README.md#measure-grouped-request-stages-on-one-origin). Requires Akashi and cf. |
+| `npm run bundle:groups:wire:stage` | Compare [compact JSONL, gzip, and fixed-width records](bench/groups/wire.md) on independent JS and Wasm Workers. Requires Akashi and cf. |
 | `npm run bundle:groups:isolated:stage` | Build and dry-run [independent JS and Wasm Workers](bench/groups/isolated.md) for CPU, memory, GC, startup, and [upload timing](bench/groups/upload.md) comparisons. Requires Akashi and cf. |
 | `npm run bench:groups:prefix:kernel` | Measure [cumulative thresholds](bench/groups/prefix.md) across four distributions with Node.js thread CPU timing. Requires Akashi. |
 | `npm run bench:groups:prefix` | Compare direct and automatic Wasm updates with cumulative JavaScript in workerd. Requires Akashi, Linux procfs, and Python 3.9+. |
