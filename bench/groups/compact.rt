@@ -1,0 +1,49 @@
+#![dialect(Rattle)]
+
+use crate::auto16::BOUNDS;
+
+const N: usize = BOUNDS.len();
+const STEP: u64 = {
+    let width = crate::schema::cumulative_width(BOUNDS);
+    assert!(width != 0);
+    assert!(width * N as u64 <= 16384);
+    width
+};
+
+pub fn ranges() -> [u64; 1 + N * 2] { crate::auto16::ranges() }
+
+// A valid extension contributes at least 16,384 ms, above all thresholds.
+// Check its canonical range before skipping it. The adapter rejects an
+// impossible window count before merging any partial results.
+pub fn aggregate(mut bytes: &[u8]) -> [u64; 1 + N * 4] {
+    let mut out = [0u64; 1 + N * 4];
+    while let Some((chunk, rest)) = bytes.split_first_chunk::<4>() {
+        let header = u32::from_le_bytes(*chunk);
+        bytes = rest;
+        if header >= 0x80000000 {
+            let Some((extra, tail)) = bytes.split_first_chunk::<4>() else {
+                out[0] = u64::MAX;
+                return out;
+            };
+            let high = u32::from_le_bytes(*extra);
+            if high == 0 || high > 0x3ffff {
+                out[0] = u64::MAX;
+                return out;
+            }
+            bytes = tail;
+        } else {
+            let status = header & 0x1ffff;
+            let value = (header >> 17) as u64;
+            if status >= 200 && status <= 299 && value < STEP * N as u64 {
+                crate::schema::add_stats(&mut out, 1 + (value / STEP) as usize * 4, value);
+            }
+        }
+        out[0] += 1;
+    }
+    if !bytes.is_empty() {
+        out[0] = u64::MAX;
+        return out;
+    }
+    crate::schema::merge_bins(&mut out);
+    out
+}

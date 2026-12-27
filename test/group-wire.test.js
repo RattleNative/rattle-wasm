@@ -4,14 +4,15 @@ import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import js from "../bench/groups/jswire.js";
 import { caseWorker } from "../bench/groups/ordered-probe.js";
-import { readWire, wireCases } from "../bench/groups/wire.js";
-import { encodeRows, wireInputs } from "../bench/groups/wire-inputs.js";
+import { readWire, allWireCases, checkedCompact } from "../bench/groups/wire.js";
+import { encodeRows, wireInputs, compactInputs, wireRows } from "../bench/groups/wire-inputs.js";
 import { compactRoutes } from "../examples/groups/compact.js";
 import { groupWindow, GroupReadSpare } from "../examples/groups/http.js";
 
 const module = new WebAssembly.Module(readFileSync("build/groups-wire.wasm"));
 const api = new WebAssembly.Instance(module).exports;
-const wasm = caseWorker(compactRoutes(api, ["auto16", "binary"], new GroupReadSpare(), readWire), wireCases);
+const wasm = caseWorker(compactRoutes(checkedCompact(api), ["auto16", "binary", "compact"],
+  new GroupReadSpare(), readWire), allWireCases);
 const fixtures = wireInputs();
 const row = { cached: false, status: 200, duration_ms: 10 };
 
@@ -31,14 +32,17 @@ function fragmented(bytes) {
   });
 }
 
-test("binary producers check field types and ranges before packing", () => {
-  assert.deepEqual([...encodeRows([row], "binary")], [200, 0, 0, 0, 10, 0, 0, 0]);
+for (const format of ["binary", "compact"]) test(format + " producers check field types and ranges before packing", () => {
+  assert.deepEqual([...encodeRows([row], format)], format === "binary" ? [200, 0, 0, 0, 10, 0, 0, 0] : [200, 0, 20, 0]);
   for (const invalid of [{ cached: 0 }, { status: 1.5 }, { duration_ms: NaN }]) {
-    assert.throws(() => encodeRows([{ ...row, ...invalid }], "binary"), TypeError);
+    assert.throws(() => encodeRows([{ ...row, ...invalid }], format), TypeError);
   }
   for (const invalid of [{ status: -1 }, { status: 65536 }, { duration_ms: -1 }, { duration_ms: 2 ** 32 }]) {
-    assert.throws(() => encodeRows([{ ...row, ...invalid }], "binary"), RangeError);
+    assert.throws(() => encodeRows([{ ...row, ...invalid }], format), RangeError);
   }
+});
+
+test("reports must fit the staging response padding", () => {
   assert.throws(() => wireInputs(Array(100000).fill(row)), /padding/);
 });
 
@@ -55,7 +59,7 @@ for (const [name, worker] of Object.entries({ js, wasm })) {
         for (const cached of [true, false]) edges.push({ status, duration_ms, cached });
       }
     }
-    const inputs = [...fixtures, ...wireInputs(edges), ...wireInputs([])];
+    const inputs = [...compactInputs(), ...wireInputs(edges, 0, 4), ...wireInputs([], 0, 4)];
     await Promise.all(inputs.map(async input => {
       const res = await worker.fetch(request(input, fragmented(input.body)));
       assert.equal(res.status, 200);
@@ -138,3 +142,45 @@ test("pooled uploads balance all six orders, both Workers, and every lane", asyn
     }
   }
 });
+
+test("compact records preserve all fields independently of the group predicates", () => {
+  const edges = [0, 1, 16383, 16384, 16385, 32768, 0x80000000, 0xffffffff].map((duration_ms, i) => ({
+    duration_ms, status: i % 2 ? 65535 : 0, cached: i % 3 === 0,
+  }));
+  const rows = [...edges, ...wireRows(), ...wireRows(true)];
+  const bytes = encodeRows(rows, "compact");
+  let offset = 0;
+  for (const expected of rows) {
+    const header = bytes.readUInt32LE(offset);
+    offset += 4;
+    let duration_ms = (header >>> 17) & 16383;
+    if (header >>> 31) {
+      const high = bytes.readUInt32LE(offset);
+      assert.ok(high > 0 && high < 2 ** 18);
+      duration_ms += high * 16384;
+      offset += 4;
+    }
+    assert.deepEqual({ duration_ms, status: header & 65535, cached: Boolean(header & 65536) }, expected);
+  }
+  assert.equal(offset, bytes.length);
+  assert.equal(offset, 4 * (rows.length + rows.filter(r => r.duration_ms >= 16384).length));
+});
+
+for (const [name, worker] of Object.entries({ js, wasm })) {
+  test(name + " carries a split extension once and rejects incomplete or noncanonical values", async () => {
+    const prefix = Array(groupWindow / 4 - 1).fill(row);
+    const large = { ...row, duration_ms: 16384 };
+    const [input] = wireInputs([...prefix, large, row], 3, 1);
+    for (let partial = 1; partial <= 7; partial++) {
+      const bytes = input.body.subarray(0, groupWindow - 4 + partial);
+      assert.equal((await worker.fetch(request(input, fragmented(bytes)))).status, 400);
+    }
+    for (const high of [0, 0x40000, 0xffffffff]) {
+      const bytes = Buffer.from(input.body);
+      bytes.writeUInt32LE(high, groupWindow);
+      assert.equal((await worker.fetch(request(input, bytes))).status, 400);
+    }
+    const valid = await worker.fetch(request(input, fragmented(input.body)));
+    assert.equal(await valid.text(), input.expected);
+  });
+}

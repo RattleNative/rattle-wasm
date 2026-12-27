@@ -45,7 +45,7 @@
     "bench:groups:output": "npm run build:groups:bench && node bench/groups/heap.js && python3 bench/groups.py --output",
     "build:groups:ordered": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-ordered.wasm build/groups/g16.rt build/groups/ordered.rt",
     "bundle:groups:wire:stage": "npm run build:groups:wire && node bench/staging/build.js --group-wire",
-    "build:groups:wire": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-wire.wasm build/groups/auto16.rt bench/groups/binary.rt",
+    "build:groups:wire": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-wire.wasm build/groups/auto16.rt bench/groups/binary.rt bench/groups/compact.rt",
     "build:groups:isolated": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-isolated.wasm build/groups/auto8.rt build/groups/auto16.rt",
     "bundle:groups:isolated:stage": "npm run build:groups:isolated && node bench/staging/build.js --group-isolated",
     "build:groups:prefix": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-prefix.wasm build/groups/direct8.rt build/groups/auto8.rt build/groups/direct16.rt build/groups/auto16.rt",

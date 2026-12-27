@@ -1,3 +1,4 @@
+import { HTTPException } from "hono/http-exception";
 import { merge } from "../../examples/groups/http.js";
 import { ranges } from "./limits.js";
 
@@ -62,21 +63,32 @@ function finish(groups, totals, cumulative) {
   }
 }
 
-export function binaryReport() {
+export function binaryReport(compact = false) {
   const bounds = ranges(16);
   const width = bounds[0][1] + 1;
   function reduce(bytes, totals) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
     const groups = bounds.map(() => ({ count: 0, sum: 0, min: Infinity, max: 0 }));
-    for (let i = 0; i < bytes.length; i += 8) {
-      const status = view.getUint32(i, true);
-      const value = view.getUint32(i + 4, true);
+    let records = 0;
+    for (let i = 0; i < bytes.length;) {
+      records++;
+      const word = view.getUint32(i, true);
+      if (compact && word >= 0x80000000) {
+        if (i + 8 > bytes.length) throw new HTTPException(400);
+        const high = view.getUint32(i + 4, true);
+        if (!high || high > 0x3ffff) throw new HTTPException(400);
+        i += 8;
+        continue;
+      }
+      const status = compact ? word & 0x1ffff : word;
+      const value = compact ? word >>> 17 : view.getUint32(i + 4, true);
+      i += compact ? 4 : 8;
       if (status >= 200 && status <= 299 && value < width * bounds.length) {
         add(groups[Math.floor(value / width)], value);
       }
     }
     finish(groups, totals, true);
-    return bytes.length / 8;
+    return records;
   }
   return { ranges: bounds, reduce };
 }

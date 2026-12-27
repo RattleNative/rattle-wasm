@@ -2,11 +2,28 @@ import { HTTPException } from "hono/http-exception";
 import { groupWindow, readGroupRows } from "../../examples/groups/http.js";
 import { readWindows } from "../../worker/windows.js";
 
-export const wireCases = [
+const formats = [
   { name: "auto16", label: "jsonl", type: "application/x-ndjson" },
   { name: "auto16", label: "gzip", type: "application/gzip" },
   { name: "binary", label: "binary", type: "application/octet-stream" },
+  { name: "compact", label: "compact", type: "application/octet-stream" },
 ];
+
+export const wireCases = [...formats, ...formats.map(f => ({ ...f, label: f.label + "-long" }))];
+// Distinct response lengths let Analytics separate warm-ups from timed calls.
+export const allWireCases = [...wireCases, ...wireCases.map(f => ({ ...f, label: f.label + "-warm" }))];
+
+export function checkedCompact(api) {
+  const key = "akashi::compact::aggregate";
+  const result = new Uint32Array(api.memory.buffer, api.__input_base.value, 2);
+  return {
+    ...api,
+    [key](base, descriptor) {
+      api[key](base, descriptor);
+      if (result[1]) throw new HTTPException(400);
+    },
+  };
+}
 
 async function inflate(body, consume) {
   if (!body) throw new HTTPException(400);
@@ -34,16 +51,22 @@ async function inflate(body, consume) {
 
 // caseWorker checks that the label matches the route before dispatch.
 export async function readWire(request, consume, spare) {
-  const label = new URL(request.url).searchParams.get("case");
+  const label = new URL(request.url).searchParams.get("case").split("-")[0];
   if (label === "jsonl") return readGroupRows(request, consume, spare);
   if (label === "gzip") return inflate(request.body, consume);
 
-  // Each full window is a multiple of eight, even when reads split a row.
+  const compact = label === "compact";
+  // Only an extended header can have bit 31 set. Carry it to the next
+  // window without scanning each record in JS before the Wasm reduction.
   const tail = await readWindows(request.body, groupWindow, block => {
+    if (compact && (block[block.length - 1] & 128)) {
+      consume(block.subarray(0, -4));
+      return block.length - 4;
+    }
     consume(block);
     return block.length;
   }, { windowsPerRead: 4, spare, lengthHint: request.headers.get("Content-Length") });
-  if (tail.length % 8) throw new HTTPException(400);
+  if (tail.length % (compact ? 4 : 8)) throw new HTTPException(400);
   if (tail.length) consume(tail);
   spare.save(tail);
   return true;
