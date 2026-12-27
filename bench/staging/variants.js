@@ -1,9 +1,11 @@
+export const histogramNames = ["jsrows", "jscompact", "wasmpool", "histogram"];
 export const poolNames = ["wasmbase", "wasmpool", "pool4", "pool8"];
 export const runtimeNames = ["jsrows", "jscompact", "wasmbase", "wasmpool"];
 
 // Only use known variants when constructing the staging hostname pattern.
 export function variants(endpoints) {
-  const names = Object.hasOwn(endpoints, "pool4") ? poolNames
+  const names = Object.hasOwn(endpoints, "histogram") ? histogramNames
+    : Object.hasOwn(endpoints, "pool4") ? poolNames
     : Object.hasOwn(endpoints, "jsrows") ? runtimeNames
     : Object.hasOwn(endpoints, "jswire") ? ["jswire", "wasmwire"]
     : Object.hasOwn(endpoints, "jsbins") ? ["jsbins", "wasmbins"]
@@ -27,6 +29,7 @@ export function variants(endpoints) {
 }
 
 export function selectedVariants(args) {
+  if (args.includes("--group-histogram")) return histogramNames;
   if (args.includes("--group-pool")) return poolNames;
   if (args.includes("--group-runtime")) return runtimeNames;
   if (args.includes("--group-lookahead")) return ["phases"];

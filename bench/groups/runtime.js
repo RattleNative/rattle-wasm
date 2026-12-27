@@ -41,9 +41,9 @@ export function runtimeJS(json) {
   return observe(reads => groupRoutes([["events", reducer]], reads, json ? readGroupRows : pooledReader()));
 }
 
-export function runtimeWasm(module, pooled) {
-  const api = checkedCompact(new WebAssembly.Instance(module).exports, "lookahead");
-  return observe(reads => compactRoutes(api, ["lookahead"], reads, pooled ? pooledReader() : readBinary));
+export function runtimeWasm(module, pooled, name = "lookahead") {
+  const api = checkedCompact(new WebAssembly.Instance(module).exports, name);
+  return observe(reads => compactRoutes(api, [name], reads, pooled ? pooledReader() : readBinary));
 }
 
 export function adaptiveWasm(module, slots) {

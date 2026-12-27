@@ -14,7 +14,8 @@ export function runtimeInputs() {
       const expected = json.expected.trimEnd();
       const fixture = (input, path) => ({ ...input, path, label, expected });
       cases.push({ label, expected, status: 200, json: fixture(json, "/events"),
-        js: fixture(compact, "/events"), wasm: fixture(compact, "/lookahead") });
+        js: fixture(compact, "/events"), wasm: fixture(compact, "/lookahead"),
+        histogram: fixture(compact, "/histogram") });
     }
   }
   if (new Set(cases.map(c => c.expected.length)).size !== cases.length) throw new Error("Ambiguous runtime inputs");

@@ -19,7 +19,7 @@ if (variants(endpoints).join() !== selectedVariants(process.argv).join()) {
   throw new Error("Staging deployment does not match the selected benchmark");
 }
 const fixtures = selectInputs(process.argv);
-const uploads = ["--upload-timing", "--group-wire", "--group-lookahead", "--group-runtime", "--group-pool"];
+const uploads = ["--upload-timing", "--group-wire", "--group-lookahead", "--group-runtime", "--group-pool", "--group-histogram"];
 const driver = uploads.some(flag => process.argv.includes(flag)) ? measureUpload : measure;
 const result = await driver(endpoints, STAGE_KEY, { clients, fixtures, paced: process.argv.includes("--paced") });
 writeFileSync("samples.json", JSON.stringify(result));

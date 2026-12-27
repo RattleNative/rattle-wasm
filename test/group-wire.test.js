@@ -321,3 +321,18 @@ test("decoder staging reuses identical compact bodies and checks both extension 
     assert.equal((await worker.fetch(request(input, bad))).status, 400);
   }
 });
+
+test("histogram windows carry split extensions and recover after invalid uploads", async () => {
+  const { runtimeWasm } = await import("../bench/groups/runtime.js");
+  const module = new WebAssembly.Module(readFileSync("build/groups-histogram.wasm"));
+  const worker = runtimeWasm(module, true, "histogram");
+  const rows = [...Array(groupWindow / 4 - 1).fill(row), { ...row, duration_ms: 16384 }, row];
+  const [input] = wireInputs(rows, 3, 1);
+  input.path = "/histogram";
+  const bad = Buffer.from(input.body);
+  bad.writeUInt32LE(0, groupWindow);
+  for (const body of [bad, bad.subarray(0, groupWindow), bad.subarray(0, groupWindow + 1)]) {
+    assert.equal((await worker.fetch(request(input, fragmented(body)))).status, 400);
+    assert.equal(await (await worker.fetch(request(input, fragmented(input.body)))).text(), input.expected.trimEnd());
+  }
+});

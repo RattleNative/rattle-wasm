@@ -17,7 +17,9 @@ let entries = process.argv.includes("--stats")
 const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
-const groupRuntime = process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
+const histogram = process.argv.includes("--group-histogram");
+const runtimeModule = histogram ? "groups-histogram.wasm" : "groups-lookahead.wasm";
+const groupRuntime = histogram || process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
 const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
 if (groupRuntime || wire || process.argv.includes("--group-isolated")) {
@@ -82,10 +84,11 @@ for (const [variant, entry] of entries) {
     import { runtimeJS } from "../../../../bench/groups/runtime.js";
     const worker = runtimeJS(${variant === "jsrows"});
   ` : `
-    import module from "../../../../build/groups-lookahead.wasm";
+    import module from "../../../../build/${runtimeModule}";
     import { runtimeWasm, adaptiveWasm } from "../../../../bench/groups/runtime.js";
     const worker = ${variant.startsWith("pool")
       ? `adaptiveWasm(module, ${Number(variant.slice(4))})`
+      : variant === "histogram" ? 'runtimeWasm(module, true, "histogram")'
       : `runtimeWasm(module, ${variant === "wasmpool"})`};
   `) : bodies ? `
     import module from "../../../../build/fused-hybrid.wasm";
@@ -142,7 +145,7 @@ for (const [variant, entry] of entries) {
     const modules = Object.keys(worker.manifest.modules).filter(file => file.endsWith(".wasm"));
     const valid = variant.startsWith("js") ? modules.length === 0
       : modules.length === 1 && readFileSync(resolve(output, "bundle", modules[0]))
-        .equals(readFileSync(groupRuntime ? "build/groups-lookahead.wasm" : wire ? "build/groups-wire.wasm" : "build/groups-isolated.wasm"));
+        .equals(readFileSync(groupRuntime ? "build/" + runtimeModule : wire ? "build/groups-wire.wasm" : "build/groups-isolated.wasm"));
     if (!valid) {
       throw new Error("Unexpected Wasm payload in " + variant);
     }

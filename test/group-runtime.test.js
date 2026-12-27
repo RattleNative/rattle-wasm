@@ -113,18 +113,25 @@ test("a malformed final frame cannot contaminate a later pooled response", async
   }
 });
 
-test("the pooled driver pairs the same records across four balanced Worker positions", async t => {
+for (const variant of ["runtime", "histogram"]) {
+  test(variant + " pairs the same records across four balanced Worker positions", async t => {
+    await checkDriver(t, variant);
+  });
+}
+
+async function checkDriver(t, variant) {
   const { once } = await import("node:events");
   const { createServer } = await import("node:http");
   const { measureUpload } = await import("../bench/staging/upload.js");
   const { selectInputs } = await import("../bench/staging/stats.js");
   const { selectedVariants, variants } = await import("../bench/staging/variants.js");
-  const args = ["--group-runtime"];
+  const args = ["--group-" + variant];
   const targets = {};
   const inputs = selectInputs(args);
   let omit = false;
   for (const name of selectedVariants(args)) {
-    const field = name === "jsrows" ? "json" : name === "jscompact" ? "js" : "wasm";
+    const field = name === "jsrows" ? "json" : name === "jscompact" ? "js"
+      : name === "histogram" ? "histogram" : "wasm";
     const server = createServer(async (req, res) => {
       const parts = [];
       for await (const part of req) parts.push(part);
@@ -140,7 +147,8 @@ test("the pooled driver pairs the same records across four balanced Worker posit
     t.after(() => server.close());
     targets[name] = "http://127.0.0.1:" + server.address().port;
   }
-  assert.deepEqual(variants(targets), ["jsrows", "jscompact", "wasmbase", "wasmpool"]);
+  assert.deepEqual(variants(targets), variant === "histogram"
+    ? ["jsrows", "jscompact", "wasmpool", "histogram"] : ["jsrows", "jscompact", "wasmbase", "wasmpool"]);
   const options = { fixtures: inputs, clients: 2 };
   const { samples } = await measureUpload(targets, "test", options);
   assert.equal(samples.length, 80);
@@ -153,4 +161,4 @@ test("the pooled driver pairs the same records across four balanced Worker posit
   }
   omit = true;
   await assert.rejects(measureUpload(targets, "test", options), /Unexpected response/);
-});
+}

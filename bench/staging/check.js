@@ -100,7 +100,7 @@ const config :Workerd.Config = (
     }
     assert.equal(run.samples.length, 80);
     assert.ok(run.samples.every(s => s.ok && (s.variant !== "wasmbase" || s.spare === "sized")));
-    for (const name of endpoints.pool4 ? ["pool4", "pool8", "wasmpool"] : ["jscompact", "wasmpool"]) {
+    for (const name of Object.keys(endpoints).filter(n => n !== "wasmbase" && n !== "jsrows")) {
       assert.ok(run.samples.some(s => s.variant === name && s.spare === "hit"));
     }
     console.log(run.samples.length, "verified runtime responses with buffer reuse");

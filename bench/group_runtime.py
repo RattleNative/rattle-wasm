@@ -15,7 +15,9 @@ from run import BIN, OUT, ROOT, ROUNDS, WORKERD_CPUS
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="Runtime staging directory after check.js")
-    parser.add_argument("--pool", action="store_true", help="Compare four Wasm buffer policies")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--histogram", action="store_true", help="Compare compact Wasm reducers with two JS controls")
+    modes.add_argument("--pool", action="store_true", help="Compare four Wasm buffer policies")
     args = parser.parse_args()
     root = args.build
     if ROUNDS < 1:
@@ -28,7 +30,8 @@ console.log(JSON.stringify(inputs.map(f => ({
   json: f.json.body.toString("base64"), compact: f.wasm.body.toString("base64"),
 }))));
 """], cwd=ROOT))
-    names = (["wasmbase", "wasmpool", "pool4", "pool8"] if args.pool else
+    names = (["jsrows", "jscompact", "wasmpool", "histogram"] if args.histogram else
+             ["wasmbase", "wasmpool", "pool4", "pool8"] if args.pool else
              ["jsrows", "jscompact", "wasmbase", "wasmpool"])
     cases = []
     for fixture in fixtures:
@@ -38,7 +41,7 @@ console.log(JSON.stringify(inputs.map(f => ({
             for r in range(ROUNDS):
                 for i in [0, 1, 3, 2]:
                     name = names[(i + r) % 4]
-                    route = "/events" if name.startswith("js") else "/lookahead"
+                    route = "/events" if name.startswith("js") else "/histogram" if name == "histogram" else "/lookahead"
                     body = bodies[0] if name == "jsrows" else bodies[1]
                     run = measure(root / name / "local.capnp", clients, route, body,
                                   fixture["answer"].encode(), True, staged=True)
@@ -52,7 +55,8 @@ console.log(JSON.stringify(inputs.map(f => ({
     data = dict(workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                 workerd_cpus=WORKERD_CPUS, driver_cpus=sorted(os.sched_getaffinity(0)),
                 rounds=ROUNDS, warmup=WARMUP, requests=REQUESTS, cases=cases)
-    path = "group-pool-local.json" if args.pool else "group-runtime-local.json"
+    study = "histogram" if args.histogram else "pool" if args.pool else "runtime"
+    path = f"group-{study}-local.json"
     (OUT / path).write_text(json.dumps(data, indent=2) + "\n")
 
 
