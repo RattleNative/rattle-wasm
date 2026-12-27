@@ -438,3 +438,27 @@ node metrics.mjs "$PROFILE" a4.json b8.json c8.json d4.json > metrics.json
 ```
 
 If ingestion lags, retry collection for the current `samples.json` without resending requests. Resume with the next tag after successful collection. The four runs issue 808 requests. Repeat the Analytics query until results stabilize and cover the final requests. Check the sanitized outputs with `node bench/staging/report.js --group-isolated a4.json b8.json c8.json d4.json metrics.json`. Remove the two trial Workers and private files, and verify the original Worker list.
+
+### Trace client uploads and connection reuse
+
+Use the [independent Worker procedure](#compare-independent-cumulative-workers) with the same two builds and private endpoints. The [transport study](../groups/upload.md) uses Node.js diagnostics channels for Fetch and Node HTTP client events for the controlled requests. Verify the exact bundles before deployment.
+
+```sh
+npm run bundle:groups:isolated:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-isolated --upload-timing
+```
+
+Expect 26 ordinary checks and 72 transport checks. For the live trial, use the same account checks, new key, and private deployment steps as above. Use this loop in place of the ordinary client loop.
+
+```sh
+for tag in a4 b8 c8 d4; do
+  node run.mjs "${tag#?}" --group-isolated --upload-timing || exit 1
+  cp samples.json "samples-$tag.json"
+  sleep 8
+  node collect.mjs "$PROFILE" > "$tag.json" || exit 1
+  if [ "$tag" = b8 ]; then sleep 31; fi
+done
+```
+
+Each 4-client run sends 144 requests and each 8-client run sends 288. Allow about 770 MiB of request bodies across the four runs. If logs are incomplete, retry collection against the same private sample file before continuing with the next tag. The collector removes request identifiers and joins invocation wall times. All four modes use the same response size, so Analytics cannot distinguish them. This study needs only the four joined files. Delete the trial Workers, verify the previous Worker list, and remove the private files.

@@ -10,6 +10,8 @@ The [automatic threshold study](prefix.md) measures the current compile-time cho
 
 The [isolated deployment study](isolated.md) compares startup, memory, GC, and CPU with separate Workers using the same cumulative algorithm.
 
+The [upload timing study](upload.md) compares Fetch, fresh connections, pooled connections, and streamed request writes on those same builds.
+
 ## Controls
 
 All three Workers use Hono, the same streaming adapter, four windows per BYOB read, and identical responses. The [generator](generate.js) declares 2, 4, 8, or 16 cumulative thresholds ending at 159 ms. The 16-group case has ranges 0–9, 0–19, and so on through 0–159. They intentionally overlap. Each resolution uses exactly the same [64-byte rows](fixtures.js), including rejected records and values above all thresholds.

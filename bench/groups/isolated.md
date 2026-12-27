@@ -95,7 +95,7 @@ The table shows p50 / p95 in milliseconds for timed calls only, using nearest ra
 | 8 | 16-groups-256KiB | 184.3 / 479.0 | 4 / 10 | 250.0 / 442.7 | 3 / 4 |
 | 8 | 16-groups-1MiB | 441.8 / 900.4 | 15 / 38 | 700.4 / 984.2 | 8 / 15 |
 
-At eight clients with 1 MiB uploads, the Wasm Worker had a lower median wall time (8 vs. 15 ms) but a higher client median (700.4 vs. 441.8 ms). The client ranking reversed at four clients. The Worker timings cannot explain the full gap. This test did not separately time connection setup, upload, network scheduling, or response transfer. The two origins may experience different transport conditions.
+At eight clients with 1 MiB uploads, the Wasm Worker had a lower median wall time (8 vs. 15 ms) but a higher client median (700.4 vs. 441.8 ms). The client ranking reversed at four clients. The Worker timings cannot explain the full gap. The [upload timing follow-up](upload.md) separates client milestones and compares connection reuse. The two origins may experience different transport conditions.
 
 ## Reproduce
 
