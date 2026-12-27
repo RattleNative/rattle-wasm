@@ -8,8 +8,8 @@ mode=--arena
 case ${1:-} in
     '') output=rason ;;
     --cache|--numbers|--both) output="rason-${1#--}" ;;
-    --small|--mixed) output="rason-${1#--}"; mode=--arena-small ;;
-    *) echo 'usage: tools/rason.sh [--cache|--numbers|--both|--small|--mixed]' >&2; exit 2 ;;
+    --small|--mixed|--lines) output="rason-${1#--}"; mode=--arena-small ;;
+    *) echo 'usage: tools/rason.sh [--cache|--numbers|--both|--small|--mixed|--lines]' >&2; exit 2 ;;
 esac
 mkdir -p build
 stage=$(mktemp -d "$PWD/build/rason.XXXXXXXX")
@@ -36,7 +36,7 @@ fi
 if [[ $output == rason-numbers || $output == rason-both || $mode == --arena-small ]]; then
     cat examples/json/runs.rt examples/rason/numbers.rt >>"$src/parser/direct.rt"
     skip=skip_integers
-    if [[ $output == rason-mixed ]]; then
+    if [[ $output == rason-mixed || $output == rason-lines ]]; then
         cat examples/rason/mixed.rt >>"$src/parser/direct.rt"
         skip=skip_mixed
     fi
@@ -49,6 +49,18 @@ pub mod latency;
 mod scan { pub use crate::latency::valid_json; }
 mod batch;
 RT
-tools/rt2wasm.sh --optimize "$mode" "$src/lib.rt" rason "build/$output.wasm" \
-    latency::operation latency::prefix latency::aggregate latency::valid_json
+items=(latency::operation latency::prefix latency::aggregate latency::valid_json)
+if [[ $output == rason-lines ]]; then
+    cp examples/groups/output.rt "$src/group_output.rt"
+    cp bench/groups/lines.rt bench/groups/frequencies.rt "$src/"
+    cat bench/groups/lines-rason.rt >>"$src/latency.rt"
+    cat >>"$src/lib.rt" <<'RT'
+pub mod lines;
+mod frequencies;
+pub mod group_output;
+mod fallback { pub(crate) use crate::latency::Reader; }
+RT
+    items=(group_output::encode lines::ranges lines::aggregate)
+fi
+tools/rt2wasm.sh --optimize "$mode" "$src/lib.rt" rason "build/$output.wasm" "${items[@]}"
 printf '%s\n' "$revision" >"build/$output.revision"

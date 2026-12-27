@@ -1,0 +1,85 @@
+#![dialect(Rattle)]
+
+use std::simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x16, u8x32};
+
+// This probe is specific to the 16 cumulative latency thresholds. A zero
+// length leaves the entire row for the full parser, including any suffix.
+#[inline(always)]
+fn probe(bytes: &[u8]) -> (usize, usize) {
+    // The last 16-byte load starts at offset 43 for an uncached row.
+    if bytes.len() < 59 { return (0, 0); }
+    let first = u8x16::from_slice(bytes);
+    let uncached = first.simd_eq(u8x16::from_array(*b"{\"cached\":false,")).to_bitmask() == 65535;
+    let pos = if uncached { 16 } else {
+        if first.simd_eq(u8x16::from_array(*b"{\"cached\":true,\"")).to_bitmask() != 65535 {
+            return (0, 0);
+        }
+        15
+    };
+    let status = u8x16::from_slice(&bytes[pos..]);
+    let keys = status.simd_eq(u8x16::from_array(*b"\"status\":200,\"du")).to_bitmask();
+    let digits = (status - u8x16::splat(48)).simd_le(u8x16::splat(9)).to_bitmask();
+    let last = u8x16::from_slice(&bytes[pos + 12..]);
+    let field = last.simd_eq(u8x16::from_array(*b",\"duration_ms\":0")).to_bitmask();
+    // Match the nine-byte key, three status digits, and the next
+    // fifteen literal bytes. Bit 9 of keys tests the hundreds digit.
+    if keys & 0x1ff != 0x1ff || digits & 0xe00 != 0xe00 || field & 0x7fff != 0x7fff { return (0, 0); }
+
+    let start = pos + 27;
+    let block = u8x16::from_slice(&bytes[start..]);
+    let mask = (block - u8x16::splat(48)).simd_le(u8x16::splat(9)).to_bitmask();
+    let n = (!mask).trailing_zeros() as usize;
+    if n == 0 || n > 10 || bytes[start + n] != b'}' { return (0, 0); }
+    let after = start + n + 1;
+    let end = if bytes[after] == 10 {
+        after + 1
+    } else {
+        // Check every padding byte of a 64-byte row, including any
+        // unexpected line break, before consuming the final LF.
+        if bytes.len() < 64 || bytes[63] != 10 { return (0, 0); }
+        let pad = u8x32::from_slice(&bytes[31..]).simd_eq(u8x32::splat(32)).to_bitmask();
+        if (!pad & 0xffffffff) >> (after - 31) != 0 { return (0, 0); }
+        64
+    };
+    // Longer integers exceed the final threshold. Leading zeros and
+    // overflow also count as one row without any measurement.
+    if !uncached || keys & 0x200 == 0 || n > 3 || (n > 1 && bytes[start] == 48) {
+        return (end, 160);
+    }
+    let mut value = (bytes[start] - 48) as usize;
+    if n >= 2 { value = value * 10 + (bytes[start + 1] - 48) as usize; }
+    if n == 3 { value = value * 10 + (bytes[start + 2] - 48) as usize; }
+    (end, value.min(160))
+}
+
+pub fn ranges() -> [u64; 33] {
+    let mut out = [0u64; 33];
+    out[0] = 16;
+    let mut i = 1;
+    while i <= 16 {
+        out[i * 2] = (i * 10 - 1) as u64;
+        i += 1;
+    }
+    out
+}
+
+pub fn aggregate(mut bytes: &[u8]) -> [u64; 65] {
+    let mut out = [0u64; 65];
+    let mut reader = crate::fallback::Reader::new();
+    let mut freq = [0u32; 161];
+    while !bytes.is_empty() {
+        let (size, bin) = probe(bytes);
+        if size != 0 {
+            freq[bin] += 1;
+            bytes = &bytes[size..];
+        } else {
+            let (end, _, _) = crate::batch::next_line(bytes, 0, 0);
+            let value = reader.read(&bytes[..end]);
+            if value < 160 { freq[value as usize] += 1; }
+            bytes = &bytes[(end + 1).min(bytes.len())..];
+        }
+        out[0] += 1;
+    }
+    crate::finish_counts!(out, freq, 160, 10);
+    out
+}

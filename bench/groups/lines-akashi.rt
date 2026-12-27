@@ -1,0 +1,12 @@
+#![dialect(Rattle)]
+
+// The generated ordered matcher also handles arbitrary member order.
+#[derive(Drop)]
+pub(crate) struct Reader;
+
+impl Reader {
+    pub(crate) fn new() -> Self { Reader }
+    pub(crate) fn read(&mut self, row: &[u8]) -> u64 {
+        crate::auto16::read_ordered(row)
+    }
+}

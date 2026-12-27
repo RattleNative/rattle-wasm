@@ -85,11 +85,15 @@ case ${1:-} in
                     echo "Invalid or conflicting schema module: $file" >&2
                     exit 2
                 fi
-                if [[ $file -ef bench/groups/histogram.rt ]]; then
+                if [[ $file -ef bench/groups/lines.rt || $file -ef bench/groups/histogram.rt ]]; then
                     if [[ ! -e $src/frequencies.rt ]]; then
                         cp bench/groups/frequencies.rt "$src/"
                         printf 'mod frequencies;\n' >>"$src/lib.rt"
                     fi
+                fi
+                if [[ $file -ef bench/groups/lines.rt ]]; then
+                    cp bench/groups/lines-akashi.rt "$src/fallback.rt"
+                    printf 'mod fallback;\n' >>"$src/lib.rt"
                 fi
                 cp -- "$file" "$src/$name.rt"
                 printf 'pub mod %s;\n' "$name" >>"$src/lib.rt"

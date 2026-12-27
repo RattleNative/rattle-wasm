@@ -1,0 +1,17 @@
+
+// Appended to the staged Rason report. Retain the Direct header cache
+// across fallback rows within this immutable input window.
+#[derive(Drop)]
+pub(crate) struct Reader<'a> {
+    window: Window<'a>,
+}
+
+impl<'a> Reader<'a> {
+    pub(crate) fn new() -> Self { Reader { window: Window::new() } }
+    pub(crate) fn read(&mut self, row: &'a [u8]) -> u64 {
+        if let Ok(Event { cached: Some(false), status: Some(s), duration: Some(ms) }) = self.window.read::<Event>(row) {
+            if s >= 200 && s <= 299 { return ms as u64; }
+        }
+        u64::MAX
+    }
+}
