@@ -1,0 +1,54 @@
+#![dialect(Rattle)]
+
+use crate::auto16::BOUNDS;
+
+const N: usize = BOUNDS.len();
+const STEP: u64 = {
+    let width = crate::schema::cumulative_width(BOUNDS);
+    assert!(width != 0);
+    assert!(width * N as u64 <= 16384);
+    width
+};
+
+pub fn ranges() -> [u64; 1 + N * 2] { crate::auto16::ranges() }
+
+#[inline(always)]
+fn record(out: &mut [u64], header: u32) {
+    let status = header & 0x1ffff;
+    // Keep bit 31 in the shifted value. It places every extended duration
+    // above the last threshold even when all low duration bits are zero.
+    let value = (header >> 17) as u64;
+    if status >= 200 && status <= 299 && value < STEP * N as u64 {
+        crate::schema::add_stats(out, 1 + (value / STEP) as usize * 4, value);
+    }
+    out[0] += 1;
+}
+
+pub fn aggregate(mut bytes: &[u8]) -> [u64; 1 + N * 4] {
+    let mut out = [0u64; 1 + N * 4];
+    let mut invalid = 0u32;
+    while let Some((chunk, _)) = bytes.split_first_chunk::<8>() {
+        let pair = u64::from_le_bytes(*chunk);
+        let header = pair as u32;
+        let high = (pair >> 32) as u32;
+        let extra = header >> 31;
+        // The next word may be another header. Only validate it for an
+        // extension. Subtracting one maps zero outside the allowed range.
+        invalid |= extra & (high.wrapping_sub(1) >= 0x3ffff) as u32;
+        record(&mut out, header);
+        bytes = &bytes[4 + (extra as usize) * 4..];
+    }
+    // A final unpaired word must describe a short record.
+    if let Some((chunk, rest)) = bytes.split_first_chunk::<4>() {
+        let header = u32::from_le_bytes(*chunk);
+        invalid |= header >> 31;
+        record(&mut out, header);
+        bytes = rest;
+    }
+    if !bytes.is_empty() || invalid != 0 {
+        out[0] = u64::MAX;
+        return out;
+    }
+    crate::schema::merge_bins(&mut out);
+    out
+}

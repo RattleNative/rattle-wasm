@@ -227,3 +227,52 @@ test("compact uploads separate warm-up responses and balance format positions", 
     }
   }
 });
+
+test("lookahead and deployed reducers agree with an independent compact decoder", () => {
+  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync("build/groups-lookahead.wasm"))).exports;
+  const base = api.__input_base.value;
+  const descriptor = new Uint32Array(api.memory.buffer, base + 544, 4);
+  const result = new BigUint64Array(api.memory.buffer, base, 65);
+  const input = new Uint8Array(api.memory.buffer, base + 576, groupWindow);
+  const calls = ["compact", "lookahead"].map(name => api["akashi::" + name + "::aggregate"]);
+  function reference(bytes) {
+    if (bytes.length % 4) return null;
+    const records = [];
+    for (let i = 0; i < bytes.length; i += 4) {
+      const status = bytes.readUInt16LE(i);
+      const packed = bytes.readUInt16LE(i + 2);
+      let duration_ms = (packed >> 1) & 16383;
+      if (packed & 32768) {
+        i += 4;
+        if (i >= bytes.length) return null;
+        const high = bytes.readUInt32LE(i);
+        if (high < 1 || high >= 262144) return null;
+        duration_ms += high * 16384;
+      }
+      records.push({ status, cached: !!(packed & 1), duration_ms });
+    }
+    const report = JSON.parse(wireInputs(records, 3, 1)[0].expected);
+    return [records.length, ...report.groups.flatMap(g => [g.count, g.sum, g.min ?? 0, g.max ?? 0])].map(BigInt);
+  }
+  function check(bytes) {
+    const answer = reference(bytes);
+    descriptor.set([input.byteOffset, 0, bytes.length, 0]);
+    input.set(bytes);
+    for (const call of calls) {
+      call(base, base + 544);
+      if (answer) assert.deepEqual([...result], answer);
+      else assert.equal(result[0], 0xffffffffffffffffn);
+      assert.ok(bytes.equals(input.subarray(0, bytes.length)));
+    }
+  }
+  const bytes = encodeRows([row, { ...row, duration_ms: 16384 }, { ...row, duration_ms: 0xffffffff },
+    { ...row, duration_ms: 0 }, { ...row, duration_ms: 159 }], "compact");
+  for (let n = 0; n <= bytes.length; n++) check(bytes.subarray(0, n));
+  for (let i = 0; i < bytes.length; i++) {
+    const changed = Buffer.from(bytes);
+    for (let value = 0; value < 256; value++) {
+      changed[i] = value;
+      check(changed);
+    }
+  }
+});
