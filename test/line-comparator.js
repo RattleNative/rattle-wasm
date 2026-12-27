@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { groupWindow } from "../examples/groups/http.js";
 import { wireInputs, wireRows } from "../bench/groups/wire-inputs.js";
+import { lineWorker } from "../bench/groups/runtime.js";
+import { lineInputs } from "../bench/groups/line-inputs.js";
+import { runtimeInputs } from "../bench/groups/runtime-inputs.js";
+import { transferReader } from "./transfer-reader.js";
 import { ranges } from "../bench/groups/limits.js";
 
 function bind(file, prefix, pages) {
@@ -37,6 +41,36 @@ export function compareLines(rason) {
     const actual = reduce(bytes);
     if (!actual.every((n, i) => n === expected[i])) assert.deepEqual([...actual], [...expected], bytes.toString("hex"));
   }
+
+  test(name + " preserves reports across interleaved uploads and every fallback layout", async () => {
+    const module = new WebAssembly.Module(readFileSync("build/" + (rason ? "rason" : "groups") + "-lines.wasm"));
+    const routes = rason ? ["rasonrows"] : ["ordered", "simdrows"];
+    const cases = lineInputs();
+    const live = runtimeInputs().filter(c => !c.label.endsWith("-warm"));
+    for (const [i, input] of live.entries()) {
+      assert.ok(input.json.body.equals(cases[i].json.body));
+      assert.equal(input.expected, cases[i].expected);
+    }
+    for (const variant of routes) {
+      const worker = lineWorker(module, variant);
+      async function upload(bytes, status, expected) {
+        const req = new Request("https://example.org/events", {
+          method: "POST", headers: { "Content-Length": String(bytes.length) },
+        });
+        const body = transferReader(bytes);
+        Object.defineProperty(req, "body", { value: body });
+        const res = await worker.fetch(req);
+        assert.equal(res.status, status);
+        assert.equal(await res.text(), expected);
+        assert.ok(body.released);
+        return res.headers.get("X-Stage-Spare");
+      }
+      await Promise.all(cases.map(c => upload(c.json.body, 200, c.expected)));
+      assert.equal(await upload(cases[0].json.body, 200, cases[0].expected), "hit");
+      await upload(Buffer.alloc(groupWindow, 32), 413, "");
+      await upload(cases[1].json.body, 200, cases[1].expected);
+    }
+  });
 
   test(name + " matches ordered semantics across byte substitutions and every prefix", t => {
     let checked = 0;

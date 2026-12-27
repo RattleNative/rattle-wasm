@@ -113,7 +113,7 @@ test("a malformed final frame cannot contaminate a later pooled response", async
   }
 });
 
-for (const variant of ["runtime", "histogram"]) {
+for (const variant of ["runtime", "histogram", "lines"]) {
   test(variant + " pairs the same records across four balanced Worker positions", async t => {
     await checkDriver(t, variant);
   });
@@ -130,7 +130,7 @@ async function checkDriver(t, variant) {
   const inputs = selectInputs(args);
   let omit = false;
   for (const name of selectedVariants(args)) {
-    const field = name === "jsrows" ? "json" : name === "jscompact" ? "js"
+    const field = variant === "lines" || name === "jsrows" ? "json" : name === "jscompact" ? "js"
       : name === "histogram" ? "histogram" : "wasm";
     const server = createServer(async (req, res) => {
       const parts = [];
@@ -147,7 +147,8 @@ async function checkDriver(t, variant) {
     t.after(() => server.close());
     targets[name] = "http://127.0.0.1:" + server.address().port;
   }
-  assert.deepEqual(variants(targets), variant === "histogram"
+  assert.deepEqual(variants(targets), variant === "lines"
+    ? ["jsrows", "ordered", "simdrows", "rasonrows"] : variant === "histogram"
     ? ["jsrows", "jscompact", "wasmpool", "histogram"] : ["jsrows", "jscompact", "wasmbase", "wasmpool"]);
   const options = { fixtures: inputs, clients: 2 };
   const { samples } = await measureUpload(targets, "test", options);

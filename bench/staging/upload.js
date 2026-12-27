@@ -157,7 +157,7 @@ export async function measureUpload(endpoints, key, { clients, fixtures, rounds 
         const indices = round < 0 ? [1, 3] : round % 2 ? [2, 0] : [0, 2];
         for (const i of indices) {
           for (const [pos, name] of order.entries()) {
-            const field = name === "jsrows" ? "json" : name === "jscompact" ? "js"
+            const field = names.includes("simdrows") || name === "jsrows" ? "json" : name === "jscompact" ? "js"
               : name === "histogram" ? "histogram" : "wasm";
             await burst(name, "pooled", round < 0 ? "warmup" : "timed", round, pos, fixtures[i][field]);
           }

@@ -57,3 +57,19 @@ export function adaptiveWasm(module, slots) {
     return compactRoutes(api, ["lookahead"], undefined, reader);
   });
 }
+
+// Bind both crate namespaces to the same route and output ABI once at
+// startup. All JSONL variants use the same reader and unpadded response.
+export function lineWorker(module, variant) {
+  const api = new WebAssembly.Instance(module).exports;
+  const crate = variant === "rasonrows" ? "rason" : "akashi";
+  const kernel = crate + (variant === "ordered" ? "::auto16::" : "::lines::");
+  const bound = {
+    memory: api.memory,
+    __input_base: api.__input_base,
+    "akashi::events::ranges": api[kernel + "ranges"],
+    "akashi::events::aggregate": api[kernel + "aggregate"],
+    "akashi::group_output::encode": api[crate + "::group_output::encode"],
+  };
+  return observe(reads => compactRoutes(bound, ["events"], reads));
+}
