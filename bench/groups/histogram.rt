@@ -52,32 +52,7 @@ pub fn aggregate(mut bytes: &[u8]) -> [u64; 1 + N * 4] {
         return out;
     }
 
-    // Walking durations in ascending order gives the cumulative minimum
-    // and maximum without any comparisons in the per-record loop.
     out[0] = total as u64;
-    let mut count = 0u64;
-    let mut sum = 0u64;
-    let mut min = 0u64;
-    let mut max = 0u64;
-    let mut i = 0;
-    let mut j = 1;
-    while i < END {
-        let stop = i + STEP;
-        while i < stop {
-            let n = freq[i] as u64;
-            if n != 0 {
-                if count == 0 { min = i as u64; }
-                max = i as u64;
-                count += n;
-                sum += n * i as u64;
-            }
-            i += 1;
-        }
-        out[j] = count;
-        out[j + 1] = sum;
-        out[j + 2] = min;
-        out[j + 3] = max;
-        j += 4;
-    }
+    crate::finish_counts!(out, freq, END, STEP);
     out
 }
