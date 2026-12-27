@@ -94,12 +94,48 @@ export class GroupReadSpare {
   }
 }
 
-export async function readGroupRows(request, consume, spare) {
+// One pool belongs to one isolate. The budget includes checked-out slots.
+// Over-budget requests keep their own length-sized buffers and never wait.
+export function adaptiveGroupReader({ maxBytes, onTake, read = readGroupRows }) {
+  const capacity = 4 * groupWindow;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < capacity) {
+    throw new RangeError("Expected a budget for at least one group buffer");
+  }
+  const limit = Math.floor(maxBytes / capacity);
+  const idle = [];
+  let active = 0;
+  let peak = 0;
+  let arrivals = 0;
+  return async (request, consume) => {
+    const length = Number(request.headers.get("Content-Length"));
+    const reserve = active < limit && Number.isSafeInteger(length) && length >= 2 * groupWindow;
+    const slot = reserve ? idle.pop() ?? new GroupReadSpare(onTake) : undefined;
+    if (slot) active++;
+    peak = Math.max(peak, active);
+    // Reclaim excess slots after a quieter interval. Count arrivals so
+    // cleanup needs neither a timer nor a clock that advances during CPU work.
+    if (++arrivals === 16) {
+      const keep = peak - active;
+      if (idle.length > keep) idle.length = keep;
+      peak = 0;
+      arrivals = 0;
+    }
+    if (!slot) return read(request, consume, undefined, length);
+    try {
+      return await read(request, consume, slot, null);
+    } finally {
+      active--;
+      idle.push(slot);
+    }
+  };
+}
+
+export async function readGroupRows(request, consume, spare, lengthHint = request.headers.get("Content-Length")) {
   const tail = await readWindows(request.body, groupWindow, block => {
     const consumed = block.lastIndexOf(10) + 1;
     if (consumed) consume(block.subarray(0, consumed));
     return consumed;
-  }, { windowsPerRead: 4, spare, lengthHint: request.headers.get("Content-Length") });
+  }, { windowsPerRead: 4, spare, lengthHint });
   if (!tail) return false;
   if (tail.length) consume(tail);
   spare?.save(tail);

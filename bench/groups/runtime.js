@@ -1,4 +1,4 @@
-import { GroupReadSpare, groupRoutes, groupWindow, readGroupRows } from "../../examples/groups/http.js";
+import { adaptiveGroupReader, GroupReadSpare, groupRoutes, groupWindow, readGroupRows } from "../../examples/groups/http.js";
 import { compactRoutes } from "../../examples/groups/compact.js";
 import { binaryReport, report } from "./js-report.js";
 import { checkedCompact, readBinary } from "./wire.js";
@@ -44,4 +44,16 @@ export function runtimeJS(json) {
 export function runtimeWasm(module, pooled) {
   const api = checkedCompact(new WebAssembly.Instance(module).exports, "lookahead");
   return observe(reads => compactRoutes(api, ["lookahead"], reads, pooled ? pooledReader() : readBinary));
+}
+
+export function adaptiveWasm(module, slots) {
+  const api = checkedCompact(new WebAssembly.Instance(module).exports, "lookahead");
+  return observe(({ onTake }) => {
+    const reader = adaptiveGroupReader({
+      maxBytes: slots * 4 * groupWindow,
+      onTake,
+      read: (request, consume, spare, length) => readBinary(request, consume, spare, true, length, true),
+    });
+    return compactRoutes(api, ["lookahead"], undefined, reader);
+  });
 }

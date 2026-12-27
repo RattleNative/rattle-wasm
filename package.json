@@ -68,7 +68,7 @@
     "bundle:groups:reuse:stage": "npm run build:groups:bench && node bench/staging/build.js --group-reuse",
     "bundle:groups:output:stage": "npm run build:groups:bench && node bench/staging/build.js --group-output",
     "build:groups:bench": "bash tools/groups.sh",
-    "test:groups": "npm run build:groups && npm run build:groups:output && npm run build:groups:bench && npm run build:groups:phases && npm run build:groups:ordered && npm run build:groups:batched && npm run build:groups:prefix && npm run build:groups:isolated && npm run build:groups:wire && npm run build:groups:lookahead && node --test test/group-runtime.test.js test/group-wire.test.js test/group-isolated.test.js test/group-batched.test.js test/group-ordered.test.js test/group-phases.test.js test/groups.test.js test/group-output.test.js",
+    "test:groups": "npm run build:groups && npm run build:groups:output && npm run build:groups:bench && npm run build:groups:phases && npm run build:groups:ordered && npm run build:groups:batched && npm run build:groups:prefix && npm run build:groups:isolated && npm run build:groups:wire && npm run build:groups:lookahead && node --test test/group-pool.test.js test/group-runtime.test.js test/group-wire.test.js test/group-isolated.test.js test/group-batched.test.js test/group-ordered.test.js test/group-phases.test.js test/groups.test.js test/group-output.test.js",
     "bundle:groups": "npm run build:groups && wrangler deploy --config examples/groups/wrangler.jsonc --dry-run --outdir ../../dist/groups",
     "bench:groups": "npm run build:groups:bench && python3 bench/groups.py",
     "bundle:groups:stage": "npm run build:groups:bench && node bench/staging/build.js --groups",
