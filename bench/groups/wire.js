@@ -56,6 +56,11 @@ export async function readWire(request, consume, spare) {
   if (label === "gzip") return inflate(request.body, consume);
 
   const compact = label === "compact" || label === "lookahead";
+  return readBinary(request, consume, spare, compact);
+}
+
+export async function readBinary(request, consume, spare, compact = true,
+  lengthHint = request.headers.get("Content-Length"), finalView = false) {
   // Only an extended header can have bit 31 set. Carry it to the next
   // window without scanning each record in JS before the Wasm reduction.
   const tail = await readWindows(request.body, groupWindow, block => {
@@ -65,9 +70,9 @@ export async function readWire(request, consume, spare) {
     }
     consume(block);
     return block.length;
-  }, { windowsPerRead: 4, spare, lengthHint: request.headers.get("Content-Length") });
+  }, { windowsPerRead: 4, spare, lengthHint, finalView });
   if (tail.length % (compact ? 4 : 8)) throw new HTTPException(400);
   if (tail.length) consume(tail);
-  spare.save(tail);
+  spare?.save(tail);
   return true;
 }
