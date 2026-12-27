@@ -3,14 +3,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { groupWindow } from "../../examples/groups/http.js";
 import { sampleGroups, sampledCpu, sampledResources, samplesByRun } from "../staging/sampled.js";
-import { runtimeNames, poolNames } from "../staging/variants.js";
+import { histogramNames, runtimeNames, poolNames } from "../staging/variants.js";
 import { runtimeInputs } from "./runtime-inputs.js";
 import { durations } from "./upload-stats.js";
 
 const pool = process.argv.includes("--pool");
-const names = pool ? poolNames : runtimeNames;
-const prefix = pool ? "group-pool-" : "group-runtime-";
-const directory = process.argv.slice(2).find(arg => arg !== "--pool");
+const histogram = process.argv.includes("--histogram");
+assert.ok(!(histogram && pool), "Choose one comparison");
+const names = histogram ? histogramNames : pool ? poolNames : runtimeNames;
+const prefix = histogram ? "group-histogram-" : pool ? "group-pool-" : "group-runtime-";
+const directory = process.argv.slice(2).find(arg => arg !== "--pool" && arg !== "--histogram");
 const load = tag => JSON.parse(readFileSync(directory ? join(directory, tag + ".json")
   : new URL("../results/" + prefix + tag + ".json", import.meta.url)));
 const inputs = runtimeInputs();
@@ -107,6 +109,14 @@ for (const condition of conditions) {
   }
 }
 
+if (histogram) {
+  console.log("Input, weighted mean CPU ratios vs histogram for JSONL JS, compact JS and lookahead");
+  for (const label of labels) {
+    const means = names.map(name => sampledCpu(observations.filter(r => r.variant === name), inputs)
+      .find(c => c.label === label).meanUs);
+    row(label, ...means.slice(0, 3).map(mean => (mean / means[3]).toFixed(2)));
+  }
+}
 console.log("Run, input, weighted mean CPU in Worker order (us)");
 for (const [i, rows] of byRun.entries()) {
   for (const label of labels) {
@@ -118,6 +128,7 @@ for (const [i, rows] of byRun.entries()) {
 for (const tag of directory ? [] : pool ? ["local", "repeat"] : ["local"]) {
   const { rounds, requests, cases } = load(tag);
   if (pool) console.log(tag, "last columns show median paired CPU ratio and wins against one slot");
+  if (histogram) console.log(tag, "last columns show median paired CPU ratio and wins against lookahead");
   const median = values => {
     const sorted = values.toSorted((a, b) => a - b);
     return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
@@ -132,11 +143,11 @@ for (const tag of directory ? [] : pool ? ["local", "repeat"] : ["local"]) {
         const expected = Math.min(slots, clients) * requests / clients;
         for (const run of group) assert.equal(run.hits, expected);
       }
-      const ratios = pool ? group.map((r, i) => r.main_cpu_us / runs.wasmpool[i].main_cpu_us) : [];
+      const ratios = pool || histogram ? group.map((r, i) => r.main_cpu_us / runs.wasmpool[i].main_cpu_us) : [];
       row(label, clients, name, median(group.map(r => r.main_cpu_us)).toFixed(1),
         (median(group.map(r => r.peak_kib)) / 1024).toFixed(2),
         group.reduce((n, r) => n + r.hits, 0), rounds * requests,
-        ...(pool ? [median(ratios).toFixed(3), ratios.filter(r => r < 1).length] : []));
+        ...(pool || histogram ? [median(ratios).toFixed(3), ratios.filter(r => r < 1).length] : []));
     }
   }
 }
