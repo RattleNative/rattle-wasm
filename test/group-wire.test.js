@@ -228,13 +228,28 @@ test("compact uploads separate warm-up responses and balance format positions", 
   }
 });
 
-test("lookahead and deployed reducers agree with an independent compact decoder", () => {
-  const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync("build/groups-lookahead.wasm"))).exports;
-  const base = api.__input_base.value;
-  const descriptor = new Uint32Array(api.memory.buffer, base + 544, 4);
-  const result = new BigUint64Array(api.memory.buffer, base, 65);
-  const input = new Uint8Array(api.memory.buffer, base + 576, groupWindow);
-  const calls = ["compact", "lookahead"].map(name => api["akashi::" + name + "::aggregate"]);
+test("compact reducers agree with an independent decoder for valid and malformed windows", () => {
+  function reducer(file, names) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync("build/groups-" + file + ".wasm"))).exports;
+    const base = api.__input_base.value;
+    const descriptor = new Uint32Array(api.memory.buffer, base + 544, 4);
+    const result = new BigUint64Array(api.memory.buffer, base, 65);
+    const input = new Uint8Array(api.memory.buffer, base + 576, groupWindow);
+    const calls = names.map(name => api["akashi::" + name + "::aggregate"]);
+    return (bytes, answer) => {
+      descriptor.set([input.byteOffset, 0, bytes.length, 0]);
+      input.set(bytes);
+      for (const call of calls) {
+        call(base, base + 544);
+        if (answer) assert.deepEqual([...result], answer);
+        else assert.equal(result[0], 0xffffffffffffffffn);
+        assert.ok(bytes.equals(input.subarray(0, bytes.length)));
+      }
+      assert.equal(api.memory.buffer.byteLength, 65536);
+    };
+  }
+  const controls = reducer("lookahead", ["compact", "lookahead"]);
+  const histogram = reducer("histogram", ["lookahead", "histogram"]);
   function reference(bytes) {
     if (bytes.length % 4) return null;
     const records = [];
@@ -256,15 +271,22 @@ test("lookahead and deployed reducers agree with an independent compact decoder"
   }
   function check(bytes) {
     const answer = reference(bytes);
-    descriptor.set([input.byteOffset, 0, bytes.length, 0]);
-    input.set(bytes);
-    for (const call of calls) {
-      call(base, base + 544);
-      if (answer) assert.deepEqual([...result], answer);
-      else assert.equal(result[0], 0xffffffffffffffffn);
-      assert.ok(bytes.equals(input.subarray(0, bytes.length)));
+    controls(bytes, answer);
+    histogram(bytes, answer);
+  }
+  // Exercise the entire histogram, the discarded counter, and a full
+  // window of identical values before returning to empty and short inputs.
+  const edges = [];
+  for (const status of [0, 199, 200, 299, 300, 65535]) {
+    for (let duration_ms = 0; duration_ms <= 160; duration_ms++) {
+      for (const cached of [true, false]) edges.push({ cached, status, duration_ms });
     }
   }
+  check(encodeRows(edges, "compact"));
+  for (const duration_ms of [159, 160, 0]) {
+    check(encodeRows(Array(groupWindow / 4).fill({ ...row, duration_ms }), "compact"));
+  }
+  for (const long of [false, true]) check(encodeRows(wireRows(long).slice(0, 4000), "compact"));
   const bytes = encodeRows([row, { ...row, duration_ms: 16384 }, { ...row, duration_ms: 0xffffffff },
     { ...row, duration_ms: 0 }, { ...row, duration_ms: 159 }], "compact");
   for (let n = 0; n <= bytes.length; n++) check(bytes.subarray(0, n));

@@ -24,17 +24,21 @@ fn record(out: &mut [u64], header: u32) {
     out[0] += 1;
 }
 
+// The next word may be another header. Only validate it for an
+// extension. Subtracting one maps zero outside the allowed range.
+#[inline(always)]
+pub(crate) fn invalid_extension(extra: u32, high: u32) -> u32 {
+    extra & (high.wrapping_sub(1) >= 0x3ffff) as u32
+}
+
 pub fn aggregate(mut bytes: &[u8]) -> [u64; 1 + N * 4] {
     let mut out = [0u64; 1 + N * 4];
     let mut invalid = 0u32;
     while let Some((chunk, _)) = bytes.split_first_chunk::<8>() {
         let pair = u64::from_le_bytes(*chunk);
         let header = pair as u32;
-        let high = (pair >> 32) as u32;
         let extra = header >> 31;
-        // The next word may be another header. Only validate it for an
-        // extension. Subtracting one maps zero outside the allowed range.
-        invalid |= extra & (high.wrapping_sub(1) >= 0x3ffff) as u32;
+        invalid |= invalid_extension(extra, (pair >> 32) as u32);
         record(&mut out, header);
         bytes = &bytes[4 + (extra as usize) * 4..];
     }

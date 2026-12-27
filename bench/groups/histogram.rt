@@ -1,0 +1,83 @@
+#![dialect(Rattle)]
+
+use crate::auto16::BOUNDS;
+
+const N: usize = BOUNDS.len();
+const STEP: usize = {
+    let width = crate::schema::cumulative_width(BOUNDS);
+    assert!(width != 0);
+    assert!(width * N as u64 <= 160);
+    width as usize
+};
+const END: usize = STEP * N;
+
+pub fn ranges() -> [u64; 1 + N * 2] { crate::auto16::ranges() }
+
+#[inline(always)]
+fn record(freq: &mut [u32; END + 1], header: u32) {
+    // The cached bit disqualifies the status. The extension bit puts
+    // the duration above END. Discard the last counter when reporting.
+    let status = header & 0x1ffff;
+    let value = header >> 17;
+    let ok = (status.wrapping_sub(200) < 100) & (value < END as u32);
+    let index = if ok { value as usize } else { END };
+    freq[index] += 1;
+}
+
+pub fn aggregate(mut bytes: &[u8]) -> [u64; 1 + N * 4] {
+    let mut out = [0u64; 1 + N * 4];
+    // Each record takes at least four bytes. Even a full 32,192-byte
+    // window fits in one u32 counter when all records have the same value.
+    let mut freq = [0u32; END + 1];
+    let mut invalid = 0u32;
+    let mut total = 0u32;
+    while let Some((chunk, _)) = bytes.split_first_chunk::<8>() {
+        let pair = u64::from_le_bytes(*chunk);
+        let header = pair as u32;
+        let extra = header >> 31;
+        invalid |= crate::lookahead::invalid_extension(extra, (pair >> 32) as u32);
+        record(&mut freq, header);
+        total += 1;
+        bytes = &bytes[4 + (extra as usize) * 4..];
+    }
+    if let Some((chunk, rest)) = bytes.split_first_chunk::<4>() {
+        let header = u32::from_le_bytes(*chunk);
+        invalid |= header >> 31;
+        record(&mut freq, header);
+        total += 1;
+        bytes = rest;
+    }
+    if !bytes.is_empty() || invalid != 0 {
+        out[0] = u64::MAX;
+        return out;
+    }
+
+    // Walking durations in ascending order gives the cumulative minimum
+    // and maximum without any comparisons in the per-record loop.
+    out[0] = total as u64;
+    let mut count = 0u64;
+    let mut sum = 0u64;
+    let mut min = 0u64;
+    let mut max = 0u64;
+    let mut i = 0;
+    let mut j = 1;
+    while i < END {
+        let stop = i + STEP;
+        while i < stop {
+            let n = freq[i] as u64;
+            if n != 0 {
+                if count == 0 { min = i as u64; }
+                max = i as u64;
+                count += n;
+                sum += n * i as u64;
+            }
+            i += 1;
+        }
+        out[j] = count;
+        out[j + 1] = sum;
+        out[j + 2] = min;
+        out[j + 3] = max;
+        j += 4;
+    }
+    out
+}
