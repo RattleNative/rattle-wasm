@@ -46,6 +46,13 @@ console.log("Timed, reused sockets, first flags, locations, Analytics, warm-up, 
 console.log(timed.length, timed.filter(s => s.reused).length, timed.filter(s => s.first).length,
   [...new Set(timed.map(s => s.colo))], metrics.length, warm, metrics.length - warm);
 
+const resources = sampledResources(groups.filter(c => !inputs[Number(c.label)].warm).flatMap(c => c.group));
+console.log("Shared isolate memory p50/p95 (MiB), timed startups, read spare hits");
+row(...rounded(resources.memoryBytes.map(n => n / 2 ** 20)), resources.starts, timed.filter(s => s.spare === "hit").length);
+const requests = timed.filter(s => s.cell % arms.length < 4).map(durations);
+console.log("Implementation requests, median write share (%), median wait, drain and total (ms)");
+row(requests.length, ...rounded([median(requests.map(s => 100 * s.write / s.total)),
+  ...["wait", "drain", "total"].map(key => median(requests.map(s => s[key])))]));
 const cpu = rows => new Map(sampledCpu(rows, inputs).map(r => [Number(r.label), r]));
 const all = cpu(metrics);
 console.log("Layout, arm, samples, CPU mean/p50/p95 (us), GC mean (us), starts, memory p50/p95 (MiB), hits, n, client p50 write/wait/total and p95 total (ms)");
