@@ -86,6 +86,8 @@ These cloud differences are noisy. For example, the declared write effect ranged
 
 Keep the production bindings unchanged. For CPU, keep generated SIMD available for varying layouts. For end-to-end latency, prioritize a comparison of upload sizes and streaming decompression on the same origin. Measure compression time at the producer and keep the original JSONL route as the control. A single client location and four runs do not establish a universal latency ranking.
 
+The [producer format study](formats.md) measures encoding time, streaming gzip decompression, and compact records on the same origin.
+
 ## Reproduce
 
 Run the checked-in comparison offline.

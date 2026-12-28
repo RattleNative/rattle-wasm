@@ -646,3 +646,20 @@ node metrics.mjs "$PROFILE" a4.json b8.json c8.json d4.json > metrics.json
 Retry collection only for incomplete ingestion. Use the saved samples for that run without replaying requests. The 31-second gap prevents a previous run from consuming part of the 500-event query limit. Repeat the Analytics query until it covers the last burst and stabilizes. Review the joined runs and metrics before transferring them. Keep request identifiers, secrets, and endpoint URLs private. Remove the temporary Worker and private files and verify the original inventory.
 
 Place the four reviewed runs, `metrics.json`, and a local `kernel.json` from the [boundary replay](../groups/shared.md#reproduce) in one directory. Run `node bench/groups/shared-report.js "$RESULTS"`. The report checks every quartet, lane, response size, and run assignment before summarizing the comparison.
+
+### Compare producer formats on one origin
+
+The [format study](../groups/formats.md) includes encoding in the client timer. Use a Node.js version with `process.threadCpuUsage()` on the producer. The recorded cloud client used Node.js 24.18.0.
+
+```sh
+npm run bundle:groups:formats:stage
+# Use the printed directory for BUILD.
+node bench/staging/check.js "$BUILD" --group-formats
+ROUNDS=4 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_formats.py "$BUILD"
+```
+
+The check starts four producer threads and verifies 80 requests. The optional Linux process benchmark requires procfs. Adjust CPU numbers for the host. It writes `build/group-formats-local.json`.
+
+Follow the [private deployment procedure](#run-another-comparison) for the single endpoint key `formats`. Include `format-lane.mjs` in the private client directory beside `run.mjs`, `collect.mjs`, and `metrics.mjs`. The Worker needs only its prebuilt output. Verify a known JSONL row with an authenticated `POST /events?cell=01` before measuring.
+
+Use the [single-origin loop](#randomize-grouped-reports-on-one-origin) with `--group-formats` in place of `--group-shared`. Expect 1,248 requests with about 542 MiB of uploads. Check the invocation joins, wait for Analytics to stabilize, and remove temporary deployments and private files as above. Copy the local benchmark to `local.json` alongside the four reviewed results and `metrics.json`. Run `node bench/groups/format-report.js "$RESULTS"` to verify and summarize them.

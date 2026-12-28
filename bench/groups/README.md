@@ -10,6 +10,8 @@ The [automatic threshold study](prefix.md) measures the current compile-time cho
 
 The [isolated deployment study](isolated.md) compares startup, memory, GC, and CPU with separate Workers using the same cumulative algorithm.
 
+The [producer format study](formats.md) includes producer encoding, HTTP upload, streaming decompression, and response time in a randomized comparison of JSONL, gzip, and compact records.
+
 The [single-origin comparison](shared.md) randomizes grouped reports across shared sockets and measures upload timing, extra writes, and JS-to-Wasm calls.
 
 The [generated SIMD study](generated.md) compares all six field orders with ordered matching, a handwritten scanner, and Hono JS.
