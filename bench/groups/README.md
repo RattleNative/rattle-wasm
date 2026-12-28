@@ -12,7 +12,7 @@ The [isolated deployment study](isolated.md) compares startup, memory, GC, and C
 
 The [producer format study](formats.md) includes producer encoding, HTTP upload, streaming decompression, and response time in a randomized comparison of JSONL, gzip, and compact records.
 
-The [generated SDK comparison](sizes.md) measures the same four paths at 1, 16, 256, and 4,096 rows.
+The [generated SDK comparison](sizes.md) measures the same four paths at 1, 16, 256, and 4,096 rows. The [large-batch study](large.md) compares separate Workers at 4,096 through 32,768 rows, including isolate memory and local peak RSS.
 
 The [single-origin comparison](shared.md) randomizes grouped reports across shared sockets and measures upload timing, extra writes, and JS-to-Wasm calls.
 
