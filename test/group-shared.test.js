@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { groupWindow } from "../examples/groups/http.js";
 import { sharedWorker } from "../bench/groups/shared.js";
 import { schedule, sharedInputs } from "../bench/groups/shared-inputs.js";
+import { blockGaps, effects, median, validateShared } from "../bench/groups/shared-stats.js";
 import { measureShared } from "../bench/staging/shared.js";
 import { selectedVariants, variants } from "../bench/staging/variants.js";
 import { gate } from "../bench/staging/gate.js";
@@ -105,4 +106,28 @@ test("one origin handles interleaved reductions and detects incorrect response l
   assert.ok(samples.every((s, i) => s.reused === (i >= 4) && s.windows === 26));
   remaining = 4;
   await assert.rejects(trial, /Invalid shared response/);
+});
+
+test("paired contrasts remove fixed socket offsets and retain treatment interactions", () => {
+  assert.deepEqual(blockGaps([-12, 7, -2, -1, 11, 1, -9, 1]), [-2, 1]);
+  assert.throws(() => blockGaps([1, 2, 3]));
+  assert.equal(median([4, -4, 7, 2]), 3);
+  assert.deepEqual(effects([100, 110, 150, 160]), [10, 50, 0]);
+  assert.deepEqual(effects([100, 110, 150, 164]), [12, 52, 4]);
+});
+
+test("shared report rejects unbalanced runs, missing outcomes and inconsistent clocks", () => {
+  const samples = schedule(4, 3).flatMap(({ round, cells }, i) => cells.map((cell, lane) => ({
+    index: i * 4 + lane, round, cell, lane, windows: 26, ok: true, status: 200,
+    outcome: "ok", variant: "shared", spare: "hit", readyMs: 0, sentMs: 1,
+    headersMs: 2, ms: 3, cpu: 1, wall: 1,
+  })));
+  const run = { samples, rounds: 3, clients: 4 };
+  assert.equal(validateShared(run).length, 48);
+  for (const change of [{ cell: samples[17].cell }, { windows: 25 }, { outcome: null }, { sentMs: 3 }]) {
+    assert.throws(() => validateShared({ ...run, samples: samples.with(16, { ...samples[16], ...change }) }));
+  }
+  const broken = samples.slice();
+  [broken[16].cell, broken[17].cell] = [broken[17].cell, broken[16].cell];
+  assert.throws(() => validateShared({ ...run, samples: broken }));
 });
