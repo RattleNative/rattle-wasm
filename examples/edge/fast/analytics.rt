@@ -1,0 +1,48 @@
+#![dialect(Rattle)]
+
+use std::simd::prelude::{u8x32, SimdPartialEq};
+
+// Check the complete prefix, excluding the single region digit. For true
+// the 32nd byte is the start of the number and must be checked separately.
+#[inline(always)]
+fn event(bytes: &[u8]) -> (usize, bool, u64, u64) {
+    let block = u8x32::from_slice(bytes);
+    let hit = bytes[7] == b't';
+    let valid = if hit {
+        let pattern = u8x32::from_slice(b"{\"hit\":true,\"region\":0,\"bytes\":0");
+        block.simd_eq(pattern).to_bitmask() & 0x7fdfffff == 0x7fdfffff
+    } else {
+        let pattern = u8x32::from_slice(b"{\"hit\":false,\"region\":0,\"bytes\":");
+        block.simd_eq(pattern).to_bitmask() & 0xffbfffff == 0xffbfffff
+    };
+    let region = bytes[22 - hit as usize].wrapping_sub(b'0');
+    if !valid || region >= 8 { return (0, false, 0, 0); }
+    let (value, end) = crate::schema::unsigned(bytes, 32 - hit as usize);
+    if end == 0 || bytes[end] != b'}' || bytes[end + 1] != 10 { return (0, false, 0, 0); }
+    (end + 2, hit, region as u64, value)
+}
+
+pub fn reduce(mut bytes: &[u8], compact: u32, param: u32) -> [u64; 66] {
+    if compact != 0 { return super::process(bytes, compact, param); }
+    let mut result = [0u64; 66];
+    // Up to 32 prefix bytes, ten decimal digits, the brace and LF.
+    while bytes.len() >= 44 {
+        let (size, hit, region, value) = event(bytes);
+        if size == 0 { break; }
+        result[0] += 1;
+        super::apply(&mut result, hit, region, value, param);
+        bytes = &bytes[size..];
+    }
+    // Restart the unconsumed suffix at a row boundary for arbitrary field
+    // order, other whitespace, escaped names and the final unterminated row.
+    if !bytes.is_empty() {
+        let tail = super::process(bytes, compact, param);
+        if tail[0] == u64::MAX { return tail; }
+        let mut i = 0;
+        while i < 34 {
+            result[i] += tail[i];
+            i += 1;
+        }
+    }
+    result
+}

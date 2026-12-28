@@ -17,7 +17,7 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --edge-hybrid|--latency|--latency-generic|--latency-hybrid|--fused-hybrid|--fused-scalar-hybrid|--fused-distribution-hybrid|--fused-separate-hybrid|--events|--events-generic|--events-raw|--groups-hybrid|--groups-compact-hybrid|--groups-output-hybrid|--groups-phases-hybrid|--groups-separate-hybrid|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
+    --edge-fast-hybrid|--edge-hybrid|--latency|--latency-generic|--latency-hybrid|--fused-hybrid|--fused-scalar-hybrid|--fused-distribution-hybrid|--fused-separate-hybrid|--events|--events-generic|--events-raw|--groups-hybrid|--groups-compact-hybrid|--groups-output-hybrid|--groups-phases-hybrid|--groups-separate-hybrid|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
@@ -69,7 +69,7 @@ case ${1:-} in
                 fi
             fi
         fi
-        if [[ $1 == --edge-hybrid ]]; then
+        if [[ $1 == --edge-hybrid || $1 == --edge-fast-hybrid ]]; then
             out=build/edge/worker.wasm
             cp examples/events/simd.rt "$src/schema_simd.rt"
             cp examples/edge/*.rt "$src/"
@@ -79,6 +79,13 @@ case ${1:-} in
                 printf 'pub mod %s;\n' "$name" >>"$src/lib.rt"
                 items+=("$name::compact_fields" "$name::process")
             done
+            if [[ $1 == --edge-fast-hybrid ]]; then
+                out=build/edge-fast/worker.wasm
+                mkdir -p "$src/analytics"
+                cp examples/edge/fast/analytics.rt "$src/analytics/vector.rt"
+                printf '\npub mod vector;\n' >>"$src/analytics.rt"
+                items+=(analytics::vector::reduce)
+            fi
         fi
         if [[ $1 == --schemas* || $1 == --groups* ]]; then
             if [[ $1 == --groups* ]]; then
@@ -154,7 +161,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--edge-hybrid | --latency[-generic|-hybrid] | --fused-hybrid | --fused-distribution-hybrid | --fused-separate-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --groups[-compact|-separate|-output|-phases]-hybrid OUTPUT.wasm FILE.rt... | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--edge[-fast]-hybrid | --latency[-generic|-hybrid] | --fused-hybrid | --fused-distribution-hybrid | --fused-separate-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --groups[-compact|-separate|-output|-phases]-hybrid OUTPUT.wasm FILE.rt... | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 if [[ ${1:-} == *-hybrid ]]; then
     sed -i 's/array_step!(leaf,/array_step!(hybrid,/' "$src/scan.rt"
