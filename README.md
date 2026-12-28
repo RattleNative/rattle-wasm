@@ -225,6 +225,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:groups:phases:stage` | Dry-run the [single-origin diagnostic Worker](bench/staging/README.md#measure-grouped-request-stages-on-one-origin). Requires Akashi and cf. |
 | `npm run bundle:groups:formats:stage` | Compare [producer-to-response costs for JSONL, gzip, and compact records](bench/groups/formats.md) on one origin. Requires Akashi and cf. |
 | `npm run bundle:groups:sizes:stage` | Dry-run the [small-batch comparison](bench/staging/README.md#measure-small-batches-with-the-generated-sdk) with the generated producer and Worker. Requires Akashi and cf. |
+| `npm run bundle:groups:large:stage` | Dry-run [four independent Workers](bench/staging/README.md#isolate-the-generated-sdk-formats) for the large-batch SDK benchmark. Requires Akashi and cf. |
 | `npm run bundle:groups:shared:stage` | Measure [single-origin latency, Worker CPU, and JS-to-Wasm boundary costs](bench/groups/shared.md). Requires Akashi and cf. |
 | `npm run bundle:groups:generated:stage` | Compare [generated SIMD, handwritten SIMD, ordered matching, and Hono JS](bench/groups/generated.md) on identical JSONL. Requires Akashi and cf. |
 | `npm run bundle:groups:lines:stage` | Compare [SIMD JSONL scanning with Akashi and Rason](bench/groups/lines.md) on the same input as Hono JS. Use `npm run test:groups:lines` for both parsers. Staging also requires cf. |

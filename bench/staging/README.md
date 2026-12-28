@@ -677,3 +677,29 @@ node bench/staging/check.js "$BUILD" --group-sizes
 The local check verifies 80 requests. Follow the [private deployment procedure](#run-another-comparison) for the single endpoint key `sizes`. Copy the bundled `size-lane.mjs` alongside `run.mjs`, `collect.mjs`, and `metrics.mjs` in the private client directory. Verify a known row with an authenticated `POST /latency?cell=01` and `Content-Type: application/x-ndjson`. Allow at least 31 seconds after preflight or a failed warm-up before starting a fresh series.
 
 Use the [single-origin loop](#randomize-grouped-reports-on-one-origin) with `node run.mjs "${run:1}" --group-sizes`. The four runs send 1,248 requests with about 34 MiB of bodies. Keep the collection gaps and verify all invocation joins. Once Analytics stabilizes, review the four run files and `metrics.json`, remove the temporary Worker and private directory, and verify the inventory. Run `node bench/groups/format-report.js --sizes "$RESULTS"` on the reviewed files. The small-batch comparison only needs those five files.
+
+### Isolate the generated SDK formats
+
+Use the same generated module on three separate Workers and a fourth Worker for Hono JS. All four require the staging key. This comparison raises the staging body and gzip expansion limits to 2 MiB to fit the largest fixture. The default staging gate and SDK keep their 1 MiB limits.
+
+```sh
+npm run bundle:groups:large:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-large
+ROUNDS=4 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_formats.py --large "$BUILD"
+```
+
+The build checks that the JavaScript control has no Wasm and compares the other three modules byte for byte with `build/group-sdk/reports.wasm`. The local check verifies 80 requests using the exact prebuilt outputs. The Python measurement needs Linux procfs and separate logical CPUs for the driver and workerd. Adjust the CPU numbers for your machine. Its output is `build/group-large-local.json`.
+
+Use the [private deployment procedure](#run-another-comparison) with the endpoint keys below. Include the bundled `size-lane.mjs` alongside the three client scripts. For preflight, POST one uncached status 200 record with duration 0. Verify that all 16 groups count one record with sum zero. The compact bytes for this row are `c8 00 00 00` in hexadecimal.
+
+| Key | Path | Content-Type |
+| --- | --- | --- |
+| jsrows | `/latency?cell=00` | `application/x-ndjson` |
+| jsonl | `/latency?cell=01` | `application/x-ndjson` |
+| gzip | `/latency?cell=02` | `application/gzip` |
+| compact | `/latency?cell=03` | `application/vnd.rattle.compact.v1; schema=latency` |
+
+Wait at least 31 seconds after preflight. Follow the [four-run collection loop](#randomize-grouped-reports-on-one-origin) using `node run.mjs "${run:1}" --group-large`. Each producer warms a connection to each origin. The four runs send 1,248 requests with about 477 MiB of upload bodies. Check every invocation join, verify that Analytics has stabilized through the last request, and review the exported data. Remove the temporary deployments and private files, then compare the final Worker inventory with the baseline.
+
+Put the reviewed run files and `metrics.json` in one directory and copy the Linux measurements there as `local.json`. Run `node bench/groups/format-report.js --large "$RESULTS"`. Add `--local` to check just the Linux results.
