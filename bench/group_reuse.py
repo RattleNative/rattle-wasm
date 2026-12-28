@@ -14,7 +14,7 @@ from run import BIN, OUT, ROUNDS, WORKERD_CPUS, config, memory
 REQUESTS = 96
 
 
-def measure(path, clients, route, body, answer, observe, *, staged=False):
+def measure(path, clients, route, body, answer, observe, *, staged=False, content_type=None):
     command = [BIN / "workerd", "serve", "--control-fd=1", path]
     if WORKERD_CPUS:
         command = ["taskset", "-c", WORKERD_CPUS, *command]
@@ -29,6 +29,8 @@ def measure(path, clients, route, body, answer, observe, *, staged=False):
             for conn in lanes:
                 conn.putrequest("POST", route)
                 conn.putheader("Content-Length", len(body))
+                if content_type:
+                    conn.putheader("Content-Type", content_type)
                 if staged:
                     conn.putheader("X-Stage-Key", "local")
                 conn.endheaders(first)
