@@ -74,7 +74,7 @@ Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README
 
 The [grouped stats Worker](examples/groups/README.md) expands `event_schema!` into a single pass for up to 16 overlapping measurement ranges. For 8–16 evenly spaced cumulative thresholds starting at zero, [automatic binning](examples/groups/README.md#automatic-cumulative-thresholds) updates at most one bin per row. The [scaling study](bench/groups/README.md) compares one parsing pass against repeated Wasm scans and JavaScript. The optional [Wasm JSON encoder](bench/groups/output.md) reduces JavaScript heap allocation for grouped responses. For producers with predictable key order, try the [ordered matching hint](examples/groups/README.md#try-ordered-field-matching). For compact three-field JSONL with varying key orders, [generate SIMD checks](examples/groups/README.md#generate-simd-field-checks) from a cumulative report.
 
-The [typed producer and Worker](examples/groups/README.md#serve-three-input-formats) build from the same Rattle schema. Each route accepts JSONL, streaming gzip, and versioned compact records.
+The [typed producer and Worker](examples/groups/README.md#serve-three-input-formats) build from the same Rattle schema. Each route accepts JSONL, streaming gzip, and versioned compact records. See the [batch-size comparison](bench/groups/sizes.md) for measured tradeoffs.
 
 The [distribution Worker](examples/distribution/README.md) computes summary statistics and a histogram together for latency and RGBA streams. The [comparison](bench/distribution/README.md) measures one scan against two scans of the same Wasm input and one JavaScript scan.
 

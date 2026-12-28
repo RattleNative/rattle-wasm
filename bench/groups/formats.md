@@ -2,6 +2,8 @@
 
 Hono JS reading JSONL used **11.28–13.14×** the sampled mean Worker CPU of compact Wasm across the four pooled populations. On identical JSONL bytes the JS-to-Wasm CPU ratio was **4.13–5.29×**. Compact had the lowest median end-to-end time in all four cases.
 
+See the [generated SDK study](sizes.md) for smaller batches between 1 and 4,096 rows.
+
 ## Comparison
 
 The [previous study](shared.md) found that writing prebuilt JSONL to the client transport accounted for most of the elapsed time. Here the timer starts with 16,384 in-memory objects and ends after reading the entire response. Each request computes the same 16 cumulative latency groups. The experiment changes both the producer and the Worker when the wire format changes.
