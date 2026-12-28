@@ -4,7 +4,10 @@ import { GroupReadSpare, readGroupRows } from "./http.js";
 import { inflate, pooledReader } from "./readers.js";
 
 // Readers can await data. Only the synchronous reducer accesses Wasm scratch.
-export function transportWorker(module, names) {
+export function transportWorker(module, names, { maxExpandedBytes = 1024 * 1024 } = {}) {
+  if (!Number.isSafeInteger(maxExpandedBytes) || maxExpandedBytes < 1) {
+    throw new RangeError("Invalid gzip expansion limit");
+  }
   const api = new WebAssembly.Instance(module).exports;
   const records = new Uint32Array(api.memory.buffer, api.__input_base.value, 2);
   const readCompact = pooledReader();
@@ -19,7 +22,7 @@ export function transportWorker(module, names) {
         if (records[1]) throw new HTTPException(400);
       },
     };
-    const gzip = { read: (request, consume) => inflate(request.body, consume), aggregate: text.aggregate };
+    const gzip = { read: (request, consume) => inflate(request.body, consume, maxExpandedBytes), aggregate: text.aggregate };
     return request => {
       const encoding = request.headers.get("Content-Encoding");
       if (encoding && encoding.toLowerCase() !== "identity") throw new HTTPException(415);

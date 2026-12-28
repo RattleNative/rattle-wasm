@@ -2,9 +2,9 @@ import { HTTPException } from "hono/http-exception";
 import { groupWindow } from "./http.js";
 import { readWindows } from "../../worker/windows.js";
 
-export async function inflate(body, consume) {
+export async function inflate(body, consume, limit = 1024 * 1024) {
   if (!body) throw new HTTPException(400);
-  let left = 1024 * 1024;
+  let left = limit;
   let reducing = false;
   let tail;
   try {

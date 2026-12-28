@@ -94,6 +94,20 @@ test("both decoders match independent totals for arbitrary input order and both 
   }
 });
 
+test("a custom gzip expansion limit includes the last partial row and accepts an exact fit", async () => {
+  const body = Buffer.from('{"ready":true,"grade":30,"size":7}');
+  for (const maxExpandedBytes of [0, -1, 1.5, Infinity]) {
+    assert.throws(() => transportWorker(module, ["quality"], { maxExpandedBytes }), RangeError);
+  }
+  for (const maxExpandedBytes of [body.length - 1, body.length]) {
+    const app = transportWorker(module, ["quality"], { maxExpandedBytes });
+    const result = await app.request("/quality", {
+      method: "POST", headers: { "Content-Type": "application/gzip" }, body: gzipSync(body),
+    });
+    assert.equal(result.status, maxExpandedBytes === body.length ? 200 : 413);
+  }
+});
+
 function bodies(producer, rows) {
   const text = Buffer.from(rows.map(r => JSON.stringify(r)).join("\n"));
   return [["application/x-ndjson; charset=utf-8", text], ["application/gzip", gzipSync(text)],
