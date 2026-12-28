@@ -1,4 +1,4 @@
-import { largeNames, selectedVariants } from "./variants.js";
+import { edgeNames, largeNames, selectedVariants } from "./variants.js";
 import { execFileSync } from "node:child_process";
 import { buildSync } from "esbuild";
 import { randomBytes } from "node:crypto";
@@ -18,13 +18,14 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const histogram = process.argv.includes("--group-histogram");
+const edge = process.argv.includes("--edge");
 const large = process.argv.includes("--group-large");
 const sizes = process.argv.includes("--group-sizes");
 const formats = process.argv.includes("--group-formats");
 const shared = process.argv.includes("--group-shared");
 const generated = process.argv.includes("--group-generated");
 const lines = generated || process.argv.includes("--group-lines");
-const groupRuntime = large || sizes || formats || shared || lines || histogram || process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
+const groupRuntime = edge || large || sizes || formats || shared || lines || histogram || process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
 const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
 if (groupRuntime || wire || process.argv.includes("--group-isolated")) {
@@ -84,12 +85,19 @@ for (const [variant, entry] of entries) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
-  const javascriptOnly = ["jsrows", "jscompact", "jsbins", "jswire"].includes(variant);
+  const javascriptOnly = ["jsplain", "jspacked", "jsrows", "jscompact", "jsbins", "jswire"].includes(variant);
   const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
-  const runtimeModule = large || sizes ? "group-sdk/reports.wasm" : formats ? "groups-formats.wasm" : shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
+  const runtimeModule = edge ? "edge/worker.wasm" : large || sizes ? "group-sdk/reports.wasm" : formats ? "groups-formats.wasm" : shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
     : lines ? (variant === "rasonrows" ? "rason-lines.wasm" : "groups-lines.wasm")
     : histogram ? "groups-histogram.wasm" : "groups-lookahead.wasm";
-  const handler = large ? `
+  const handler = edge ? `
+    import { paddedWorker } from "../../../../bench/groups/sizes.js";
+    ${javascriptOnly ? `import { jsWorker } from "../../../../bench/edge/control.js";
+    const app = jsWorker();` : `import module from "../../../../build/${runtimeModule}";
+    import { edgeWorker } from "../../../../examples/edge/wasm.js";
+    const app = edgeWorker(module);`}
+    const worker = paddedWorker({ ${edgeNames.indexOf(variant)}: app });
+  ` : large ? `
     ${variant === "jsrows" ? "const module = null;" : `import module from "../../../../build/${runtimeModule}";`}
     import { isolatedSizeWorker } from "../../../../bench/groups/sizes.js";
     const worker = isolatedSizeWorker(module, ${largeNames.indexOf(variant)});
@@ -183,6 +191,7 @@ for (const [variant, entry] of entries) {
   execFileSync("cf", ["deploy", "--prebuilt", "--dry-run"], { cwd: dir, stdio: "inherit" });
 }
 const clients = probe ? ["run"] : ["run", "collect", "metrics"];
+if (edge) clients.push("edge-lane");
 if (large || sizes) clients.push("size-lane");
 if (formats) clients.push("format-lane");
 for (const file of clients) {

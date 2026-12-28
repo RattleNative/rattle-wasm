@@ -11,7 +11,7 @@ export function startLane(sharedVariant, path, inputs, produce) {
   parentPort.on("message", async ({ cell, index, round }) => {
     const input = inputs[cell];
     const variant = endpoints ? input.arm : sharedVariant;
-    const url = new URL(path + "?cell=" + input.label + "&sample=" + index, endpoints?.[variant] ?? origin);
+    const url = new URL((input.path ?? path) + "?cell=" + input.label + "&sample=" + index, endpoints?.[variant] ?? origin);
     const times = {};
     const start = performance.now();
     const before = process.threadCpuUsage();

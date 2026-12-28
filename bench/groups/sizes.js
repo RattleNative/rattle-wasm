@@ -16,7 +16,7 @@ export function isolatedSizeWorker(module, arm) {
   return paddedWorker({ [arm]: app });
 }
 
-function paddedWorker(apps) {
+export function paddedWorker(apps) {
   return {
     async fetch(request, env, ctx) {
       const key = new URL(request.url).searchParams.get("cell");
