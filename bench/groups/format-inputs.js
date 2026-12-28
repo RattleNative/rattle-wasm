@@ -1,7 +1,8 @@
 import { rotateKeys } from "./line-inputs.js";
 import { encodeRows, wireInputs, wireRows } from "./wire-inputs.js";
+import { largeNames as formats } from "../staging/variants.js";
 
-export const formats = ["jsrows", "jsonl", "gzip", "compact"];
+export { formats };
 export const populations = ["normal", "normal-rotating", "long", "long-rotating"];
 
 export function formatInputs() {

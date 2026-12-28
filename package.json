@@ -45,6 +45,7 @@
     "bench:groups:output": "npm run build:groups:bench && node bench/groups/heap.js && python3 bench/groups.py --output",
     "build:groups:ordered": "node bench/groups/generate.js && bash tools/json.sh --groups-output-hybrid build/groups-ordered.wasm build/groups/g16.rt build/groups/ordered.rt",
     "bundle:groups:wire:stage": "npm run build:groups:wire && node bench/staging/build.js --group-wire",
+    "bundle:groups:large:stage": "npm run build:groups:sdk && node bench/staging/build.js --group-large",
     "bundle:groups:sizes:stage": "npm run build:groups:sdk && node bench/staging/build.js --group-sizes",
     "bundle:groups:formats:stage": "npm run build:groups:formats && node bench/staging/build.js --group-formats",
     "bundle:groups:shared:stage": "npm run build:groups:shared && node bench/staging/build.js --group-shared",

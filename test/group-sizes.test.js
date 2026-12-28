@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { sizeInputs } from "../bench/groups/size-inputs.js";
-import { sizeWorker } from "../bench/groups/sizes.js";
+import { largeSizes, sizeInputs } from "../bench/groups/size-inputs.js";
+import { isolatedSizeWorker, sizeWorker } from "../bench/groups/sizes.js";
 import { validateFormats } from "../bench/groups/format-stats.js";
 import { schedule } from "../bench/groups/shared-inputs.js";
-import { selectedVariants, variants } from "../bench/staging/variants.js";
+import { gate } from "../bench/staging/gate.js";
+import { largeNames, selectedVariants, variants } from "../bench/staging/variants.js";
 import { producers } from "../build/group-sdk/reports.js";
 import { encodeRows } from "../bench/groups/wire-inputs.js";
 
@@ -47,4 +48,28 @@ test("the recorded size comparison preserves missing samples and pools available
   assert.match(report, /^1152 1152 0 .* 403 358 0 /m);
   assert.match(report, /^\| 1 \| 1 .* \| n\/a \| n\/a \| n\/a \| 0.30 \|$/m);
   assert.match(report, /^\| all \| 4096 .* \| 6.06 \| 1.42 \| 4.28 \|$/m);
+});
+
+test("each large-batch Worker accepts only its own cells and handles full-size uploads", async () => {
+  assert.deepEqual(selectedVariants(["--group-large"]), largeNames);
+  assert.deepEqual(variants(Object.fromEntries(largeNames.map(n => [n, "local"]))), largeNames);
+  assert.throws(() => variants({ compact: "local" }));
+  const module = new WebAssembly.Module(readFileSync("build/group-sdk/reports.wasm"));
+  const cases = sizeInputs(latency.contentType, largeSizes);
+  assert.deepEqual(cases.slice(12, 16).map(f => f.bytes), [1558911, 1558911, 169660, 135348]);
+  for (const [arm, name] of largeNames.entries()) {
+    const worker = gate(isolatedSizeWorker(arm ? module : null, arm), 2 * 1024 * 1024);
+    const post = (input, body) => worker.fetch(new Request("https://example.org/latency?cell=" + input.label, {
+      method: "POST", body, headers: { "X-Stage-Key": "local", "Content-Type": input.type, "Content-Length": String(body.length) },
+    }), { STAGE_KEY: "local" });
+    assert.equal((await post(cases[(arm + 1) % 4], "x")).status, 404);
+    assert.equal((await post(cases[arm], new Uint8Array(2097153))).status, 413);
+    for (const input of cases.filter(f => f.arm === name && !f.warm)) {
+      const body = arm === 3 ? latency.encode(input.rows) : encodeRows(input.rows, name);
+      assert.equal(body.length, input.bytes);
+      const res = await post(input, body);
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), input.expected);
+    }
+  }
 });

@@ -1,5 +1,5 @@
 // Keep the benchmark separate from production routes and reject unrelated traffic.
-export function gate(worker) {
+export function gate(worker, maxBytes = 1024 * 1024) {
   let first = true;
   return {
     async fetch(request, env, ctx) {
@@ -7,7 +7,7 @@ export function gate(worker) {
         return new Response(null, { status: 404 });
       }
       const length = request.headers.get("Content-Length");
-      if (!length || Number(length) > 1024 * 1024) return new Response(null, { status: 413 });
+      if (!length || Number(length) > maxBytes) return new Response(null, { status: 413 });
       const initial = first;
       first = false;
       const response = await worker.fetch(request, env, ctx);

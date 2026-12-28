@@ -3,13 +3,13 @@ import { gzipSync } from "node:zlib";
 import { ranges } from "./limits.js";
 import { wireCases } from "./wire.js";
 
-export function wireRows(long = false) {
+export function wireRows(long = false, length = 16384) {
   let seed = 0x52617474;
   function random(n) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return Math.floor(seed * n / 2 ** 32);
   }
-  return Array.from({ length: 16384 }, () => ({
+  return Array.from({ length }, () => ({
     cached: random(10) === 0,
     status: (random(7) ? 200 : 500) + random(100),
     duration_ms: random(long ? 2 : 32) ? random(193) : random(2 ** 32),

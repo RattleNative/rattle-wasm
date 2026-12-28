@@ -3,9 +3,11 @@ import { wireInputs, wireRows } from "./wire-inputs.js";
 
 export const sizes = [1, 16, 256, 4096];
 
-export function sizeInputs(contentType) {
-  const source = wireRows();
-  const cases = sizes.flatMap(size => {
+export const largeSizes = [4096, 8192, 16384, 32768];
+
+export function sizeInputs(contentType, populations = sizes) {
+  const source = wireRows(false, Math.max(...populations));
+  const cases = populations.flatMap(size => {
     const rows = source.slice(0, size);
     const [json, gzip, , compact] = wireInputs(rows, 0, 4);
     return [json, json, gzip, compact].map((f, i) => ({

@@ -1,4 +1,4 @@
-import { selectedVariants } from "./variants.js";
+import { largeNames, selectedVariants } from "./variants.js";
 import { execFileSync } from "node:child_process";
 import { buildSync } from "esbuild";
 import { randomBytes } from "node:crypto";
@@ -18,12 +18,13 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const histogram = process.argv.includes("--group-histogram");
+const large = process.argv.includes("--group-large");
 const sizes = process.argv.includes("--group-sizes");
 const formats = process.argv.includes("--group-formats");
 const shared = process.argv.includes("--group-shared");
 const generated = process.argv.includes("--group-generated");
 const lines = generated || process.argv.includes("--group-lines");
-const groupRuntime = sizes || formats || shared || lines || histogram || process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
+const groupRuntime = large || sizes || formats || shared || lines || histogram || process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
 const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
 if (groupRuntime || wire || process.argv.includes("--group-isolated")) {
@@ -83,11 +84,16 @@ for (const [variant, entry] of entries) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
+  const javascriptOnly = ["jsrows", "jscompact", "jsbins", "jswire"].includes(variant);
   const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
-  const runtimeModule = sizes ? "group-sdk/reports.wasm" : formats ? "groups-formats.wasm" : shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
+  const runtimeModule = large || sizes ? "group-sdk/reports.wasm" : formats ? "groups-formats.wasm" : shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
     : lines ? (variant === "rasonrows" ? "rason-lines.wasm" : "groups-lines.wasm")
     : histogram ? "groups-histogram.wasm" : "groups-lookahead.wasm";
-  const handler = sizes ? `
+  const handler = large ? `
+    ${variant === "jsrows" ? "const module = null;" : `import module from "../../../../build/${runtimeModule}";`}
+    import { isolatedSizeWorker } from "../../../../bench/groups/sizes.js";
+    const worker = isolatedSizeWorker(module, ${largeNames.indexOf(variant)});
+  ` : sizes ? `
     import module from "../../../../build/${runtimeModule}";
     import { sizeWorker } from "../../../../bench/groups/sizes.js";
     const worker = sizeWorker(module);
@@ -103,7 +109,7 @@ for (const [variant, entry] of entries) {
     import module from "../../../../build/${runtimeModule}";
     import { lineWorker } from "../../../../bench/groups/runtime.js";
     const worker = lineWorker(module, "${variant}");
-  ` : groupRuntime ? (variant.startsWith("js") ? `
+  ` : groupRuntime ? (javascriptOnly ? `
     import { runtimeJS } from "../../../../bench/groups/runtime.js";
     const worker = runtimeJS(${variant === "jsrows"});
   ` : `
@@ -144,7 +150,7 @@ for (const [variant, entry] of entries) {
   writeFileSync(resolve(dir, "worker.js"), `
     import { gate } from "../../../../bench/staging/gate.js";
     ${handler}
-    export default gate(worker);
+    export default gate(worker${large ? ", 2097152" : ""});
   `);
   writeFileSync(resolve(dir, "cloudflare.config.ts"), `
     import * as entrypoint from "./worker.js" with { type: "cf-worker" };
@@ -166,7 +172,7 @@ for (const [variant, entry] of entries) {
   }
   if (groupRuntime || wire || process.argv.includes("--group-isolated")) {
     const modules = Object.keys(worker.manifest.modules).filter(file => file.endsWith(".wasm"));
-    const valid = variant.startsWith("js") ? modules.length === 0
+    const valid = javascriptOnly ? modules.length === 0
       : modules.length === 1 && readFileSync(resolve(output, "bundle", modules[0]))
         .equals(readFileSync(groupRuntime ? "build/" + runtimeModule : wire ? "build/groups-wire.wasm" : "build/groups-isolated.wasm"));
     if (!valid) {
@@ -177,7 +183,7 @@ for (const [variant, entry] of entries) {
   execFileSync("cf", ["deploy", "--prebuilt", "--dry-run"], { cwd: dir, stdio: "inherit" });
 }
 const clients = probe ? ["run"] : ["run", "collect", "metrics"];
-if (sizes) clients.push("size-lane");
+if (large || sizes) clients.push("size-lane");
 if (formats) clients.push("format-lane");
 for (const file of clients) {
   buildSync({

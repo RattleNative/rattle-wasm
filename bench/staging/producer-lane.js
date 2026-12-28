@@ -4,13 +4,14 @@ import https from "node:https";
 import { parentPort, workerData } from "node:worker_threads";
 import { sendHttp } from "./upload.js";
 
-const { origin, key, lane } = workerData;
+const { origin, key, lane, endpoints } = workerData;
 const { Agent } = new URL(origin).protocol === "https:" ? https : http;
 const pool = new Agent({ keepAlive: true, maxSockets: 1 });
-export function startLane(variant, path, inputs, produce) {
+export function startLane(sharedVariant, path, inputs, produce) {
   parentPort.on("message", async ({ cell, index, round }) => {
     const input = inputs[cell];
-    const url = new URL(path + "?cell=" + input.label + "&sample=" + index, origin);
+    const variant = endpoints ? input.arm : sharedVariant;
+    const url = new URL(path + "?cell=" + input.label + "&sample=" + index, endpoints?.[variant] ?? origin);
     const times = {};
     const start = performance.now();
     const before = process.threadCpuUsage();
