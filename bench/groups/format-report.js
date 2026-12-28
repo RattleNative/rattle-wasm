@@ -76,7 +76,9 @@ console.log("Run, population, mean Worker CPU (us) in arm order, JS / compact, J
 for (const [i, { group }] of [...byRun, { group: metrics }].entries()) {
   const means = cpu(group);
   for (const [p, population] of populations.entries()) {
-    const v = formats.map((_, j) => means.get(4 * p + j).meanUs);
-    row(i === 4 ? "all" : i + 1, population, ...v.map(round), round(v[0] / v[3]), round(v[1] / v[3]), round(v[0] / v[1]));
+    // A short run may have no sampled invocations for an individual arm.
+    const v = formats.map((_, j) => means.get(4 * p + j)?.meanUs);
+    const display = n => Number.isFinite(n) ? round(n) : "n/a";
+    row(i === 4 ? "all" : i + 1, population, ...v.map(display), display(v[0] / v[3]), display(v[1] / v[3]), display(v[0] / v[1]));
   }
 }

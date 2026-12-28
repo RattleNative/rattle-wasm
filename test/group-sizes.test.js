@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { sizeInputs } from "../bench/groups/size-inputs.js";
@@ -39,4 +40,11 @@ test("the size report validates wire lengths without diagnostic reader counters"
   assert.equal(validateFormats(run, inputs, "sizes").length, 48);
   samples[0].bytes++;
   assert.throws(() => validateFormats(run, inputs, "sizes"));
+});
+
+test("the recorded size comparison preserves missing samples and pools available observations", () => {
+  const report = execFileSync(process.execPath, ["bench/groups/format-report.js", "--sizes"], { encoding: "utf8" });
+  assert.match(report, /^1152 1152 0 .* 403 358 0 /m);
+  assert.match(report, /^\| 1 \| 1 .* \| n\/a \| n\/a \| n\/a \| 0.30 \|$/m);
+  assert.match(report, /^\| all \| 4096 .* \| 6.06 \| 1.42 \| 4.28 \|$/m);
 });
