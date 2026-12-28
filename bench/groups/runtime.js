@@ -3,23 +3,8 @@ import { compactRoutes } from "../../examples/groups/compact.js";
 import { binaryReport, report } from "./js-report.js";
 import { checkedCompact, readBinary } from "./wire.js";
 
-// One medium or large upload can borrow the full four-window buffer.
-// Concurrent uploads retain the default length-based sizing. Release the
-// reservation even after a transferred buffer is lost to a failed read.
-export function pooledReader() {
-  let busy = false;
-  return async (request, consume, spare) => {
-    const length = Number(request.headers.get("Content-Length"));
-    const reserve = !busy && Number.isSafeInteger(length) && length >= 2 * groupWindow;
-    if (!reserve) return readBinary(request, consume, undefined, true, length, true);
-    busy = true;
-    try {
-      return await readBinary(request, consume, spare, true, null, true);
-    } finally {
-      busy = false;
-    }
-  };
-}
+import { pooledReader } from "../../examples/groups/readers.js";
+export { pooledReader };
 
 // Report actual BYOB reuse per body, including overlapping requests.
 function observe(makeApp) {

@@ -72,7 +72,7 @@ export function compactWorker(module, names, { reuseReads = false, onTake } = {}
 }
 
 // The diagnostic Worker shares this instance and spare with the partial reductions.
-export function compactRoutes(api, names, reads, read = readGroupRows) {
+export function compactRoutes(api, names, reads, read = readGroupRows, bindTransport) {
   const base = api.__input_base.value;
   const buffer = api.memory.buffer;
   const result = new Uint32Array(buffer, base, 130);
@@ -83,7 +83,8 @@ export function compactRoutes(api, names, reads, read = readGroupRows) {
   const app = new Hono();
   for (const name of names) {
     const prefix = "akashi::" + name + "::";
-    const aggregate = api[prefix + "aggregate"];
+    const fallback = { read, aggregate: api[prefix + "aggregate"] };
+    const select = bindTransport?.(name, fallback);
     api[prefix + "ranges"](base);
     const initial = new Uint32Array(2 + 9 * result[0]);
     for (let i = 2, j = 2; i < initial.length; i += 9, j += 4) {
@@ -94,6 +95,7 @@ export function compactRoutes(api, names, reads, read = readGroupRows) {
     // always own different storage until their response has been copied.
     let spare;
     app.post("/" + name, async c => {
+      const { read, aggregate } = select ? select(c.req.raw) : fallback;
       const words = spare ?? new Uint32Array(initial.length);
       spare = undefined;
       words.set(initial);

@@ -1,3 +1,7 @@
+import { gzipSync } from "node:zlib";
+import { createTestHarness } from "wrangler";
+import { groupWindow } from "../examples/groups/http.js";
+import { transportWorker } from "../examples/groups/transport.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -88,4 +92,71 @@ test("both decoders match independent totals for arbitrary input order and both 
     }
     assert.ok(reduce(new Uint8Array()).every(n => n === 0n));
   }
+});
+
+function bodies(producer, rows) {
+  const text = Buffer.from(rows.map(r => JSON.stringify(r)).join("\n"));
+  return [["application/x-ndjson; charset=utf-8", text], ["application/gzip", gzipSync(text)],
+    [producer.contentType, producer.encode(rows)]];
+}
+
+test("the opt-in routes share one report across fragmented JSONL, gzip and compact uploads", async () => {
+  const app = transportWorker(module, ["latency", "quality"]);
+  assert.throws(() => transportWorker(module, ["missing"]), /Missing compact/);
+  const send = (producer, type, body, encoding = "identity") => app.request(producer.path, {
+    method: "POST", body, duplex: "half", headers: { "Content-Type": type, "Content-Encoding": encoding },
+  });
+  for (const type of ["", "application/json", latency.contentType, "application/vnd.rattle.compact.v2; schema=quality"]) {
+    assert.equal((await send(quality, type, new Uint8Array())).status, 415);
+  }
+  assert.equal((await send(quality, "application/x-ndjson", "{}", "gzip")).status, 415);
+  const rows = Array.from({ length: groupWindow / 4 - 1 }, () => ({ grade: 17, ready: true, size: 24 }));
+  rows.push({ grade: 17, ready: true, size: 16384 }, { grade: 315, ready: true, size: 25 });
+  const requests = bodies(quality, rows).map(([type, body]) => {
+    let offset = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (offset >= body.length) return controller.close();
+        const end = offset + (offset < 10 ? 1 : 4013);
+        controller.enqueue(body.subarray(offset, end));
+        offset = end;
+      },
+    });
+    return send(quality, type, stream);
+  });
+  const responses = await Promise.all(requests);
+  for (const r of responses) assert.equal(r.status, 200);
+  const reports = await Promise.all(responses.map(r => r.json()));
+  assert.deepEqual(reports[1], reports[0]);
+  assert.deepEqual(reports[2], reports[0]);
+  assert.equal(reports[0].records, rows.length);
+  assert.equal(reports[0].groups[0].count, rows.length - 2);
+  assert.equal(reports[0].groups[1].max, 25);
+  const invalid = new Uint8Array(groupWindow + 8);
+  invalid[groupWindow + 3] = 128;
+  assert.equal((await send(quality, quality.contentType, invalid)).status, 400);
+  assert.equal((await send(quality, quality.contentType, invalid.subarray(1))).status, 400);
+  assert.equal((await send(quality, "application/gzip", new Uint8Array([1]))).status, 400);
+  assert.equal((await send(quality, "application/gzip", gzipSync(Buffer.alloc(1048577, 10)))).status, 413);
+  assert.equal((await send(quality, "application/x-ndjson", " ".repeat(groupWindow))).status, 413);
+  const empty = await send(quality, quality.contentType, quality.encode([]));
+  assert.equal((await empty.json()).records, 0);
+});
+
+test("workerd handles overlapping encodings on both generated routes", async t => {
+  const server = createTestHarness({ workers: [{ configPath: "./examples/groups/wrangler.sdk.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  const sources = [[latency, wireRows(true)], [quality, [{ ready: true, size: 7, grade: 199 }]]];
+  await Promise.all(sources.map(async ([producer, rows]) => {
+    const answers = await Promise.all(bodies(producer, rows).map(async ([type, body]) => {
+      const response = await fetch(new URL(producer.path, url), {
+        method: "POST", headers: { "Content-Type": type }, body,
+      });
+      assert.equal(response.status, 200);
+      return response.text();
+    }));
+    assert.equal(new Set(answers).size, 1);
+    assert.equal(JSON.parse(answers[0]).records, rows.length);
+  }));
 });
