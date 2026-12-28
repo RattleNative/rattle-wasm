@@ -598,3 +598,18 @@ The check verifies 80 responses, routing, and read buffer reuse. The optional lo
 Follow the [private deployment procedure](#run-another-comparison) with `jsrows`, `ordered`, `simdrows`, and `rasonrows` as endpoint keys. Use the prebuilt outputs and the run, collect, and metrics scripts. All four Workers accept JSONL at `POST /events`. Check each endpoint and leave more than ten seconds between any preflight or aborted warm-up and the first measured run.
 
 Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-lines` in place of `--group-isolated`. The four runs issue 960 requests with about 739 MiB of bodies. Wait for collection to succeed before advancing, retrying with the saved samples when needed. Repeat the Analytics query until it covers the final burst and stabilizes. Review the joined runs and metrics before transferring them. Run `node bench/groups/runtime-report.js --lines "$RESULTS"` locally. Delete the four temporary Workers and private files and verify the original Worker inventory.
+
+### Compare generated SIMD with rotating keys
+
+Use an Akashi checkout and the [same private deployment procedure](#run-another-comparison) as the JSONL scanners. The three Wasm Workers select different exports from one module. The four endpoint keys are `jsrows`, `ordered`, `simdrows`, and `generated`.
+
+```sh
+npm run bundle:groups:generated:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-generated
+ROUNDS=8 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_runtime.py --generated "$BUILD"
+```
+
+The local check sends 80 requests. The optional Linux benchmark writes six cases to `build/group-generated-local.json`. Choose available logical CPUs on the host. In the cloud fixtures, `normal` keeps the declared order and `long` rotates all six permutations. The local `rotating` case corresponds to the cloud `long` case. Local `long` keeps the same values in declaration order.
+
+Deploy the four gated prebuilt outputs, verify each `POST /events` route, and keep preflight outside the collection window. Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-generated`. Collect all 960 outcomes across the four runs, about 739 MiB of request bodies. Wait for stable Analytics through the last burst. Review the exported data and run `node bench/groups/runtime-report.js --generated "$RESULTS"`. Remove the four temporary Workers and private files and verify the original inventory.

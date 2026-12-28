@@ -109,3 +109,28 @@ Add the hint to the schema and use the [same build command](#build-a-custom-work
 The macro packs a quoted key and colon into up to two 64-bit comparisons. For a Boolean predicate the pattern includes the expected literal and following comma. A longer pattern, missing key, or different spelling transfers control to the existing matcher at the last complete member. Ambiguous numeric tokens can restart the row. No range receives a value before the row qualifies.
 
 Check the [paired measurements](../../bench/groups/ordered.md) before enabling this option. A producer that frequently sends the measurement first can incur extra work. The hint does not apply to the separate single-range benchmark control.
+
+## Generate SIMD field checks
+
+For compact JSON Lines with three fields in varying orders, add `, simd` to a cumulative report. The input stays JSONL. The following complete module can be saved as `build/service.rt`.
+
+```rust
+#![dialect(Rattle)]
+
+crate::event_schema!(b"ready" == true && b"grade" in 17..=315, stats b"size" by [
+    0..=24, 0..=49, 0..=74, 0..=99,
+], simd);
+```
+
+```sh
+bash tools/json.sh --groups-output-hybrid build/service.wasm build/service.rt
+```
+
+Bind the `service` module with [compactWorker](compact.js). A row such as `{"size":25,"grade":100,"ready":true}` contributes to the last three groups. The generated report exports the same `ranges` and `aggregate` functions as the other grouped reports.
+
+- Declare a Boolean equality, an inclusive integer range inside 0–999, and one unsigned measurement, in that order. Use three distinct unescaped ASCII field names of 1–13 bytes.
+- Use 1–16 cumulative ranges with a uniform step, starting at zero and ending at or below 999. Other shapes can use the existing default or `ordered` matcher.
+- The [generated scanner](../events/simd.rt) recognizes all six field orders. It tries the declared order first for short keys and three-digit predicates. It sends short tails, extra fields, duplicate keys, escaped names, and unsupported formatting through the ordinary ordered reader from the beginning of that row.
+- The histogram reserves four bytes per possible value and one extra counter for excluded rows. The example needs 404 bytes per call. Very small windows can spend more time clearing and merging counters than reading records.
+
+This optimization only computes grouped statistics. For example, a ten-digit integer outside the unsigned 32-bit domain and a valid number above the final threshold both contribute no measurement. Use a JSON validator when validity itself matters.
