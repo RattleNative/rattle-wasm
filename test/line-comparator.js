@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { groupWindow } from "../examples/groups/http.js";
 import { wireInputs, wireRows } from "../bench/groups/wire-inputs.js";
 import { lineWorker } from "../bench/groups/runtime.js";
-import { lineInputs } from "../bench/groups/line-inputs.js";
+import { lineInputs, rotateKeys } from "../bench/groups/line-inputs.js";
 import { runtimeInputs } from "../bench/groups/runtime-inputs.js";
 import { transferReader } from "./transfer-reader.js";
 import { ranges } from "../bench/groups/limits.js";
@@ -77,7 +77,13 @@ export function compareLines(rason, generated = false) {
 
   test(name + " matches ordered semantics across byte substitutions and every prefix", t => {
     let checked = 0;
-    for (const line of [record + "159}", (record + "7}").padEnd(63), record.replace("false", "true") + "10}"]) {
+    const lines = [record + "159}", (record + "7}").padEnd(63), record.replace("false", "true") + "10}"];
+    if (generated) {
+      const row = JSON.parse(lines[0]);
+      for (let i = 1; i < 6; i++) lines.push(JSON.stringify(rotateKeys(row, i)));
+      assert.equal(new Set(lines).size, 8);
+    }
+    for (const line of lines) {
       // A following row keeps every byte of the first row inside the SIMD probe.
       const bytes = Buffer.from(line + "\n" + record + "1}\n");
       for (let i = 0; i <= bytes.length; i++) compare(bytes.subarray(0, i));
