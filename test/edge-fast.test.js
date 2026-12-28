@@ -149,3 +149,38 @@ for (const config of ["vector", "fast"]) {
     }));
   });
 }
+
+test("batching reduces analytics calls while preserving the original row and upload limits", async () => {
+  const counts = [[], []];
+  const workers = counts.map((calls, i) => fusedWorker(module, {
+    batch: Boolean(i), onCall: (size, last) => calls.push({ size, last }),
+  }));
+  const inputs = edgeInputs(true, true);
+  for (const f of [inputs[8], inputs[12]]) {
+    for (const [i, app] of workers.entries()) {
+      const calls = counts[i];
+      calls.length = 0;
+      const res = await post(app, serialize(f.rows, f.name));
+      assert.equal(await res.text(), f.expected.trimEnd());
+      assert.equal(calls.length, i ? 5 : 20);
+      assert.equal(calls.reduce((sum, c) => sum + c.size, 0), f.bytes);
+      assert.deepEqual(calls.filter(c => c.last), [calls.at(-1)]);
+    }
+  }
+  const wide = workers[1];
+  const line = '{"bytes":7,"region":1,"hit":true}';
+  const row = line.padEnd(32191) + "\n";
+  const bad = line.padEnd(32192);
+  for (const body of [bad, row + bad, row + bad + "\n" + row, row.repeat(5) + bad, bad.repeat(4)]) {
+    for (const app of workers) assert.equal((await post(app, body)).status, 413);
+  }
+  const limit = (line.padEnd(255) + "\n").repeat(4096);
+  assert.equal((await post(wide, limit + " ")).status, 413);
+  const results = await Promise.all([limit, row.repeat(5), row + line, row.repeat(4)].map(async body =>
+    (await (await post(wide, body)).json()).records));
+  assert.deepEqual(results, [4096, 5, 2, 4]);
+  for (const f of edgeInputs().filter(f => !f.warm && f.arm === "wasmpacked")) {
+    const res = await post(wide, producers[f.name].encode(f.rows), f.path, f.type);
+    assert.equal(await res.text(), f.expected.trimEnd());
+  }
+});
