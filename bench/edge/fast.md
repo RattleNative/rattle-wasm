@@ -1,5 +1,7 @@
 # Edge analytics on identical JSON
 
+This experiment used the original SIMD prefix check at revision `b8fba1b`. See the [same-origin follow-up](shared.md) for all six field orders and a comparison of streaming window sizes.
+
 At 16,384 records, Hono JS used **3.87× the mean Worker CPU of the fused path**. All four implementations received the same 618,864 JSONL bytes. The target of 5× would require at most 1,572 µs per request at the observed JS mean. The fused Worker measured 2,032 µs, leaving about 460 µs to save. None of the four runs reached 5×.
 
 - **Start with the [vector Worker](../../examples/edge/README.md#try-the-simd-and-fused-worker) for analytics in declared order.** It reduced sampled mean CPU by 44.5% from the original Wasm implementation. Its client p50 was the lowest of the four at 355.39 ms. For reversed keys, the local parser replay favored the original.

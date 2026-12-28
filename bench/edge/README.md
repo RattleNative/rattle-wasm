@@ -1,6 +1,6 @@
 # When does Wasm help an edge application?
 
-The [identical JSON follow-up](fast.md) measures SIMD parsing and fused JSON output on the same three operations.
+The [identical JSON follow-up](fast.md) measures SIMD parsing and fused JSON output on the same three operations. The [single-origin experiment](shared.md) rotates four implementations across the same connections and tests all six field orders.
 
 **Use the large-batch path for analytics. Keep small JSON requests simple.** The [three example routes](../../examples/edge/README.md) share a Hono adapter and a generated compact producer. Four independent Workers separate the cost of changing runtimes from the cost of changing request formats.
 

@@ -733,8 +733,40 @@ ROUNDS=4 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_formats.py --edge-fast 
 taskset -c 5 node bench/edge/kernel.js
 ```
 
-The local HTTP replay writes `build/group-edge-fast-local.json`. The last command measures thread CPU for ordered and reversed events without HTTP. Choose logical CPUs available on the Linux host. The kernel replay needs a Node.js version with `process.threadCpuUsage()`.
+The local HTTP replay writes `build/group-edge-fast-local.json`. The last command measures thread CPU for ordered, reversed, and rotating events without HTTP. Choose logical CPUs available on the Linux host. The kernel replay needs a Node.js version with `process.threadCpuUsage()`.
 
 Follow the [edge deployment procedure](#compare-three-edge-operations) with the endpoint keys `jsplain`, `wasmplain`, `wasmvector`, and `wasmfused` in cell order. Use the same JSON preflight and `application/json` for **all four** origins. Copy the bundled `edge-lane.mjs` with the client scripts. After the preflight gap, run `node run.mjs "${run:1}" --edge-fast` in the four-run loop. No compact inputs are used. Total request bytes are about 196 MiB.
 
 Check all invocation joins, wait for Analytics to stabilize, and review the exports. Remove the temporary Workers and private files and verify the original inventory. Copy the Linux results as `local.json` alongside the reviewed client and Analytics files. Run `node bench/groups/format-report.js --edge-fast "$RESULTS"`.
+
+### Rotate four edge implementations on one origin
+
+This [comparison](../edge/shared.md) keeps the analytics input length fixed and varies the order of the three fields. Each producer uses one connection to the same origin. The client rotates Hono JS, scalar Wasm, SIMD, and fused SIMD through each group of four lanes. All three Wasm instances use the same compiled module.
+
+```sh
+npm run bundle:edge:shared:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --edge-shared
+```
+
+The check verifies 80 responses in local workerd. Follow the [private deployment procedure](#run-another-comparison) with one endpoint key, `edgepool`. Transfer its prebuilt output and `edge-lane.mjs`, `run.mjs`, `collect.mjs`, and `metrics.mjs`. Use the [gateway preflight](#compare-three-edge-operations) with the JSON body and media type for all four cells on that origin. Wait at least 31 seconds after preflight.
+
+Use the [four-run collection loop](#randomize-grouped-reports-on-one-origin) with `node run.mjs "${run:1}" --edge-shared`. Expect 1,248 requests and about 369 MiB of request bodies. Verify every invocation join, wait for stable Analytics through the final burst, and review the exports. Check the four client files and `metrics.json` with `node bench/groups/format-report.js --edge-shared "$RESULTS"`. Delete the temporary Worker and private files and verify the original inventory.
+
+### Compare fused window sizes locally
+
+Use two builds of the same revision. The second enables four-window batches only for the fused JSONL analytics path. Both use the original 128,768-byte maximum read size in workerd. Each build prints a directory path.
+
+```sh
+npm run build:edge:fast
+node bench/staging/build.js --edge-fast
+# Set SINGLE to the first directory.
+node bench/staging/check.js "$SINGLE" --edge-fast
+node bench/staging/build.js --edge-fast --batch
+# Set BATCH to the second directory.
+node bench/staging/check.js "$BATCH" --edge-fast
+ROUNDS=8 WORKERD_CPUS=4 taskset -c 7 python3 bench/edge_windows.py "$SINGLE" "$BATCH"
+taskset -c 5 node bench/edge/kernel.js
+```
+
+Choose logical CPUs available on the Linux host. The replay checks the Wasm binaries for equality and saves `build/group-edge-windows.json`. The kernel command prints a separate Node.js thread CPU comparison. Run `node bench/edge/local-report.js` to validate and summarize the checked-in measurements.
