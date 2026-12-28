@@ -58,7 +58,7 @@ for (const [id, f] of inputs.entries()) {
 }
 console.log("Population, treatment minus control, paired total gaps (ms) and wins for 4, 8 and all clients");
 for (const [i, population] of populations.entries()) {
-  for (const [t, c] of [[1, 0], [2, 1], [3, 1], [3, 2]]) {
+  for (const [t, c] of [[1, 0], [2, 1], [3, 1], [3, 2], [3, 0]]) {
     row(population, formats[t] + " - " + formats[c], ...[4, 8, 0].map(n => {
       const pairs = bursts.filter(b => !n || b.samples.length === n);
       const { medianMs, wins, count } = pairedTimes(pairs, 4 * i + t, 4 * i + c);
@@ -66,11 +66,11 @@ for (const [i, population] of populations.entries()) {
     }));
   }
 }
-console.log("Run, population, mean Worker CPU (us) in arm order, JS / compact and JSONL / compact");
+console.log("Run, population, mean Worker CPU (us) in arm order, JS / compact, JSONL / compact and JS / JSONL");
 for (const [i, { group }] of [...byRun, { group: metrics }].entries()) {
   const means = cpu(group);
   for (const [p, population] of populations.entries()) {
     const v = formats.map((_, j) => means.get(4 * p + j).meanUs);
-    row(i === 4 ? "all" : i + 1, population, ...v.map(round), round(v[0] / v[3]), round(v[1] / v[3]));
+    row(i === 4 ? "all" : i + 1, population, ...v.map(round), round(v[0] / v[3]), round(v[1] / v[3]), round(v[0] / v[1]));
   }
 }
