@@ -69,3 +69,19 @@ Append the tenant number to the gateway path, for example `producers.gateway.pat
 - Every selected JSON field must occur exactly once. Unrelated fields are ignored after validation. The [decoder](records.rt) first tries the declared order and falls back to the Akashi scanner for other layouts. Use canonical unsigned decimal integer tokens. Duplicate selected fields, blank rows, invalid frames, out-of-range inputs, and wrong record counts return 400 and discard the whole report.
 - The [routes](routes.js) enforce 1 MiB of input per request and 32,191 bytes before LF. Size violations return 413. Unsupported media types return 415. No asynchronous call holds a view of Wasm scratch memory. The [binding](wasm.js) merges the results into request-local totals before reading another window.
 - The tenant and payment examples use illustrative business rules. Add authentication and your application policy before exposing them publicly.
+
+## Try the SIMD and fused Worker
+
+Use the same requests and producers above. This opt-in build accepts both formats on every route. The original entry point stays available.
+
+```sh
+npm run test:edge
+npm run bundle:edge:fast
+npx wrangler dev --local --config examples/edge/wrangler.fast.jsonc
+```
+
+The [analytics reducer](fast/analytics.rt) recognizes the exact prefix of a single-line object in `hit`, `region`, `bytes` order. It compares 32 bytes at a time, validates the region digit separately, and checks the unsigned measurement, closing brace, and LF. At the first different layout, it passes the unconsumed suffix of that window to the original checked parser. A final row without LF is valid. The gateway and webhook keep their original row decoders. The [comparison](../../bench/edge/fast.md) covers field order, small requests, and separate Worker deployments.
+
+The [fused adapter](fast/binding.js) makes one synchronous Wasm call for an upload shorter than 32,192 bytes. It needs no request-local counter array for that case. Larger streams are bounded by the same input and row limits as the original. Each complete window consumes only whole records. A final call handles the tail, including an empty tail at an exact boundary. Only multi-window requests save counters between reads. One cleared 528-byte array can be reused after a request finishes.
+
+[Execution and JSON output](fast/execute.rt) share the 64 KiB page. The upper half starts with 66 unsigned 64-bit words and 48 bytes of arguments, followed by the input window. The operation consumes the bytes before reusing them for output. The returned response owns its bytes, so later requests can reuse the page. No shared scratch is held across an asynchronous read.

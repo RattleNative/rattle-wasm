@@ -720,3 +720,21 @@ The local check sends 80 requests. The Python replay uses 128 fresh workerd proc
 Use the [private deployment procedure](#run-another-comparison) with four endpoint keys in cell order, `jsplain`, `wasmplain`, `jspacked`, and `wasmpacked`. Transfer the bundled `edge-lane.mjs` alongside the three client scripts. For preflight, send an authenticated POST to `/gateway/12345?cell=00`, substituting 01, 02, and 03 for the other Workers. The first two accept `application/json` with `{"priority":true,"region":3,"units":10}`. The last two accept `application/vnd.rattle.compact.v1; schema=gateway` with the four hexadecimal bytes `03 00 15 00`. Expect shard 57 and cost 20.
 
 Wait at least 31 seconds after preflight. Use the [four-run collection loop](#randomize-grouped-reports-on-one-origin) with `node run.mjs "${run:1}" --edge`. The runs send 1,248 requests with about 109 MiB of inputs. Check all invocation joins and wait for stable Analytics through the final burst. Review the data, delete the temporary Workers and private files, and verify the original inventory. Copy the local replay to `local.json` alongside the reviewed runs and `metrics.json`. Run `node bench/groups/format-report.js --edge "$RESULTS"`.
+
+### Compare the edge implementations on identical JSON
+
+Build the [optimized edge example](../../examples/edge/README.md#try-the-simd-and-fused-worker). The four controls are Hono JS, the original Wasm implementation, SIMD with the original response path, and SIMD with the fused adapter and Wasm output.
+
+```sh
+npm run bundle:edge:fast:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --edge-fast
+ROUNDS=4 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_formats.py --edge-fast "$BUILD"
+taskset -c 5 node bench/edge/kernel.js
+```
+
+The local HTTP replay writes `build/group-edge-fast-local.json`. The last command measures thread CPU for ordered and reversed events without HTTP. Choose logical CPUs available on the Linux host. The kernel replay needs a Node.js version with `process.threadCpuUsage()`.
+
+Follow the [edge deployment procedure](#compare-three-edge-operations) with the endpoint keys `jsplain`, `wasmplain`, `wasmvector`, and `wasmfused` in cell order. Use the same JSON preflight and `application/json` for **all four** origins. Copy the bundled `edge-lane.mjs` with the client scripts. After the preflight gap, run `node run.mjs "${run:1}" --edge-fast` in the four-run loop. No compact inputs are used. Total request bytes are about 196 MiB.
+
+Check all invocation joins, wait for Analytics to stabilize, and review the exports. Remove the temporary Workers and private files and verify the original inventory. Copy the Linux results as `local.json` alongside the reviewed client and Analytics files. Run `node bench/groups/format-report.js --edge-fast "$RESULTS"`.
