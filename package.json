@@ -58,6 +58,7 @@
     "bundle:groups:sdk": "npm run build:groups:sdk && wrangler deploy --config examples/groups/wrangler.sdk.jsonc --dry-run --outdir ../../dist/groups-sdk",
     "build:edge:fast": "npm run build:edge && bash tools/json.sh --edge-fast-hybrid",
     "bench:edge:kernel": "npm run build:edge:fast && node bench/edge/kernel.js",
+    "bundle:edge:vector": "npm run build:edge:fast && wrangler deploy --config examples/edge/wrangler.vector.jsonc --dry-run --outdir ../../dist/edge-vector",
     "bundle:edge:fast": "npm run build:edge:fast && wrangler deploy --config examples/edge/wrangler.fast.jsonc --dry-run --outdir ../../dist/edge-fast",
     "bundle:edge:fast:stage": "npm run build:edge:fast && node bench/staging/build.js --edge-fast",
     "bundle:edge:stage": "npm run build:edge && node bench/staging/build.js --edge",

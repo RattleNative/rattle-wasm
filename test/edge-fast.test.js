@@ -98,14 +98,17 @@ test("fused wire errors discard partial gateway and webhook projections", async 
   assert.deepEqual(await (await webhook(0)).json(), { records: 0, net_cents: [] });
 });
 
-test("workerd returns independent Wasm output for all formats and operations", async t => {
-  const server = createTestHarness({ workers: [{ configPath: "./examples/edge/wrangler.fast.jsonc" }] });
-  t.after(() => server.close());
-  const { url } = await server.listen();
-  await Promise.all(edgeInputs().filter(f => !f.warm && f.arm.startsWith("wasm")).map(async f => {
-    const body = f.arm === "wasmpacked" ? producers[f.name].encode(f.rows) : serialize(f.rows, f.name);
-    const res = await fetch(new URL(f.path, url), { method: "POST", body, headers: { "Content-Type": f.type } });
-    assert.equal(res.status, 200);
-    assert.equal(await res.text(), f.expected.trimEnd());
-  }));
-});
+for (const config of ["vector", "fast"]) {
+  test(`workerd serves both formats on the ${config} entry point`, async t => {
+    const configPath = `./examples/edge/wrangler.${config}.jsonc`;
+    const server = createTestHarness({ workers: [{ configPath }] });
+    t.after(() => server.close());
+    const { url } = await server.listen();
+    await Promise.all(edgeInputs().filter(f => !f.warm && f.arm.startsWith("wasm")).map(async f => {
+      const body = f.arm === "wasmpacked" ? producers[f.name].encode(f.rows) : serialize(f.rows, f.name);
+      const res = await fetch(new URL(f.path, url), { method: "POST", body, headers: { "Content-Type": f.type } });
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), f.expected.trimEnd());
+    }));
+  });
+}

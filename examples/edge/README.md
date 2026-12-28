@@ -72,7 +72,16 @@ Append the tenant number to the gateway path, for example `producers.gateway.pat
 
 ## Try the SIMD and fused Worker
 
-Use the same requests and producers above. This opt-in build accepts both formats on every route. The original entry point stays available.
+Use the same requests and producers above. Both opt-in entry points accept both formats on every route. The original entry point stays available.
+
+To try SIMD analytics with the original JavaScript merge and JSON response, use the vector entry point.
+
+```sh
+npm run bundle:edge:vector
+npx wrangler dev --local --config examples/edge/wrangler.vector.jsonc
+```
+
+To also merge counters and serialize the response inside Wasm, use the fused entry point.
 
 ```sh
 npm run test:edge
