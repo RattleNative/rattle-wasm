@@ -52,7 +52,7 @@ RT
 items=(latency::operation latency::prefix latency::aggregate latency::valid_json)
 if [[ $output == rason-lines ]]; then
     cp examples/groups/output.rt "$src/group_output.rt"
-    cp bench/groups/lines.rt bench/groups/frequencies.rt "$src/"
+    cp bench/groups/lines.rt examples/groups/frequencies.rt "$src/"
     cat bench/groups/lines-rason.rt >>"$src/latency.rt"
     cat >>"$src/lib.rt" <<'RT'
 pub mod lines;

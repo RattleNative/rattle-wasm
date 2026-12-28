@@ -398,6 +398,13 @@ macro_rules! event_schema {
             (records, matched, result)
         }
     };
+    ($flag:literal == $expected:literal && $code:literal in $lo:literal ..= $hi:literal,
+        stats $amount:literal by $bounds:tt, simd) => {
+        mod ordered {
+            crate::event_schema!($flag == $expected && $code in $lo..=$hi, stats $amount by $bounds, ordered);
+        }
+        crate::simd_report!($flag, $expected, $code, $lo, $hi, $amount);
+    };
     ($key:literal $($rest:tt)+) => {
         crate::event_schema!(@parse [] (1u32) $key $($rest)+);
     };

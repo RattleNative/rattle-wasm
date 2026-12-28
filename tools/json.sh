@@ -70,7 +70,12 @@ case ${1:-} in
             fi
         fi
         if [[ $1 == --schemas* || $1 == --groups* ]]; then
-            if [[ $1 == --groups* ]]; then items=(); fi
+            if [[ $1 == --groups* ]]; then
+                items=()
+                cp examples/events/simd.rt "$src/schema_simd.rt"
+                cp examples/groups/frequencies.rt "$src/"
+                printf 'mod schema_simd;\nmod frequencies;\n' >>"$src/lib.rt"
+            fi
             if [[ $1 == --groups-output-hybrid || $1 == --groups-phases-hybrid ]]; then
                 cp examples/groups/output.rt "$src/group_output.rt"
                 printf 'pub mod group_output;\n' >>"$src/lib.rt"
@@ -84,12 +89,6 @@ case ${1:-} in
                 if [[ $file != *.rt || ! $name =~ ^[a-z][a-z0-9_]*$ || -e $src/$name.rt ]]; then
                     echo "Invalid or conflicting schema module: $file" >&2
                     exit 2
-                fi
-                if [[ $file -ef bench/groups/lines.rt || $file -ef bench/groups/histogram.rt ]]; then
-                    if [[ ! -e $src/frequencies.rt ]]; then
-                        cp bench/groups/frequencies.rt "$src/"
-                        printf 'mod frequencies;\n' >>"$src/lib.rt"
-                    fi
                 fi
                 if [[ $file -ef bench/groups/lines.rt ]]; then
                     cp bench/groups/lines-akashi.rt "$src/fallback.rt"

@@ -1,0 +1,192 @@
+#![dialect(Rattle)]
+
+use std::simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x16, u8x32};
+
+// A quoted ASCII key and its colon must fit in one comparison.
+pub(crate) const fn key(name: &[u8], suffix: &[u8]) -> [u8; 16] {
+    assert!(name.len() <= 13);
+    // Larger keys still fit the permuted scanner. Its caller bypasses
+    // the fixed layout when the literal suffix would cross a vector.
+    let mut bytes = [0u8; 16];
+    bytes[0] = 34;
+    let mut i = 0;
+    while i < name.len() {
+        bytes[i + 1] = name[i];
+        i += 1;
+    }
+    bytes[i + 1] = 34;
+    bytes[i + 2] = 58;
+    let mut j = 0;
+    while name.len() + suffix.len() <= 13 && j < suffix.len() {
+        bytes[i + 3 + j] = suffix[j];
+        j += 1;
+    }
+    bytes
+}
+
+#[inline(always)]
+pub(crate) fn matches(block: u8x16, key: [u8; 16], len: usize) -> bool {
+    let mask = (1u64 << len) - 1;
+    block.simd_eq(u8x16::from_array(key)).to_bitmask() & mask == mask
+}
+
+// Four or more digits exceed both the predicate and the histogram.
+// A zero width requests the general parser at the original row boundary.
+#[inline(always)]
+pub(crate) fn number(bytes: &[u8], pos: usize) -> (usize, usize) {
+    let block = u8x16::from_slice(&bytes[pos..]);
+    let digits = (block - u8x16::splat(b'0')).simd_le(u8x16::splat(9)).to_bitmask();
+    let n = (!digits).trailing_zeros() as usize;
+    if n == 0 || n > 10 || (n > 1 && bytes[pos] == b'0') { return (0, 0); }
+    if n > 3 { return (n, 1000); }
+    let mut value = (bytes[pos] - b'0') as usize;
+    if n >= 2 { value = value * 10 + (bytes[pos + 1] - b'0') as usize; }
+    if n == 3 { value = value * 10 + (bytes[pos + 2] - b'0') as usize; }
+    (n, value)
+}
+
+#[inline(always)]
+pub(crate) fn line_end(bytes: &[u8], after: usize) -> usize {
+    if bytes[after] == b'\n' { return after + 1; }
+    if after < 31 || after >= 63 || bytes.len() < 64 || bytes[63] != b'\n' { return 0; }
+    let pad = u8x32::from_slice(&bytes[31..]).simd_eq(u8x32::splat(b' ')).to_bitmask();
+    if (!pad & 0xffffffff) >> (after - 31) != 0 { return 0; }
+    64
+}
+
+#[macro_export]
+macro_rules! simd_report {
+    ($flag:literal, $expected:literal, $code:literal, $lo:literal, $hi:literal, $amount:literal) => {
+        const N: usize = ordered::BOUNDS.len();
+        const STEP: usize = {
+            let width = crate::schema::cumulative_width(ordered::BOUNDS);
+            assert!(width > 0 && width * N as u64 <= 1000);
+            assert!(LOW <= HIGH && HIGH < 1000);
+            width as usize
+        };
+        const END: usize = STEP * N;
+        const LOW: usize = $lo;
+        const HIGH: usize = $hi;
+
+        pub fn ranges() -> [u64; 1 + N * 2] { ordered::ranges() }
+
+        const FLAG: [u8; 16] = crate::schema_simd::key($flag, b"");
+        const CODE: [u8; 16] = crate::schema_simd::key($code, b"");
+        const AMOUNT: [u8; 16] = crate::schema_simd::key($amount, b"");
+
+        #[inline(always)]
+        pub(crate) fn probe(bytes: &[u8]) -> (usize, usize) {
+            use std::simd::prelude::{u8x16, SimdPartialEq, SimdPartialOrd};
+            // For declaration order, reserve space for the opening brace,
+            // three quoted keys with colons, two commas, false, three
+            // predicate digits, and a vector starting at the measurement.
+            const NEED: usize = 1 + $flag.len() + $code.len() + $amount.len() + 9 + 2 + 5 + 3 + 16;
+            if bytes.len() < NEED || bytes[0] != b'{' { return (0, 0); }
+            const WIDE: bool = $flag.len() > 7 || $code.len() > 9;
+            if WIDE { return permuted(bytes); }
+            const TRUE: [u8; 16] = crate::schema_simd::key($flag, b"true,");
+            const FALSE: [u8; 16] = crate::schema_simd::key($flag, b"false,");
+            const TRIPLE: [u8; 16] = crate::schema_simd::key($code, b"000,");
+            const LEN: usize = $code.len() + 3;
+            // Check the key and comma together. Validate the three
+            // variable bytes between them with the digit mask below.
+            const MASK: u64 = ((1u64 << LEN) - 1) | (8u64 << LEN);
+            let first = u8x16::from_slice(&bytes[1..]);
+            let flag = crate::schema_simd::matches(first, TRUE, $flag.len() + 8);
+            if !(flag | crate::schema_simd::matches(first, FALSE, $flag.len() + 9)) {
+                return permuted(bytes);
+            }
+            let pos = 1 + $flag.len() + 9 - flag as usize;
+            let code = u8x16::from_slice(&bytes[pos..]);
+            let eq = code.simd_eq(u8x16::from_array(TRIPLE)).to_bitmask();
+            let numeric = (code - u8x16::splat(b'0')).simd_le(u8x16::splat(9)).to_bitmask();
+            if eq & MASK != MASK || (numeric >> LEN) & 7 != 7 { return permuted(bytes); }
+            let start = pos + LEN;
+            if bytes[start] == b'0' { return (0, 0); }
+            let matches = if LOW % 100 == 0 && HIGH == LOW + 99 {
+                bytes[start] == b'0' + (LOW / 100) as u8
+            } else {
+                let number = (bytes[start] - b'0') as usize * 100
+                    + (bytes[start + 1] - b'0') as usize * 10 + (bytes[start + 2] - b'0') as usize;
+                (number >= LOW) & (number <= HIGH)
+            };
+            let amount = u8x16::from_slice(&bytes[start + 4..]);
+            if !crate::schema_simd::matches(amount, AMOUNT, $amount.len() + 3) { return (0, 0); }
+            let digits = start + 4 + $amount.len() + 3;
+            let (n, value) = crate::schema_simd::number(bytes, digits);
+            if n == 0 || bytes[digits + n] != b'}' { return (0, 0); }
+            let size = crate::schema_simd::line_end(bytes, digits + n + 1);
+            let accept = (flag == $expected) & matches;
+            (size, if accept { value.min(END) } else { END })
+        }
+
+        fn permuted(bytes: &[u8]) -> (usize, usize) {
+            use std::simd::prelude::u8x16;
+            // Three distinct fields and both separators are mandatory.
+            // Never advance past an unknown or duplicate member on a miss.
+            let mut pos = 1;
+            let mut seen = 0u32;
+            let mut accept = true;
+            let mut value = END;
+            let mut i = 0;
+            while i < 3 {
+                if bytes.len() - pos < 16 { return (0, 0); }
+                let block = u8x16::from_slice(&bytes[pos..]);
+                if crate::schema_simd::matches(block, FLAG, $flag.len() + 3) {
+                    if seen & 1 != 0 { return (0, 0); }
+                    pos += $flag.len() + 3;
+                    if bytes.len() - pos < 7 { return (0, 0); }
+                    let flag = bytes[pos] == b't';
+                    pos = crate::schema::boolean(bytes, pos, flag);
+                    if pos == 0 { return (0, 0); }
+                    accept &= flag == $expected;
+                    seen |= 1;
+                } else if crate::schema_simd::matches(block, CODE, $code.len() + 3) {
+                    if seen & 2 != 0 { return (0, 0); }
+                    pos += $code.len() + 3;
+                    if bytes.len() - pos < 16 { return (0, 0); }
+                    let (width, n) = crate::schema_simd::number(bytes, pos);
+                    if width == 0 { return (0, 0); }
+                    pos += width;
+                    accept &= n >= LOW && n <= HIGH;
+                    seen |= 2;
+                } else if crate::schema_simd::matches(block, AMOUNT, $amount.len() + 3) {
+                    if seen & 4 != 0 { return (0, 0); }
+                    pos += $amount.len() + 3;
+                    if bytes.len() - pos < 16 { return (0, 0); }
+                    let (width, n) = crate::schema_simd::number(bytes, pos);
+                    if width == 0 { return (0, 0); }
+                    pos += width;
+                    value = n.min(END);
+                    seen |= 4;
+                } else { return (0, 0); }
+                if bytes[pos] != if i == 2 { b'}' } else { b',' } { return (0, 0); }
+                pos += 1;
+                i += 1;
+            }
+            (crate::schema_simd::line_end(bytes, pos), if accept { value } else { END })
+        }
+
+        // END is the sink for excluded records. A miss leaves the
+        // original bytes untouched for the ordered JSON parser.
+        pub fn aggregate(mut bytes: &[u8]) -> [u64; 1 + N * 4] {
+            let mut out = [0u64; 1 + N * 4];
+            let mut freq = [0u32; END + 1];
+            while !bytes.is_empty() {
+                let (size, bin) = probe(bytes);
+                if size != 0 {
+                    freq[bin] += 1;
+                    bytes = &bytes[size..];
+                } else {
+                    let (end, _, _) = crate::batch::next_line(bytes, 0, 0);
+                    let value = ordered::read_ordered(&bytes[..end]);
+                    if value < END as u64 { freq[value as usize] += 1; }
+                    bytes = &bytes[(end + 1).min(bytes.len())..];
+                }
+                out[0] += 1;
+            }
+            crate::finish_counts!(out, freq, END, STEP);
+            out
+        }
+    };
+}

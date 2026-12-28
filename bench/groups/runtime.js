@@ -63,7 +63,7 @@ export function adaptiveWasm(module, slots) {
 export function lineWorker(module, variant) {
   const api = new WebAssembly.Instance(module).exports;
   const crate = variant === "rasonrows" ? "rason" : "akashi";
-  const kernel = crate + (variant === "ordered" ? "::auto16::" : "::lines::");
+  const kernel = crate + (variant === "ordered" ? "::auto16::" : variant === "generated" ? "::generated::" : "::lines::");
   const bound = {
     memory: api.memory,
     __input_base: api.__input_base,

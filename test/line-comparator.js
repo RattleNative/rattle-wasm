@@ -10,7 +10,7 @@ import { transferReader } from "./transfer-reader.js";
 import { ranges } from "../bench/groups/limits.js";
 
 function bind(file, prefix, pages) {
-  const module = new WebAssembly.Module(readFileSync("build/" + file + "-lines.wasm"));
+  const module = new WebAssembly.Module(readFileSync("build/" + file + ".wasm"));
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const api = new WebAssembly.Instance(module).exports;
   const base = api.__input_base.value;
@@ -31,10 +31,12 @@ function bind(file, prefix, pages) {
   };
 }
 
-export function compareLines(rason) {
-  const name = rason ? "Rason" : "Akashi";
-  const control = bind("groups", "akashi::auto16", 1);
-  const reduce = rason ? bind("rason", "rason::lines", 2) : bind("groups", "akashi::lines", 1);
+export function compareLines(rason, generated = false) {
+  const file = generated ? "groups-generated" : "groups-lines";
+  const name = generated ? "Generated" : rason ? "Rason" : "Akashi";
+  const control = bind(file, "akashi::auto16", 1);
+  const reduce = rason ? bind("rason-lines", "rason::lines", 2)
+    : bind(file, generated ? "akashi::generated" : "akashi::lines", 1);
   const record = '{"cached":false,"status":200,"duration_ms":';
   function compare(bytes) {
     const expected = control(bytes);
@@ -43,8 +45,8 @@ export function compareLines(rason) {
   }
 
   test(name + " preserves reports across interleaved uploads and every fallback layout", async () => {
-    const module = new WebAssembly.Module(readFileSync("build/" + (rason ? "rason" : "groups") + "-lines.wasm"));
-    const routes = rason ? ["rasonrows"] : ["ordered", "simdrows"];
+    const module = new WebAssembly.Module(readFileSync("build/" + (rason ? "rason-lines" : file) + ".wasm"));
+    const routes = generated ? ["generated"] : rason ? ["rasonrows"] : ["ordered", "simdrows"];
     const cases = lineInputs();
     const live = runtimeInputs().filter(c => !c.label.endsWith("-warm"));
     for (const [i, input] of live.entries()) {
