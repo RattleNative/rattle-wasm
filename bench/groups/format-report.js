@@ -2,41 +2,47 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sampleGroups, sampledCpu, sampledResources, samplesByRun } from "../staging/sampled.js";
-import { formatInputs, formats, populations } from "./format-inputs.js";
+import { formatInputs, formats, populations as distributions } from "./format-inputs.js";
+import { sizes, sizeInputs } from "./size-inputs.js";
 import { pairedTimes, validateFormats } from "./format-stats.js";
 import { median } from "./shared-stats.js";
 
-const directory = process.argv.slice(2).find(arg => arg !== "--local");
+const small = process.argv.includes("--sizes");
+const variant = small ? "sizes" : "formats";
+const populations = small ? sizes : distributions;
+const directory = process.argv.slice(2).find(arg => !arg.startsWith("--"));
 const load = tag => JSON.parse(readFileSync(directory ? join(directory, tag + ".json")
-  : new URL("../results/group-formats-" + tag + ".json", import.meta.url)));
+  : new URL("../results/group-" + variant + "-" + tag + ".json", import.meta.url)));
 const row = (...cells) => console.log("| " + cells.join(" | ") + " |");
 const round = v => v.toFixed(2);
-const inputs = formatInputs();
-const { rounds, requests, cases } = load("local");
-assert.deepEqual([rounds, requests, cases.length], [4, 96, 8]);
-console.log("Local population, clients, JS JSONL, Wasm JSONL, gzip, compact (CPU us / peak RSS MiB)");
-for (const [i, { population, clients, runs }] of cases.entries()) {
-  assert.equal(population, populations[i >> 1]);
-  assert.equal(clients, i % 2 ? 8 : 1);
-  row(population, clients, ...formats.map(name => {
-    const batch = runs[name];
-    assert.equal(batch.length, rounds);
-    assert.ok(batch.every(r => r.hits === (name === "gzip" ? 0 : requests / clients)));
-    return median(batch.map(r => r.main_cpu_us)).toFixed(1) + " / " + round(median(batch.map(r => r.peak_kib)) / 1024);
-  }));
+const inputs = small ? sizeInputs() : formatInputs();
+if (!small) {
+  const { rounds, requests, cases } = load("local");
+  assert.deepEqual([rounds, requests, cases.length], [4, 96, 8]);
+  console.log("Local population, clients, JS JSONL, Wasm JSONL, gzip, compact (CPU us / peak RSS MiB)");
+  for (const [i, { population, clients, runs }] of cases.entries()) {
+    assert.equal(population, populations[i >> 1]);
+    assert.equal(clients, i % 2 ? 8 : 1);
+    row(population, clients, ...formats.map(name => {
+      const batch = runs[name];
+      assert.equal(batch.length, rounds);
+      assert.ok(batch.every(r => r.hits === (name === "gzip" ? 0 : requests / clients)));
+      return median(batch.map(r => r.main_cpu_us)).toFixed(1) + " / " + round(median(batch.map(r => r.peak_kib)) / 1024);
+    }));
+  }
+  if (process.argv.includes("--local")) process.exit(0);
 }
-if (process.argv.includes("--local")) process.exit(0);
 
 const runs = ["a4", "b8", "c8", "d4"].map(load);
 assert.deepEqual(runs.map(r => r.clients), [4, 8, 8, 4]);
-const bursts = runs.flatMap(r => validateFormats(r, inputs));
+const bursts = runs.flatMap(r => validateFormats(r, inputs, variant));
 const timed = bursts.flatMap(b => b.samples);
 const metrics = load("metrics");
 const byRun = samplesByRun(metrics, runs);
 const groups = [...sampleGroups(metrics, inputs)];
 assert.equal(groups.length, inputs.length);
 assert.equal(groups.reduce((n, c) => n + c.group.length, 0), metrics.length);
-assert.ok(metrics.every(s => s.variant === "formats" && s.wasmMemoryBytes === 65536));
+assert.ok(metrics.every(s => s.variant === variant && s.wasmMemoryBytes === 65536));
 const resources = sampledResources(groups.filter(c => !inputs[Number(c.label)].warm).flatMap(c => c.group));
 console.log("Timed, reused, first flags, locations, Analytics, timed samples, starts, memory p50/p95 (MiB)");
 console.log(timed.length, timed.filter(s => s.reused).length, timed.filter(s => s.first).length,

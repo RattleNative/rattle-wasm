@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import { groupWindow } from "../../examples/groups/http.js";
 import { blockGaps, median, validateBursts } from "./shared-stats.js";
 
-export function validateFormats(run, inputs) {
-  return validateBursts(run, "formats", s => {
+export function validateFormats(run, inputs, variant = "formats") {
+  return validateBursts(run, variant, s => {
     const input = inputs[s.cell];
     assert.equal(s.bytes, input.bytes);
-    assert.equal(s.windows, Math.ceil(input.decoded / groupWindow));
-    assert.ok(Number.isFinite(s.encodedMs) && s.encodedMs > 0 && s.encodedMs <= s.readyMs);
+    assert.ok(Number.isFinite(s.encodedMs) && s.encodedMs >= 0 && s.encodedMs <= s.readyMs);
     assert.ok(Number.isSafeInteger(s.producerUs) && s.producerUs >= 0);
     assert.ok(typeof s.first === "boolean" && typeof s.reused === "boolean");
+    if (variant === "sizes") return;
+    assert.equal(s.windows, Math.ceil(input.decoded / groupWindow));
     if (input.arm === "gzip") assert.equal(s.spare, "sized");
     else if (input.arm === "compact") assert.ok(["hit", "miss", "sized"].includes(s.spare));
     else assert.ok(["hit", "miss"].includes(s.spare));
