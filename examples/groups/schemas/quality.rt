@@ -1,0 +1,6 @@
+#![dialect(Rattle)]
+
+// Size distribution of accepted parts across a range of grades.
+crate::event_schema!(b"ready" == true && b"grade" in 17..=315, stats b"size" by [
+    0..=24, 0..=49, 0..=74, 0..=99,
+], simd, compact);

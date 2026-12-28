@@ -399,6 +399,11 @@ macro_rules! event_schema {
         }
     };
     ($flag:literal == $expected:literal && $code:literal in $lo:literal ..= $hi:literal,
+        stats $amount:literal by $bounds:tt, simd, compact) => {
+        crate::event_schema!($flag == $expected && $code in $lo..=$hi, stats $amount by $bounds, simd);
+        crate::compact_report!($expected);
+    };
+    ($flag:literal == $expected:literal && $code:literal in $lo:literal ..= $hi:literal,
         stats $amount:literal by $bounds:tt, simd) => {
         mod ordered {
             crate::event_schema!($flag == $expected && $code in $lo..=$hi, stats $amount by $bounds, ordered);

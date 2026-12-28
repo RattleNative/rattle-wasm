@@ -1,0 +1,54 @@
+#![dialect(Rattle)]
+
+// V1 packs a u16 predicate, a Boolean, and the low 14 measurement bits.
+// Bit 31 announces one more word containing the remaining 18 bits.
+#[macro_export]
+macro_rules! compact_report {
+    ($expected:literal) => {
+        // Reuse the SIMD key literals so the producer never parses Rattle source.
+        pub fn compact_fields() -> [[u8; 16]; 3] { [FLAG, CODE, AMOUNT] }
+
+        #[inline(always)]
+        fn compact_bin(header: u32) -> usize {
+            const FIRST: u32 = LOW as u32 | (($expected as u32) << 16);
+            let code = header & 0x1ffff;
+            // The extension flag makes every wide value exceed END.
+            let value = (header >> 17) as usize;
+            if (code.wrapping_sub(FIRST) <= (HIGH - LOW) as u32) & (value < END) {
+                value
+            } else { END }
+        }
+
+        pub fn aggregate_compact(mut bytes: &[u8]) -> [u64; 1 + N * 4] {
+            let mut out = [0u64; 1 + N * 4];
+            let mut freq = [0u32; END + 1];
+            let mut invalid = 0u32;
+            let mut total = 0u32;
+            while let Some((chunk, _)) = bytes.split_first_chunk::<8>() {
+                let pair = u64::from_le_bytes(*chunk);
+                let header = pair as u32;
+                let extra = header >> 31;
+                let high = (pair >> 32) as u32;
+                // Only extensions must be in 1..=0x3ffff.
+                invalid |= extra & (high.wrapping_sub(1) >= 0x3ffff) as u32;
+                freq[compact_bin(header)] += 1;
+                total += 1;
+                bytes = &bytes[4 + extra as usize * 4..];
+            }
+            if let Some((chunk, rest)) = bytes.split_first_chunk::<4>() {
+                let header = u32::from_le_bytes(*chunk);
+                invalid |= header >> 31;
+                freq[compact_bin(header)] += 1;
+                total += 1;
+                bytes = rest;
+            }
+            if !bytes.is_empty() || invalid != 0 {
+                out[0] = u64::MAX;
+                return out;
+            }
+            out[0] = total as u64;
+            crate::finish_counts!(out, freq, END, STEP);
+            out
+        }
+    };
+}
