@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { createTestHarness } from "wrangler";
 import { producers } from "../build/edge/worker.js";
 import { edgeWorker } from "../examples/edge/wasm.js";
 import { jsWorker } from "../bench/edge/control.js";
@@ -114,4 +115,18 @@ test("independent JSON and compact producers agree across field orders and integ
   for (let n = 1; n < line.length; n++) {
     assert.equal((await send(wasm, p.path, line.slice(0, n))).status, 400);
   }
+});
+
+test("workerd serves all three routes concurrently from one Wasm page", async t => {
+  const server = createTestHarness({ workers: [{ configPath: "./examples/edge/wrangler.jsonc" }] });
+  t.after(() => server.close());
+  const { url } = await server.listen();
+  await Promise.all(edgeInputs().filter(f => !f.warm && f.arm.startsWith("wasm")).map(async f => {
+    const body = f.arm === "wasmpacked" ? producers[f.name].encode(f.rows) : serialize(f.rows, f.name);
+    const res = await fetch(new URL(f.path, url), {
+      method: "POST", body, headers: { "Content-Type": f.type },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), f.expected.trimEnd());
+  }));
 });
