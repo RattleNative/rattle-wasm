@@ -56,6 +56,7 @@
     "bundle:groups:runtime:stage": "npm run build:groups:lookahead && node bench/staging/build.js --group-runtime",
     "bundle:groups:lookahead:stage": "npm run build:groups:lookahead && node bench/staging/build.js --group-lookahead",
     "bundle:groups:sdk": "npm run build:groups:sdk && wrangler deploy --config examples/groups/wrangler.sdk.jsonc --dry-run --outdir ../../dist/groups-sdk",
+    "build:edge": "mkdir -p build/edge && bash tools/json.sh --edge-hybrid && tsc --strict --target es2022 --module nodenext --declaration build/edge/worker.ts",
     "build:groups:sdk": "mkdir -p build/group-sdk && bash tools/json.sh --groups-compact-hybrid build/group-sdk/reports.wasm examples/groups/schemas/*.rt && tsc --strict --target es2022 --module nodenext --declaration build/group-sdk/reports.ts",
     "test:groups:sdk": "npm run build:groups:sdk && npm run check:groups:types && node --test test/group-sdk.test.js test/group-sizes.test.js",
     "check:groups:types": "tsc --strict --noEmit --target es2022 --module nodenext test/group-sdk-types.ts",

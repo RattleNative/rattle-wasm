@@ -1,0 +1,11 @@
+#![dialect(Rattle)]
+
+crate::edge_records!(b"priority", b"region", b"units");
+
+// Resolve an upstream shard and a weighted quota cost for one tenant.
+fn apply(out: &mut [u64; 66], priority: bool, region: u64, units: u64, tenant: u32) -> bool {
+    if out[0] != 1 || region >= 8 || units == 0 || units > 10000 { return false; }
+    out[1] = region * 16 + (tenant as u64 % 16);
+    out[2] = units * if priority { 2 } else { 1 };
+    true
+}

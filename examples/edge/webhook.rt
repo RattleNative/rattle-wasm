@@ -1,0 +1,13 @@
+#![dialect(Rattle)]
+
+crate::edge_records!(b"paid", b"currency", b"cents");
+
+// Preserve input order for paid USD events after a 2% fee, rounded down.
+fn apply(out: &mut [u64; 66], paid: bool, currency: u64, cents: u64, _: u32) -> bool {
+    if out[0] > 64 { return false; }
+    if paid && currency == 840 {
+        out[2 + out[1] as usize] = cents * 98 / 100;
+        out[1] += 1;
+    }
+    true
+}

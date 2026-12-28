@@ -17,7 +17,7 @@ items=(batch::summarize scan::valid_json)
 case ${1:-} in
     '') cp examples/json/scan.rt "$src/"
         out=build/json.wasm ;;
-    --latency|--latency-generic|--latency-hybrid|--fused-hybrid|--fused-scalar-hybrid|--fused-distribution-hybrid|--fused-separate-hybrid|--events|--events-generic|--events-raw|--groups-hybrid|--groups-compact-hybrid|--groups-output-hybrid|--groups-phases-hybrid|--groups-separate-hybrid|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
+    --edge-hybrid|--latency|--latency-generic|--latency-hybrid|--fused-hybrid|--fused-scalar-hybrid|--fused-distribution-hybrid|--fused-separate-hybrid|--events|--events-generic|--events-raw|--groups-hybrid|--groups-compact-hybrid|--groups-output-hybrid|--groups-phases-hybrid|--groups-separate-hybrid|--schemas|--schemas-hybrid|--schemas-generic|--schemas-raw|--schemas-restart)
         cp examples/json/scan.rt examples/events/events.rt "$src/"
         printf '\npub mod events;\npub mod schema;\n' >>"$src/lib.rt"
         items=(events::field events::aggregate events::prefix)
@@ -68,6 +68,17 @@ case ${1:-} in
                     done
                 fi
             fi
+        fi
+        if [[ $1 == --edge-hybrid ]]; then
+            out=build/edge/worker.wasm
+            cp examples/events/simd.rt "$src/schema_simd.rt"
+            cp examples/edge/*.rt "$src/"
+            printf '\nmod schema_simd;\nmod records;\n' >>"$src/lib.rt"
+            items=()
+            for name in gateway webhook analytics; do
+                printf 'pub mod %s;\n' "$name" >>"$src/lib.rt"
+                items+=("$name::compact_fields" "$name::process")
+            done
         fi
         if [[ $1 == --schemas* || $1 == --groups* ]]; then
             if [[ $1 == --groups* ]]; then
@@ -143,7 +154,7 @@ case ${1:-} in
         cp examples/json/scan.rt "$src/"
         flags=(--memory)
         out=${2:?missing output file} ;;
-    *) echo 'usage: tools/json.sh [--latency[-generic|-hybrid] | --fused-hybrid | --fused-distribution-hybrid | --fused-separate-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --groups[-compact|-separate|-output|-phases]-hybrid OUTPUT.wasm FILE.rt... | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
+    *) echo 'usage: tools/json.sh [--edge-hybrid | --latency[-generic|-hybrid] | --fused-hybrid | --fused-distribution-hybrid | --fused-separate-hybrid | --events | --events-hand | --events-generic | --events-raw OUTPUT.wasm | --groups[-compact|-separate|-output|-phases]-hybrid OUTPUT.wasm FILE.rt... | --schemas[-hybrid|-generic|-raw|-restart] OUTPUT.wasm FILE.rt... | --reference | --baseline | --unoptimized OUTPUT.wasm]' >&2; exit 2 ;;
 esac
 if [[ ${1:-} == *-hybrid ]]; then
     sed -i 's/array_step!(leaf,/array_step!(hybrid,/' "$src/scan.rt"
@@ -154,6 +165,6 @@ tools/rt2wasm.sh "${flags[@]}" "$src/lib.rt" akashi "$out" \
 if [[ $out == build/json-baseline.wasm ]]; then
     printf '%s\n' "$revision" >build/json-baseline.revision
 fi
-if [[ ${1:-} == --groups-compact-hybrid ]]; then
+if [[ ${1:-} == --groups-compact-hybrid || ${1:-} == --edge-hybrid ]]; then
     node tools/group-producer.js "$out" "${out%.wasm}.ts"
 fi

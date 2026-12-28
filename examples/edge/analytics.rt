@@ -1,0 +1,13 @@
+#![dialect(Rattle)]
+
+crate::edge_records!(b"hit", b"region", b"bytes");
+
+fn apply(out: &mut [u64; 66], hit: bool, region: u64, bytes: u64, _: u32) -> bool {
+    if region >= 8 { return false; }
+    let pos = 2 + 4 * region as usize;
+    out[pos] += 1;
+    out[pos + 1] += hit as u64;
+    out[pos + 2] += bytes;
+    if hit { out[pos + 3] += bytes; }
+    true
+}
