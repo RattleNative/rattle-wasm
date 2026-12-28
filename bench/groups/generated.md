@@ -85,6 +85,8 @@ All Wasm approaches showed similar median isolate memory. Generated had higher p
 
 Use the generated option for a supported report when key order varies and Worker CPU matters. Keep the handwritten scanner as a control for stable layouts. The observed CPU savings over Hono JS fall short of 10× and depend on the workload. Before changing the default, repeat the comparison with randomized variant assignment behind a shared origin and measure upload time separately.
 
+The [shared-origin follow-up](shared.md) rotates all four implementations across the same sockets and measures the marginal cost of extra copies and calls.
+
 ## Reproduce
 
 Run these offline reports from the repository root.

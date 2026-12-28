@@ -613,3 +613,36 @@ ROUNDS=8 WORKERD_CPUS=4 taskset -c 7 python3 bench/group_runtime.py --generated 
 The local check sends 80 requests. The optional Linux benchmark writes six cases to `build/group-generated-local.json`. Choose available logical CPUs on the host. In the cloud fixtures, `normal` keeps the declared order and `long` rotates all six permutations. The local `rotating` case corresponds to the cloud `long` case. Local `long` keeps the same values in declaration order.
 
 Deploy the four gated prebuilt outputs, verify each `POST /events` route, and keep preflight outside the collection window. Use the [independent Worker loop](#compare-independent-cumulative-workers) with `--group-generated`. Collect all 960 outcomes across the four runs, about 739 MiB of request bodies. Wait for stable Analytics through the last burst. Review the exported data and run `node bench/groups/runtime-report.js --generated "$RESULTS"`. Remove the four temporary Workers and private files and verify the original inventory.
+
+### Randomize grouped reports on one origin
+
+The [shared Worker](../groups/shared.js) serves the four JSONL implementations and four boundary probes from one gated origin. A cell number selects the implementation and the amount of trailing JSON whitespace. This diagnostic deployment shares memory between implementations and cannot measure their separate memory footprints.
+
+```sh
+npm run bundle:groups:shared:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-shared
+```
+
+The check sends 80 requests through the prebuilt bundle. Use the [private deployment procedure](#run-another-comparison) with the single endpoint key `shared`. Transfer only its prebuilt output and the three client scripts. Verify an authenticated `POST /events?cell=03` using a known row. Leave preflight traffic outside the Analytics query window by waiting more than ten seconds.
+
+Run the following from the private staging directory. The four runs send 1,248 requests totaling about 994 MiB. Each run uses one connection pool per lane and independently randomizes the schedule.
+
+```sh
+for run in a4 b8 c8 d4; do
+  node run.mjs "${run:1}" --group-shared || exit 1
+  cp samples.json "samples-$run.json"
+  sleep 10
+  until node collect.mjs "$PROFILE" > "$run.tmp" 2> "$run.log"; do
+    grep -q "Missing .* invocation logs" "$run.log" || exit 1
+    sleep 10
+  done
+  mv "$run.tmp" "$run.json"
+  sleep 31
+done
+node metrics.mjs "$PROFILE" a4.json b8.json c8.json d4.json > metrics.json
+```
+
+Retry collection only for incomplete ingestion. Use the saved samples for that run without replaying requests. The 31-second gap prevents a previous run from consuming part of the 500-event query limit. Repeat the Analytics query until it covers the last burst and stabilizes. Review the joined runs and metrics before transferring them. Keep request identifiers, secrets, and endpoint URLs private. Remove the temporary Worker and private files and verify the original inventory.
+
+Place the four reviewed runs, `metrics.json`, and a local `kernel.json` from the [boundary replay](../groups/shared.md#reproduce) in one directory. Run `node bench/groups/shared-report.js "$RESULTS"`. The report checks every quartet, lane, response size, and run assignment before summarizing the comparison.
