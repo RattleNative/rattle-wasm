@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { groupWindow } from "../../examples/groups/http.js";
+import { blockGaps, median, validateBursts } from "./shared-stats.js";
+
+export function validateFormats(run, inputs) {
+  return validateBursts(run, "formats", s => {
+    const input = inputs[s.cell];
+    assert.equal(s.bytes, input.bytes);
+    assert.equal(s.windows, Math.ceil(input.decoded / groupWindow));
+    assert.ok(Number.isFinite(s.encodedMs) && s.encodedMs > 0 && s.encodedMs <= s.readyMs);
+    assert.ok(Number.isSafeInteger(s.producerUs) && s.producerUs >= 0);
+    assert.ok(typeof s.first === "boolean" && typeof s.reused === "boolean");
+    if (input.arm === "gzip") assert.equal(s.spare, "sized");
+    else if (input.arm === "compact") assert.ok(["hit", "miss", "sized"].includes(s.spare));
+    else assert.ok(["hit", "miss"].includes(s.spare));
+  });
+}
+
+// A complete rotation includes each socket exactly once per format.
+// Pair before summarizing, including the time spent producing the body.
+export function pairedTimes(bursts, treatment, control) {
+  assert.equal(treatment & ~3, control & ~3);
+  const gaps = bursts.filter(b => b.group === (control & ~3)).map(({ samples }) => {
+    const cost = id => median(samples.filter(s => s.cell === id).map(s => s.ms));
+    return cost(treatment) - cost(control);
+  });
+  const blocks = blockGaps(gaps);
+  return { medianMs: median(blocks), wins: blocks.filter(n => n < 0).length, count: blocks.length };
+}

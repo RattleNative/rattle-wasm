@@ -15,7 +15,14 @@ export function effects([base, copy, call, both]) {
 
 // Each timed burst contains one or two copies of the same four treatments.
 // Check the original schedule from the observations before pairing by burst.
-export function validateShared({ clients, rounds, samples }) {
+export function validateShared(run) {
+  return validateBursts(run, "shared", s => {
+    assert.equal(s.windows, 26);
+    assert.ok(["hit", "miss"].includes(s.spare));
+  });
+}
+
+export function validateBursts({ clients, rounds, samples }, variant, check) {
   assert.ok([4, 8].includes(clients));
   assert.equal(rounds, 3);
   assert.equal(samples.length, 52 * clients);
@@ -32,9 +39,8 @@ export function validateShared({ clients, rounds, samples }) {
       assert.equal(s.round, round);
       assert.equal(s.lane, lane);
       assert.ok(Number.isInteger(s.cell) && (s.cell & ~3) === group && s.cell >= 0 && s.cell < 32);
-      assert.equal(s.windows, 26);
-      assert.ok(s.ok && s.status === 200 && s.outcome === "ok" && s.variant === "shared");
-      assert.ok(["hit", "miss"].includes(s.spare));
+      assert.ok(s.ok && s.status === 200 && s.outcome === "ok" && s.variant === variant);
+      check(s);
       assert.ok([s.cpu, ...Object.values(durations(s))].every(n => Number.isFinite(n) && n >= 0));
       const key = round < 0 ? "warm" : round + "/" + lane;
       if (!seen.has(key)) seen.set(key, new Set());

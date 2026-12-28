@@ -5,8 +5,11 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { formatWorker } from "../bench/groups/formats.js";
+import { schedule } from "../bench/groups/shared-inputs.js";
+import { pairedTimes, validateFormats } from "../bench/groups/format-stats.js";
 import { formatInputs, produce } from "../bench/groups/format-inputs.js";
 import { gate } from "../bench/staging/gate.js";
+import { groupWindow } from "../examples/groups/http.js";
 import { measureFormats } from "../bench/staging/formats.js";
 import { selectedVariants, variants } from "../bench/staging/variants.js";
 import { transferReader } from "./transfer-reader.js";
@@ -75,5 +78,22 @@ test("dedicated producers include encoding time and reuse four sockets across 80
     assert.equal(s.bytes, f.bytes);
     assert.ok(s.encodedMs > 0 && s.encodedMs <= s.readyMs && s.readyMs <= s.ms && s.producerUs >= 0);
     assert.ok(s.ok && (f.arm !== "gzip" || s.spare === "sized"));
+  }
+});
+
+test("format analysis pairs complete socket rotations and rejects inconsistent upload data", () => {
+  const samples = schedule(8, 3).flatMap(({ round, cells }, i) => cells.map((cell, lane) => ({
+    variant: "formats", index: i * 8 + lane, cell, lane, round, first: false, reused: true,
+    bytes: inputs[cell].bytes, windows: Math.ceil(inputs[cell].decoded / groupWindow),
+    spare: inputs[cell].arm === "gzip" ? "sized" : "hit", ok: true, outcome: "ok", status: 200,
+    producerUs: 10, encodedMs: 1, readyMs: 2, sentMs: 3, headersMs: 4,
+    ms: 100 + lane * 10 - cell, cpu: 1, wall: 1,
+  })));
+  const run = { samples, clients: 8, rounds: 3 };
+  const bursts = validateFormats(run, inputs);
+  assert.deepEqual(pairedTimes(bursts, 3, 1), { medianMs: -2, wins: 3, count: 3 });
+  assert.throws(() => pairedTimes(bursts, 7, 1));
+  for (const change of [{ bytes: 0 }, { producerUs: -1 }, { encodedMs: 3 }, { windows: 0 }, { spare: "unknown" }]) {
+    assert.throws(() => validateFormats({ ...run, samples: samples.with(0, { ...samples[0], ...change }) }, inputs));
   }
 });
