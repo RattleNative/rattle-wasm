@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { measureShared } from "./shared.js";
 import { measureUpload } from "./upload.js";
 import { measure } from "./client.js";
 import { selectInputs } from "./stats.js";
@@ -91,7 +92,12 @@ const config :Workerd.Config = (
     endpoints[name] = "http://127.0.0.1:" + JSON.parse(value).port;
     assert.equal((await fetch(endpoints[name])).status, 404);
   }
-  if (endpoints.jsrows || endpoints.pool4) {
+  if (endpoints.shared) {
+    const run = await measureShared(endpoints, "local", { clients: 4, rounds: 1 });
+    assert.equal(run.samples.length, 80);
+    assert.ok(run.samples.some(s => s.spare === "hit"));
+    console.log(run.samples.length, "verified shared responses");
+  } else if (endpoints.jsrows || endpoints.pool4) {
     const paced = process.argv.includes("--paced");
     const run = await measureUpload(endpoints, "local", { fixtures: selectInputs(process.argv), clients: 2, paced });
     if (endpoints.pool4) {

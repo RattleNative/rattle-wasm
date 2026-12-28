@@ -96,6 +96,10 @@ case ${1:-} in
                 fi
                 cp -- "$file" "$src/$name.rt"
                 printf 'pub mod %s;\n' "$name" >>"$src/lib.rt"
+                if [[ $1 == --groups-output-hybrid && $file -ef bench/groups/touch.rt ]]; then
+                    items+=("$name::touch")
+                    continue
+                fi
                 case "$1" in
                     --groups-phases-hybrid)
                         cat bench/groups/phases.rt >>"$src/$name.rt"

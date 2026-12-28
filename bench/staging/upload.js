@@ -58,7 +58,7 @@ function observeFetch() {
   };
 }
 
-async function sendHttp(url, key, body, state, signal, agent, streaming, type = "text/plain;charset=UTF-8", paced = false) {
+export async function sendHttp(url, key, body, state, signal, agent, streaming, type = "text/plain;charset=UTF-8", paced = false) {
   const secure = url.protocol === "https:";
   const client = secure ? https : http;
   const req = client.request(url, { method: "POST", agent, signal, headers: {
