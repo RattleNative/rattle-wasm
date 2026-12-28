@@ -663,3 +663,17 @@ The check starts four producer threads and verifies 80 requests. The optional Li
 Follow the [private deployment procedure](#run-another-comparison) for the single endpoint key `formats`. Include `format-lane.mjs` in the private client directory beside `run.mjs`, `collect.mjs`, and `metrics.mjs`. The Worker needs only its prebuilt output. Verify a known JSONL row with an authenticated `POST /events?cell=01` before measuring.
 
 Use the [single-origin loop](#randomize-grouped-reports-on-one-origin) with `--group-formats` in place of `--group-shared`. Expect 1,248 requests with about 542 MiB of uploads. Check the invocation joins, wait for Analytics to stabilize, and remove temporary deployments and private files as above. Copy the local benchmark to `local.json` alongside the four reviewed results and `metrics.json`. Run `node bench/groups/format-report.js "$RESULTS"` to verify and summarize them.
+
+### Measure small batches with the generated SDK
+
+Build the [SDK example](../../examples/groups/README.md#serve-three-input-formats) and test the private staging bundle. Use Node.js with `process.threadCpuUsage()` on the client.
+
+```sh
+npm run bundle:groups:sizes:stage
+# Set BUILD to the printed directory.
+node bench/staging/check.js "$BUILD" --group-sizes
+```
+
+The local check verifies 80 requests. Follow the [private deployment procedure](#run-another-comparison) for the single endpoint key `sizes`. Copy the bundled `size-lane.mjs` alongside `run.mjs`, `collect.mjs`, and `metrics.mjs` in the private client directory. Verify a known row with an authenticated `POST /latency?cell=01` and `Content-Type: application/x-ndjson`. Allow at least 31 seconds after preflight or a failed warm-up before starting a fresh series.
+
+Use the [single-origin loop](#randomize-grouped-reports-on-one-origin) with `node run.mjs "${run:1}" --group-sizes`. The four runs send 1,248 requests with about 34 MiB of bodies. Keep the collection gaps and verify all invocation joins. Once Analytics stabilizes, review the four run files and `metrics.json`, remove the temporary Worker and private directory, and verify the inventory. Run `node bench/groups/format-report.js --sizes "$RESULTS"` on the reviewed files. The small-batch comparison only needs those five files.
