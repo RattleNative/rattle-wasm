@@ -134,3 +134,66 @@ Bind the `service` module with [compactWorker](compact.js). A row such as `{"siz
 - The histogram reserves four bytes per possible value and one extra counter for excluded rows. The example needs 404 bytes per call. Very small windows can spend more time clearing and merging counters than reading records.
 
 This optimization only computes grouped statistics. For example, a ten-digit integer outside the unsigned 32-bit domain and a valid number above the final threshold both contribute no measurement. Use a JSON validator when validity itself matters.
+
+## Serve three input formats
+
+The [SDK Worker](sdk.js) accepts JSON Lines, gzipped JSON Lines, and compact records on each of two routes. Use this opt-in build when you control a producer and want to send fewer bytes. The regular grouped Worker stays unchanged.
+
+```sh
+npm run test:groups:sdk
+npm run bundle:groups:sdk
+npx wrangler dev --local --config examples/groups/wrangler.sdk.jsonc
+```
+
+The build creates `reports.wasm`, a standalone TypeScript producer, JavaScript, and type declarations under `build/group-sdk/`. The producer has no runtime dependencies. Run the following as an ES module from the repository root.
+
+```ts
+import { producers } from "./build/group-sdk/reports.js";
+
+const { latency } = producers;
+const body = latency.encode([{ cached: false, status: 200, duration_ms: 10 }]);
+const response = await fetch(new URL(latency.path, "http://localhost:8787"), {
+  method: "POST",
+  headers: { "Content-Type": latency.contentType },
+  body,
+});
+if (!response.ok) throw new Error(`Report failed with HTTP ${response.status}`);
+console.log(await response.json());
+```
+
+These requests produce the same report. The first group is empty and the remaining 15 groups each contain the 10 ms measurement.
+
+```sh
+row='{"cached":false,"status":200,"duration_ms":10}'
+printf '%s\n' "$row" | curl -fsS -H 'Content-Type: application/x-ndjson' --data-binary @- http://localhost:8787/latency
+printf '%s\n' "$row" | gzip -c | curl -fsS -H 'Content-Type: application/gzip' --data-binary @- http://localhost:8787/latency
+```
+
+### Add a schema
+
+Use the [SIMD constraints](#generate-simd-field-checks) above and append `, compact` after `simd`. For example, [quality.rt](schemas/quality.rt) defines the second route.
+
+```rust
+#![dialect(Rattle)]
+
+crate::event_schema!(b"ready" == true && b"grade" in 17..=315, stats b"size" by [
+    0..=24, 0..=49, 0..=74, 0..=99,
+], simd, compact);
+```
+
+Add the file to `examples/groups/schemas/`, register its basename in [sdk.js](sdk.js), and run `npm run build:groups:sdk`. For a separate build, run the following and pass the resulting module and route names to [transportWorker](transport.js).
+
+```sh
+bash tools/json.sh --groups-compact-hybrid build/custom.wasm examples/groups/schemas/quality.rt
+```
+
+The [generator](../../tools/group-producer.js) reads field names from the compiled module to produce `build/custom.ts`. Here, `producers.quality.encode([{ ready: true, grade: 100, size: 25 }])` creates a record for `POST /quality`. The two decoders use the same Rattle predicates, thresholds, and histogram finalization. Gzip streams into the JSONL decoder. All three paths share the request accumulator and response encoder.
+
+### Wire contract and limits
+
+- Send the generated `contentType` with compact uploads, for example `application/vnd.rattle.compact.v1; schema=quality`. The schema must match the route. The name carries no field fingerprint. Give incompatible schemas new names and ship the matching producer.
+- Supply a Boolean, an unsigned 16-bit code, and an unsigned 32-bit measurement. The producer checks types and bounds before sending. Filtering happens on the Worker. Extra object fields are omitted.
+- Each little-endian 32-bit word carries the code in bits 0–15, the Boolean in bit 16, and the low 14 measurement bits in bits 17–30. Bit 31 signals a second little-endian word containing the remaining bits in the range 1–262,143. A missing, zero, or oversized extension or a partial word returns 400.
+- `encode` reserves eight bytes per row. To reuse memory, call `encodeInto(rows, target)` with an ArrayBuffer-backed Uint8Array of at least that size. Both methods return a view covering the bytes used. Pass the view directly to fetch. Its underlying buffer may contain unused bytes. Wait for the upload to finish before reusing the target and discard partial writes after an exception.
+- For JSONL, `application/x-ndjson` allows an optional UTF-8 charset. For gzip, send the compressed body as `application/gzip`. Leave Content-Encoding unset or use identity. Unsupported media types, encodings, and schema mismatches return 415.
+- The JSONL row limit applies after decompression. Invalid gzip returns 400. An oversized row or more than 1 MiB of expanded gzip data returns 413. Plain JSONL and compact streams have no application-wide body cap in this example. Add authentication and request limits before public deployment.

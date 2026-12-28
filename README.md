@@ -74,6 +74,8 @@ Use `npm run dev:example -- rgba` for a [streaming RGBA summary](examples/README
 
 The [grouped stats Worker](examples/groups/README.md) expands `event_schema!` into a single pass for up to 16 overlapping measurement ranges. For 8–16 evenly spaced cumulative thresholds starting at zero, [automatic binning](examples/groups/README.md#automatic-cumulative-thresholds) updates at most one bin per row. The [scaling study](bench/groups/README.md) compares one parsing pass against repeated Wasm scans and JavaScript. The optional [Wasm JSON encoder](bench/groups/output.md) reduces JavaScript heap allocation for grouped responses. For producers with predictable key order, try the [ordered matching hint](examples/groups/README.md#try-ordered-field-matching). For compact three-field JSONL with varying key orders, [generate SIMD checks](examples/groups/README.md#generate-simd-field-checks) from a cumulative report.
 
+The [typed producer and Worker](examples/groups/README.md#serve-three-input-formats) build from the same Rattle schema. Each route accepts JSONL, streaming gzip, and versioned compact records.
+
 The [distribution Worker](examples/distribution/README.md) computes summary statistics and a histogram together for latency and RGBA streams. The [comparison](bench/distribution/README.md) measures one scan against two scans of the same Wasm input and one JavaScript scan.
 
 The [fused Worker](examples/fused/README.md) combines the latency, word count, and RGBA routes on one 64 KiB Wasm page. The [Cloudflare comparison](bench/staging/fusion.md) found a lower fixed memory allocation and mixed CPU results.
@@ -211,6 +213,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:fused` | Build the [one-page three-route Worker](examples/fused/README.md) and perform a Wrangler dry run. Use `npm run test:fused` to exercise the shared instance. |
 | `npm run bundle:groups` | Dry-run the [grouped latency Worker](examples/groups/README.md). Use `npm run test:groups` to verify the declarations and controls. |
 | `npm run bench:groups` | Compare [2, 4, 8, and 16 ranges](bench/groups/README.md) locally. Requires Akashi, Linux procfs, and Python 3.9+. |
+| `npm run test:groups:sdk` | Build the [TypeScript producers](examples/groups/README.md#serve-three-input-formats), check types, and exercise both reports and all three input formats. |
+| `npm run bundle:groups:sdk` | Dry-run the two-route Worker with the generated compact decoders. |
 | `npm run bundle:groups:stage` | Build and dry-run the [grouped stats trial](bench/staging/README.md#compare-grouped-statistics). Requires Akashi and cf. |
 | `npm run bundle:groups:output` | Dry-run the [Wasm JSON output Worker](examples/groups/README.md#try-wasm-json-output). |
 | `npm run bench:groups:output` | Measure [V8 allocation and workerd CPU](bench/groups/output.md). Requires Akashi, Node.js with `total_allocated_bytes`, Linux procfs, and Python 3.9+. |
