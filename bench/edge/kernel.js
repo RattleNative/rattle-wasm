@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { edgeInputs, serialize } from "./inputs.js";
+import { rotateKeys } from "../groups/line-inputs.js";
 import { median } from "../groups/shared-stats.js";
 import { groupWindow } from "../../examples/groups/http.js";
 
@@ -32,8 +33,9 @@ const fixture = edgeInputs(true)[12];
 const iterations = { copy: 4000, scalar: 40, vector: 40 };
 const rounds = 9;
 const results = [];
-for (const layout of ["ordered", "reversed"]) {
-  const rows = layout === "ordered" ? fixture.rows : fixture.rows.map(({ hit, region, bytes }) => ({ bytes, region, hit }));
+for (const layout of ["ordered", "reversed", "rotating"]) {
+  const rows = layout === "ordered" ? fixture.rows
+    : layout === "rotating" ? fixture.rows.map(rotateKeys) : fixture.rows.map(row => rotateKeys(row, 5));
   const body = Buffer.from(serialize(rows, "analytics"));
   const windows = [];
   for (let start = 0; start < body.length;) {

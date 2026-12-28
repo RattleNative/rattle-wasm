@@ -1,6 +1,6 @@
 #![dialect(Rattle)]
 
-use std::simd::prelude::{u8x32, SimdPartialEq};
+use std::simd::prelude::{u8x16, u8x32, SimdPartialEq};
 
 // Check the complete prefix, excluding the single region digit. For true
 // the 32nd byte is the start of the number and must be checked separately.
@@ -22,23 +22,80 @@ fn event(bytes: &[u8]) -> (usize, bool, u64, u64) {
     (end + 2, hit, region as u64, value)
 }
 
+// Each field starts with a different letter. Validate the full key and
+// value before consuming a separator. The mask also rejects duplicate keys.
+#[inline(always)]
+fn permuted(bytes: &[u8]) -> (usize, bool, u64, u64) {
+    const MISS: (usize, bool, u64, u64) = (0, false, 0, 0);
+    if bytes[0] != b'{' { return MISS; }
+    let mut pos = 1;
+    let mut seen = 0u32;
+    let mut hit = false;
+    let mut region = 0;
+    let mut value = 0;
+    let mut i = 0usize;
+    while i < 3 {
+        let block = u8x16::from_slice(&bytes[pos..]);
+        match bytes[pos + 1] {
+            b'h' => {
+                if seen & 1 != 0 { return MISS; }
+                const YES: [u8; 16] = crate::schema_simd::key(b"hit", b"true");
+                const NO: [u8; 16] = crate::schema_simd::key(b"hit", b"false");
+                hit = crate::schema_simd::matches(block, YES, 10);
+                if !hit && !crate::schema_simd::matches(block, NO, 11) { return MISS; }
+                pos += 11 - hit as usize;
+                seen |= 1;
+            }
+            b'r' => {
+                if seen & 2 != 0 { return MISS; }
+                const REGION: [u8; 16] = crate::schema_simd::key(b"region", b"");
+                region = bytes[pos + 9].wrapping_sub(b'0') as u64;
+                if region >= 8 || !crate::schema_simd::matches(block, REGION, 9) { return MISS; }
+                pos += 10;
+                seen |= 2;
+            }
+            b'b' => {
+                if seen & 4 != 0 { return MISS; }
+                const BYTES: [u8; 16] = crate::schema_simd::key(b"bytes", b"");
+                if !crate::schema_simd::matches(block, BYTES, 8) { return MISS; }
+                let (amount, end) = crate::schema::unsigned(bytes, pos + 8);
+                if end == 0 { return MISS; }
+                value = amount;
+                pos = end;
+                seen |= 4;
+            }
+            _ => return MISS,
+        }
+        i += 1;
+        if bytes[pos] != if i == 3 { b'}' } else { b',' } { return MISS; }
+        pos += 1;
+    }
+    if seen != 7 || bytes[pos] != 10 { return MISS; }
+    (pos + 1, hit, region, value)
+}
+
 pub fn reduce(mut bytes: &[u8], compact: u32, param: u32) -> [u64; 66] {
     if compact != 0 { return super::process(bytes, compact, param); }
     let mut result = [0u64; 66];
     // Up to 32 prefix bytes, ten decimal digits, the brace and LF.
     while bytes.len() >= 44 {
-        let (size, hit, region, value) = event(bytes);
+        let direct = event(bytes);
+        // Reject repeated fields before another vector load. Two distinct
+        // fields can advance the third field to offset 32 at most.
+        let (size, hit, region, value) = if direct.0 == 0 && bytes.len() >= 48 {
+            permuted(bytes)
+        } else { direct };
         if size == 0 { break; }
         result[0] += 1;
         super::apply(&mut result, hit, region, value, param);
         bytes = &bytes[size..];
     }
-    // Restart the unconsumed suffix at a row boundary for arbitrary field
-    // order, other whitespace, escaped names and the final unterminated row.
+    // Restart the unconsumed suffix at a row boundary for other
+    // whitespace, escaped names and the final unterminated row.
     if !bytes.is_empty() {
         let tail = super::process(bytes, compact, param);
         if tail[0] == u64::MAX { return tail; }
-        let mut i = 0;
+        let mut i = 0usize;
         while i < 34 {
             result[i] += tail[i];
             i += 1;

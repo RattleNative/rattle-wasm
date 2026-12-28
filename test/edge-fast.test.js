@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { createTestHarness } from "wrangler";
 import { edgeFastNames, selectedVariants, variants } from "../bench/staging/variants.js";
 import { edgeInputs, serialize } from "../bench/edge/inputs.js";
+import { rotateKeys } from "../bench/groups/line-inputs.js";
 import { producers } from "../build/edge/worker.js";
 import { edgeWorker } from "../examples/edge/wasm.js";
 import { fusedWorker } from "../examples/edge/fast/binding.js";
@@ -51,6 +52,22 @@ test("SIMD preserves the scalar result at every prefix byte and every unsigned w
     prefix + line.replace("4294967295", "1e3"), prefix + line.replace("3,", "8,")];
   for (const text of [line, line.replace("false", "true")]) {
     for (let i = 0; i < text.length; i++) cases.push(prefix + text.slice(0, i) + "!" + text.slice(i + 1) + line);
+  }
+  for (let i = 0; i < 6; i++) {
+    const rotated = serialize(rows.map(row => rotateKeys(row, i)), "analytics");
+    const last = JSON.stringify(rotateKeys(JSON.parse(line), i));
+    cases.push(rotated, rotated + last, rotated + last.replace("4294967295", "4294967296") + "\n" + line);
+    for (let pos = 0; pos < last.length; pos++) {
+      cases.push(last.slice(0, pos) + "!" + last.slice(pos + 1) + "\n" + line);
+    }
+  }
+  for (const malformed of [
+    '{"bytes":4294967295,"bytes":4294967295,"hit":true}',
+    '{"bytes":0,"region":0,"region":1}',
+    '{"region":1,"hit":true,"hit":false}',
+    '{"bytes":4294967295,"hit":false,"region":7',
+  ]) {
+    cases.push(malformed + "\n" + line, malformed.slice(0, 48).padEnd(48));
   }
   for (const body of cases) {
     const expected = await post(original, body);
