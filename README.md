@@ -78,6 +78,8 @@ The [typed producer and Worker](examples/groups/README.md#serve-three-input-form
 
 The [edge application example](examples/edge/README.md) adds tenant routing, payment webhook projection, and regional cache analytics. The [four-Worker comparison](bench/edge/README.md) found little latency benefit for small requests. For 16,384 cache events, JS used 2.24× the sampled mean Worker CPU of Wasm on identical JSONL and 2.25× on identical compact inputs.
 
+The [SIMD and fused comparison](bench/edge/fast.md) keeps the wire bytes identical. On 16,384 analytics events, Hono JS used 3.64× the mean Worker CPU of the vector path and 3.87× the CPU of the fused path.
+
 The [distribution Worker](examples/distribution/README.md) computes summary statistics and a histogram together for latency and RGBA streams. The [comparison](bench/distribution/README.md) measures one scan against two scans of the same Wasm input and one JavaScript scan.
 
 The [fused Worker](examples/fused/README.md) combines the latency, word count, and RGBA routes on one 64 KiB Wasm page. The [Cloudflare comparison](bench/staging/fusion.md) found a lower fixed memory allocation and mixed CPU results.
@@ -219,6 +221,7 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bundle:groups:sdk` | Dry-run the two-route Worker with the generated compact decoders. |
 | `npm run bundle:edge` | Dry-run the [gateway, webhook, and analytics Worker](examples/edge/README.md). Run `npm run test:edge` for its tests. |
 | `npm run bundle:edge:stage` | Build [four edge controls](bench/staging/README.md#compare-three-edge-operations) to compare runtimes and wire formats. |
+| `npm run bundle:edge:vector` | Dry-run the SIMD analytics Worker with the original JS response path. See the [identical JSON results](bench/edge/fast.md). |
 | `npm run bundle:edge:fast` | Dry-run the [SIMD and fused edge Worker](examples/edge/README.md#try-the-simd-and-fused-worker). Run `npm run bench:edge:kernel` to measure the JSON parser. |
 | `npm run bundle:edge:fast:stage` | Build the [four independent JSON controls](bench/staging/README.md#compare-the-edge-implementations-on-identical-json). |
 | `npm run bundle:groups:stage` | Build and dry-run the [grouped stats trial](bench/staging/README.md#compare-grouped-statistics). Requires Akashi and cf. |

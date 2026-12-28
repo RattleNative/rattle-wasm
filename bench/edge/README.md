@@ -1,5 +1,7 @@
 # When does Wasm help an edge application?
 
+The [identical JSON follow-up](fast.md) measures SIMD parsing and fused JSON output on the same three operations.
+
 **Use the large-batch path for analytics. Keep small JSON requests simple.** The [three example routes](../../examples/edge/README.md) share a Hono adapter and a generated compact producer. Four independent Workers separate the cost of changing runtimes from the cost of changing request formats.
 
 - **API gateway and webhook.** Switching from JS JSON to Wasm compact won only five of 12 paired latency rotations on each workload. The CPU ratio crossed 1 in both directions across runs. These small requests give little reason to change an existing wire contract for speed.
