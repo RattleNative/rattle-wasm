@@ -1,4 +1,4 @@
-import { edgeNames, largeNames, selectedVariants } from "./variants.js";
+import { edgeFastNames, edgeNames, largeNames, selectedVariants } from "./variants.js";
 import { execFileSync } from "node:child_process";
 import { buildSync } from "esbuild";
 import { randomBytes } from "node:crypto";
@@ -18,7 +18,8 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const histogram = process.argv.includes("--group-histogram");
-const edge = process.argv.includes("--edge");
+const fast = process.argv.includes("--edge-fast");
+const edge = fast || process.argv.includes("--edge");
 const large = process.argv.includes("--group-large");
 const sizes = process.argv.includes("--group-sizes");
 const formats = process.argv.includes("--group-formats");
@@ -87,16 +88,18 @@ for (const [variant, entry] of entries) {
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
   const javascriptOnly = ["jsplain", "jspacked", "jsrows", "jscompact", "jsbins", "jswire"].includes(variant);
   const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
-  const runtimeModule = edge ? "edge/worker.wasm" : large || sizes ? "group-sdk/reports.wasm" : formats ? "groups-formats.wasm" : shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
+  const edgeModule = fast && (variant === "wasmvector" || variant === "wasmfused") ? "edge-fast" : "edge";
+  const runtimeModule = edge ? edgeModule + "/worker.wasm" : large || sizes ? "group-sdk/reports.wasm" : formats ? "groups-formats.wasm" : shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
     : lines ? (variant === "rasonrows" ? "rason-lines.wasm" : "groups-lines.wasm")
     : histogram ? "groups-histogram.wasm" : "groups-lookahead.wasm";
   const handler = edge ? `
     import { paddedWorker } from "../../../../bench/groups/sizes.js";
     ${javascriptOnly ? `import { jsWorker } from "../../../../bench/edge/control.js";
     const app = jsWorker();` : `import module from "../../../../build/${runtimeModule}";
-    import { edgeWorker } from "../../../../examples/edge/wasm.js";
+    import ${variant === "wasmfused" ? '{ fusedWorker as edgeWorker } from "../../../../examples/edge/fast/binding.js"'
+      : '{ edgeWorker } from "../../../../examples/edge/wasm.js"'};
     const app = edgeWorker(module);`}
-    const worker = paddedWorker({ ${edgeNames.indexOf(variant)}: app });
+    const worker = paddedWorker({ ${(fast ? edgeFastNames : edgeNames).indexOf(variant)}: app });
   ` : large ? `
     ${variant === "jsrows" ? "const module = null;" : `import module from "../../../../build/${runtimeModule}";`}
     import { isolatedSizeWorker } from "../../../../bench/groups/sizes.js";

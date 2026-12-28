@@ -1,8 +1,9 @@
-import { edgeNames } from "../staging/variants.js";
+import { edgeFastNames, edgeNames } from "../staging/variants.js";
 
 export const populations = ["gateway", "webhook", "analytics1k", "analytics16k"];
 
-export function edgeInputs() {
+export function edgeInputs(fast = false) {
+  const arms = fast ? edgeFastNames : edgeNames;
   const gateway = [{ priority: true, region: 3, units: 750 }];
   const payments = Array.from({ length: 64 }, (_, i) => ({
     paid: i % 5 !== 0, currency: i % 4 ? 840 : 978, cents: (i + 1) * 1281,
@@ -25,10 +26,10 @@ export function edgeInputs() {
     const plain = Buffer.byteLength(serialize(rows, name));
     const field = ["units", "cents", "bytes", "bytes"][index];
     const packed = rows.reduce((n, row) => n + (row[field] >= 16384 ? 8 : 4), 0);
-    return edgeNames.map((arm, i) => ({
+    return arms.map(arm => ({
       population: populations[index], name, path, rows, arm, status: 200,
-      bytes: i < 2 ? plain : packed, expected: JSON.stringify(answer),
-      type: i >= 2 ? "application/vnd.rattle.compact.v1; schema=" + name
+      bytes: arm.endsWith("packed") ? packed : plain, expected: JSON.stringify(answer),
+      type: arm.endsWith("packed") ? "application/vnd.rattle.compact.v1; schema=" + name
         : name === "gateway" ? "application/json" : "application/x-ndjson",
     }));
   });
