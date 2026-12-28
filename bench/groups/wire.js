@@ -25,7 +25,7 @@ export function checkedCompact(api, name = "compact") {
   };
 }
 
-async function inflate(body, consume) {
+export async function inflate(body, consume) {
   if (!body) throw new HTTPException(400);
   let left = 1024 * 1024;
   let reducing = false;

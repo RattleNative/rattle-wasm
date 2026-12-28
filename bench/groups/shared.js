@@ -45,6 +45,11 @@ export function sharedWorker(module) {
     return compactRoutes(bound, ["events"], spare, read);
   });
 
+  return cellWorker(apps, stats);
+}
+
+// A fixed padding base separates responses even when distributions differ.
+export function cellWorker(apps, stats, paddingBase = 0) {
   return {
     async fetch(request, env, ctx) {
       const key = new URL(request.url).searchParams.get("cell");
@@ -53,11 +58,11 @@ export function sharedWorker(module) {
       }
       const state = { windows: 0, bytes: 0, spare: "sized" };
       stats.set(request.body, state);
-      const res = await apps[Number(key) % arms.length].fetch(request, env, ctx);
+      const res = await apps[Number(key) % apps.length].fetch(request, env, ctx);
       if (!res.ok) return res;
       // Analytics has no request ID. Pad only this benchmark's response.
       const bytes = new Uint8Array(await res.arrayBuffer());
-      const padded = new Uint8Array(bytes.length + Number(key) + 1);
+      const padded = new Uint8Array((paddingBase || bytes.length) + Number(key) + 1);
       padded.set(bytes);
       padded.fill(32, bytes.length);
       return new Response(padded, { headers: {

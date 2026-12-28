@@ -18,10 +18,11 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const histogram = process.argv.includes("--group-histogram");
+const formats = process.argv.includes("--group-formats");
 const shared = process.argv.includes("--group-shared");
 const generated = process.argv.includes("--group-generated");
 const lines = generated || process.argv.includes("--group-lines");
-const groupRuntime = shared || lines || histogram || process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
+const groupRuntime = formats || shared || lines || histogram || process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
 const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
 if (groupRuntime || wire || process.argv.includes("--group-isolated")) {
@@ -82,10 +83,14 @@ for (const [variant, entry] of entries) {
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
   const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
-  const runtimeModule = shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
+  const runtimeModule = formats ? "groups-formats.wasm" : shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
     : lines ? (variant === "rasonrows" ? "rason-lines.wasm" : "groups-lines.wasm")
     : histogram ? "groups-histogram.wasm" : "groups-lookahead.wasm";
-  const handler = shared ? `
+  const handler = formats ? `
+    import module from "../../../../build/${runtimeModule}";
+    import { formatWorker } from "../../../../bench/groups/formats.js";
+    const worker = formatWorker(module);
+  ` : shared ? `
     import module from "../../../../build/${runtimeModule}";
     import { sharedWorker } from "../../../../bench/groups/shared.js";
     const worker = sharedWorker(module);
@@ -166,9 +171,11 @@ for (const [variant, entry] of entries) {
   writeFileSync(config, JSON.stringify(worker));
   execFileSync("cf", ["deploy", "--prebuilt", "--dry-run"], { cwd: dir, stdio: "inherit" });
 }
-for (const file of probe ? ["run"] : ["run", "collect", "metrics"]) {
+const clients = probe ? ["run"] : ["run", "collect", "metrics"];
+if (formats) clients.push("format-lane");
+for (const file of clients) {
   buildSync({
-    entryPoints: [probe ? "bench/byob/run.js" : `bench/staging/${file}.js`],
+    entryPoints: [probe ? "bench/byob/run.js" : `bench/staging/${file}.${file === "format-lane" ? "mjs" : "js"}`],
     bundle: true, platform: "node", format: "esm", outfile: resolve(root, file + ".mjs"),
   });
 }
