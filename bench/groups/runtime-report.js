@@ -62,6 +62,7 @@ for (const { samples, clients, rounds, node, paced } of runs) {
   }
 }
 
+if (generated) console.log("Cloud long rotates all six key orders and matches local rotating.");
 const timed = runs.flatMap(run => run.samples.filter(s => s.phase === "timed"));
 console.log("Timed requests, socket reuse, first flags, locations");
 console.log(timed.length, timed.filter(s => s.reused).length, timed.filter(s => s.first).length,
@@ -89,8 +90,9 @@ for (const condition of conditions) {
 
 // Two samples from the final burst of pool run A fall in the second
 // starting 144 ms after the client's end time. JSONL run D has one
-// observation 87 ms past its end. Both studies separate runs by over 25 s.
-const skewMs = pool ? 144 : flag === "--lines" ? 87 : 0;
+// observation 87 ms past its end. Generated run D has two observations
+// 27 ms past its end. All three studies separate runs by over 25 s.
+const skewMs = pool ? 144 : generated ? 27 : lines ? 87 : 0;
 const byRun = samplesByRun(metrics, runs, skewMs).map(({ group }) => {
   const cases = [...sampleGroups(group, inputs)];
   assert.equal(cases.reduce((sum, c) => sum + c.group.length, 0), group.length);
