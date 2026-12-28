@@ -13,11 +13,22 @@ from run import BIN, OUT, ROOT, ROUNDS, WORKERD_CPUS
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="Staged format comparison after check.js")
-    parser.add_argument("--large", action="store_true", help="Replay generated SDK bodies on isolated Workers")
+    study = parser.add_mutually_exclusive_group()
+    study.add_argument("--edge", action="store_true", help="Compare three independent operations")
+    study.add_argument("--large", action="store_true", help="Replay generated SDK bodies on isolated Workers")
     args = parser.parse_args()
     if ROUNDS <= 0 or ROUNDS % 4:
         raise ValueError("Use a positive multiple of four rounds")
     source = """
+import { producers } from "./build/edge/worker.js";
+import { edgeInputs, serialize } from "./bench/edge/inputs.js";
+console.log(JSON.stringify(edgeInputs().filter(f => !f.warm).map(f => ({
+  name: f.arm, population: f.population, path: f.path + "?cell=" + f.label,
+  answer: f.expected, type: f.type,
+  body: Buffer.from(f.arm.endsWith("packed") ? producers[f.name].encode(f.rows)
+    : serialize(f.rows, f.name)).toString("base64"),
+}))));
+""" if args.edge else """
 import { producers } from "./build/group-sdk/reports.js";
 import { largeSizes, sizeInputs } from "./bench/groups/size-inputs.js";
 import { produce } from "./bench/groups/format-inputs.js";
@@ -35,6 +46,7 @@ console.log(JSON.stringify(formatInputs().filter(f => !f.warm).map(f => ({
 }))));
 """
     fixtures = json.loads(sp.check_output(["node", "--input-type=module", "-e", source], cwd=ROOT))
+    isolated = args.large or args.edge
     cases = []
     for start in range(0, len(fixtures), 4):
         group = fixtures[start:start + 4]
@@ -43,16 +55,16 @@ console.log(JSON.stringify(formatInputs().filter(f => !f.warm).map(f => ({
             for r in range(ROUNDS):
                 for i in [0, 1, 3, 2]:
                     f = group[(r + i) % 4]
-                    worker = f["name"] if args.large else "formats"
+                    worker = f["name"] if isolated else "formats"
                     run = measure(args.build / worker / "local.capnp", clients, f["path"],
-                                  base64.b64decode(f["body"]), f["answer"].encode(), not args.large,
+                                  base64.b64decode(f["body"]), f["answer"].encode(), not isolated,
                                   staged=True, content_type=f.get("type"))
                     runs[f["name"]].append(run)
             print(group[0]["population"], clients, "verified", flush=True)
             cases.append(dict(population=group[0]["population"], clients=clients, runs=runs))
     data = dict(workerd=sp.check_output([BIN / "workerd", "--version"], text=True).strip(),
                 workerd_cpus=WORKERD_CPUS, rounds=ROUNDS, warmup=WARMUP, requests=REQUESTS, cases=cases)
-    name = "large" if args.large else "formats"
+    name = "edge" if args.edge else "large" if args.large else "formats"
     (OUT / f"group-{name}-local.json").write_text(json.dumps(data, indent=2) + "\n")
 
 

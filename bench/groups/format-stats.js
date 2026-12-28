@@ -3,20 +3,21 @@ import { groupWindow } from "../../examples/groups/http.js";
 import { blockGaps, median, validateBursts } from "./shared-stats.js";
 
 export function validateFormats(run, inputs, variant = "formats") {
-  if (variant === "large") {
+  const isolated = variant === "large" || variant === "edge";
+  if (isolated) {
     for (let lane = 0; lane < run.clients; lane++) {
       const warm = run.samples.filter(s => s.round < 0 && s.lane === lane);
       assert.equal(new Set(warm.map(s => s.variant)).size, 4);
     }
   }
-  const expected = variant === "large" ? cell => inputs[cell].arm : variant;
+  const expected = isolated ? cell => inputs[cell].arm : variant;
   return validateBursts(run, expected, s => {
     const input = inputs[s.cell];
     assert.equal(s.bytes, input.bytes);
     assert.ok(Number.isFinite(s.encodedMs) && s.encodedMs >= 0 && s.encodedMs <= s.readyMs);
     assert.ok(Number.isSafeInteger(s.producerUs) && s.producerUs >= 0);
     assert.ok(typeof s.first === "boolean" && typeof s.reused === "boolean");
-    if (variant === "sizes" || variant === "large") return;
+    if (variant === "sizes" || isolated) return;
     assert.equal(s.windows, Math.ceil(input.decoded / groupWindow));
     if (input.arm === "gzip") assert.equal(s.spare, "sized");
     else if (input.arm === "compact") assert.ok(["hit", "miss", "sized"].includes(s.spare));
