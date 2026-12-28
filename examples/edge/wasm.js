@@ -2,9 +2,9 @@ import { HTTPException } from "hono/http-exception";
 import { groupWindow } from "../groups/http.js";
 import { edgeRoutes } from "./routes.js";
 
-export function edgeWorker(module) {
+export function edgeWorker(module, { vector: enabled = true } = {}) {
   const api = new WebAssembly.Instance(module).exports;
-  const vector = api["akashi::analytics::vector::reduce"];
+  const vector = enabled && api["akashi::analytics::vector::reduce"];
   const base = api.__input_base.value;
   const memory = api.memory.buffer;
   const words = new Uint32Array(memory, base, 132);

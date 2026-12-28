@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { createTestHarness } from "wrangler";
 import { edgeFastNames, selectedVariants, variants } from "../bench/staging/variants.js";
 import { edgeInputs, serialize } from "../bench/edge/inputs.js";
+import { sharedEdgeWorker } from "../bench/edge/shared.js";
 import { rotateKeys } from "../bench/groups/line-inputs.js";
 import { producers } from "../build/edge/worker.js";
 import { edgeWorker } from "../examples/edge/wasm.js";
@@ -36,6 +37,25 @@ test("all four edge implementations receive identical JSON inputs", async () => 
       assert.equal(await res.text(), f.expected.trimEnd());
     }
   }
+});
+
+test("a single origin rotates all four implementations across matching JSON bodies", async () => {
+  assert.deepEqual(selectedVariants(["--edge-shared"]), ["edgepool"]);
+  assert.deepEqual(variants({ edgepool: "local" }), ["edgepool"]);
+  assert.throws(() => variants({ edgepool: "local", jsplain: "local" }));
+  const app = sharedEdgeWorker(module);
+  const inputs = edgeInputs(true, true);
+  assert.equal(inputs[8].bytes, inputs[12].bytes);
+  assert.equal(inputs[8].expected.trimEnd(), inputs[12].expected.trimEnd());
+  assert.equal(new Set(inputs[12].rows.map(row => Object.keys(row).join())).size, 6);
+  await Promise.all(inputs.map(async f => {
+    const req = new Request("http://local" + f.path + "?cell=" + f.label, {
+      method: "POST", body: serialize(f.rows, f.name), headers: { "Content-Type": f.type },
+    });
+    const res = await app.fetch(req);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), f.expected);
+  }));
 });
 
 test("SIMD preserves the scalar result at every prefix byte and every unsigned width", async () => {

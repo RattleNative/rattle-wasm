@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sampleGroups, sampledCpu, sampledResources, samplesByRun } from "../staging/sampled.js";
-import { edgeInputs, populations as operations } from "../edge/inputs.js";
+import { edgeInputs, populations as operations, sharedPopulations } from "../edge/inputs.js";
 import { edgeFastNames, edgeNames } from "../staging/variants.js";
 import { formatInputs, formats as groupNames, populations as distributions } from "./format-inputs.js";
 import { largeSizes, sizes, sizeInputs } from "./size-inputs.js";
@@ -11,19 +11,20 @@ import { median } from "./shared-stats.js";
 
 const small = process.argv.includes("--sizes");
 const large = process.argv.includes("--large");
-const fast = process.argv.includes("--edge-fast");
+const shared = process.argv.includes("--edge-shared");
+const fast = shared || process.argv.includes("--edge-fast");
 const edge = fast || process.argv.includes("--edge");
-const isolated = edge || large;
+const isolated = !shared && (edge || large);
 const formats = fast ? edgeFastNames : edge ? edgeNames : groupNames;
-const variant = fast ? "edge-fast" : edge ? "edge" : large ? "large" : small ? "sizes" : "formats";
-const populations = edge ? operations : large ? largeSizes : small ? sizes : distributions;
+const variant = shared ? "edge-shared" : fast ? "edge-fast" : edge ? "edge" : large ? "large" : small ? "sizes" : "formats";
+const populations = shared ? sharedPopulations : edge ? operations : large ? largeSizes : small ? sizes : distributions;
 const directory = process.argv.slice(2).find(arg => !arg.startsWith("--"));
 const load = tag => JSON.parse(readFileSync(directory ? join(directory, tag + ".json")
   : new URL("../results/group-" + variant + "-" + tag + ".json", import.meta.url)));
 const row = (...cells) => console.log("| " + cells.join(" | ") + " |");
 const round = v => v.toFixed(2);
-const inputs = edge ? edgeInputs(fast) : small || large ? sizeInputs(undefined, populations) : formatInputs();
-if (!small) {
+const inputs = edge ? edgeInputs(fast, shared) : small || large ? sizeInputs(undefined, populations) : formatInputs();
+if (!small && !shared) {
   const { rounds, requests, cases } = load("local");
   assert.deepEqual([rounds, requests, cases.length], [4, 96, 8]);
   console.log(fast ? "Local operation, clients, JS, scalar, vector, fused (CPU us / peak RSS MiB)"
@@ -44,19 +45,19 @@ if (!small) {
 
 const runs = ["a4", "b8", "c8", "d4"].map(load);
 assert.deepEqual(runs.map(r => r.clients), [4, 8, 8, 4]);
-const bursts = runs.flatMap(r => validateFormats(r, inputs, edge ? "edge" : variant));
+const bursts = runs.flatMap(r => validateFormats(r, inputs, shared ? "edgepool" : edge ? "edge" : variant));
 const timed = bursts.flatMap(b => b.samples);
 const metrics = load("metrics");
 const byRun = samplesByRun(metrics, runs);
 const groups = [...sampleGroups(metrics, inputs)];
 // A warm-up may go unsampled. All timed arms must have observations.
 const byCell = new Map(groups.map(c => [Number(c.label), c.group]));
-assert.ok(inputs.every((input, id) => (isolated && input.warm) || byCell.has(id)));
+assert.ok(inputs.every((input, id) => ((isolated || shared) && input.warm) || byCell.has(id)));
 assert.equal(groups.reduce((n, c) => n + c.group.length, 0), metrics.length);
 for (const [id, observations] of byCell) {
-  const expected = isolated ? inputs[id].arm : variant;
+  const expected = shared ? "edgepool" : isolated ? inputs[id].arm : variant;
   const js = ["jsrows", "jsplain", "jspacked"].includes(expected);
-  assert.ok(observations.every(s => s.variant === expected && s.wasmMemoryBytes === (js ? 0 : 65536)));
+  assert.ok(observations.every(s => s.variant === expected && s.wasmMemoryBytes === (shared ? 3 * 65536 : js ? 0 : 65536)));
 }
 const resources = sampledResources(groups.filter(c => !inputs[Number(c.label)].warm).flatMap(c => c.group));
 console.log("Timed, reused, first flags, locations, Analytics, timed samples, starts, memory p50/p95 (MiB)");

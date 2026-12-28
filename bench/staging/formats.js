@@ -3,10 +3,10 @@ import { Worker } from "node:worker_threads";
 import { schedule } from "../groups/shared-inputs.js";
 
 export async function measureFormats(targets, key, { clients, rounds = 3 }) {
-  const { formats, sizes, compact, jsplain } = targets;
+  const { formats, sizes, compact, jsplain, edgepool } = targets;
   const endpoints = jsplain || compact ? targets : undefined;
-  const origin = jsplain ?? compact ?? sizes ?? formats;
-  const source = new URL(jsplain ? "./edge-lane.mjs" : compact || sizes ? "./size-lane.mjs" : "./format-lane.mjs", import.meta.url);
+  const origin = edgepool ?? jsplain ?? compact ?? sizes ?? formats;
+  const source = new URL(edgepool || jsplain ? "./edge-lane.mjs" : compact || sizes ? "./size-lane.mjs" : "./format-lane.mjs", import.meta.url);
   const plan = schedule(clients, rounds);
   if (endpoints) {
     // Each thread opens one connection to each origin before timing starts.

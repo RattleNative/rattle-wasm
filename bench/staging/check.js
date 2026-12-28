@@ -93,7 +93,7 @@ const config :Workerd.Config = (
     endpoints[name] = "http://127.0.0.1:" + JSON.parse(value).port;
     assert.equal((await fetch(endpoints[name])).status, 404);
   }
-  if (endpoints.jsplain || endpoints.compact || endpoints.formats || endpoints.sizes) {
+  if (endpoints.edgepool || endpoints.jsplain || endpoints.compact || endpoints.formats || endpoints.sizes) {
     const run = await measureFormats(endpoints, "local", { clients: 4, rounds: 1 });
     assert.equal(run.samples.length, 80);
     if (endpoints.formats) assert.ok(run.samples.some(s => s.spare === "hit"));

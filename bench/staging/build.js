@@ -18,7 +18,8 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const histogram = process.argv.includes("--group-histogram");
-const fast = process.argv.includes("--edge-fast");
+const edgePool = process.argv.includes("--edge-shared");
+const fast = edgePool || process.argv.includes("--edge-fast");
 const edge = fast || process.argv.includes("--edge");
 const large = process.argv.includes("--group-large");
 const sizes = process.argv.includes("--group-sizes");
@@ -88,11 +89,15 @@ for (const [variant, entry] of entries) {
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
   const javascriptOnly = ["jsplain", "jspacked", "jsrows", "jscompact", "jsbins", "jswire"].includes(variant);
   const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
-  const edgeModule = fast && (variant === "wasmvector" || variant === "wasmfused") ? "edge-fast" : "edge";
+  const edgeModule = edgePool || variant === "wasmvector" || variant === "wasmfused" ? "edge-fast" : "edge";
   const runtimeModule = edge ? edgeModule + "/worker.wasm" : large || sizes ? "group-sdk/reports.wasm" : formats ? "groups-formats.wasm" : shared ? "groups-shared.wasm" : generated ? "groups-generated.wasm"
     : lines ? (variant === "rasonrows" ? "rason-lines.wasm" : "groups-lines.wasm")
     : histogram ? "groups-histogram.wasm" : "groups-lookahead.wasm";
-  const handler = edge ? `
+  const handler = edgePool ? `
+    import module from "../../../../build/${runtimeModule}";
+    import { sharedEdgeWorker } from "../../../../bench/edge/shared.js";
+    const worker = sharedEdgeWorker(module);
+  ` : edge ? `
     import { paddedWorker } from "../../../../bench/groups/sizes.js";
     ${javascriptOnly ? `import { jsWorker } from "../../../../bench/edge/control.js";
     const app = jsWorker();` : `import module from "../../../../build/${runtimeModule}";

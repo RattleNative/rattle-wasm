@@ -9,7 +9,8 @@ export const runtimeNames = ["jsrows", "jscompact", "wasmbase", "wasmpool"];
 
 // Only use known variants when constructing the staging hostname pattern.
 export function variants(endpoints) {
-  const names = Object.hasOwn(endpoints, "wasmfused") ? edgeFastNames
+  const names = Object.hasOwn(endpoints, "edgepool") ? ["edgepool"]
+    : Object.hasOwn(endpoints, "wasmfused") ? edgeFastNames
     : Object.hasOwn(endpoints, "jsplain") ? edgeNames
     : Object.hasOwn(endpoints, "compact") ? largeNames
     : Object.hasOwn(endpoints, "sizes") ? ["sizes"]
@@ -42,6 +43,7 @@ export function variants(endpoints) {
 }
 
 export function selectedVariants(args) {
+  if (args.includes("--edge-shared")) return ["edgepool"];
   if (args.includes("--edge-fast")) return edgeFastNames;
   if (args.includes("--edge")) return edgeNames;
   if (args.includes("--group-large")) return largeNames;

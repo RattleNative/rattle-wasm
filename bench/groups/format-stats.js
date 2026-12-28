@@ -17,7 +17,7 @@ export function validateFormats(run, inputs, variant = "formats") {
     assert.ok(Number.isFinite(s.encodedMs) && s.encodedMs >= 0 && s.encodedMs <= s.readyMs);
     assert.ok(Number.isSafeInteger(s.producerUs) && s.producerUs >= 0);
     assert.ok(typeof s.first === "boolean" && typeof s.reused === "boolean");
-    if (variant === "sizes" || isolated) return;
+    if (variant === "sizes" || variant === "edgepool" || isolated) return;
     assert.equal(s.windows, Math.ceil(input.decoded / groupWindow));
     if (input.arm === "gzip") assert.equal(s.spare, "sized");
     else if (input.arm === "compact") assert.ok(["hit", "miss", "sized"].includes(s.spare));
