@@ -4,6 +4,7 @@ import { edgeRoutes } from "./routes.js";
 
 export function edgeWorker(module) {
   const api = new WebAssembly.Instance(module).exports;
+  const vector = api["akashi::analytics::vector::reduce"];
   const base = api.__input_base.value;
   const memory = api.memory.buffer;
   const words = new Uint32Array(memory, base, 132);
@@ -17,7 +18,8 @@ export function edgeWorker(module) {
     args[1] = tenant;
     args[6] = bytes.length;
     input.set(bytes);
-    api["akashi::" + name + "::process"](base, base + 544, base + 528, base + 532);
+    const process = vector && name === "analytics" ? vector : api["akashi::" + name + "::process"];
+    process(base, base + 544, base + 528, base + 532);
     if (words[1]) throw new HTTPException(400);
     totals[0] += words[0];
     if (name === "webhook") {

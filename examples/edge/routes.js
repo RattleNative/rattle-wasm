@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { GroupReadSpare, readGroupRows } from "../groups/http.js";
 import { pooledReader } from "../groups/readers.js";
 
-export function edgeRoutes(reduce) {
+export function edgeRoutes(reduce, execute) {
   const app = new Hono();
   const spare = new GroupReadSpare();
   const binary = pooledReader();
@@ -18,6 +18,7 @@ export function edgeRoutes(reduce) {
       if (!compact && type !== (gateway ? "application/json" : "application/x-ndjson")) {
         throw new HTTPException(415);
       }
+      if (execute) return execute(c, name, compact, Number(tenant), spare);
       const totals = new Float64Array(66);
       let left = 1048576;
       const read = compact ? binary : readGroupRows;

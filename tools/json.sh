@@ -84,7 +84,10 @@ case ${1:-} in
                 mkdir -p "$src/analytics"
                 cp examples/edge/fast/analytics.rt "$src/analytics/vector.rt"
                 printf '\npub mod vector;\n' >>"$src/analytics.rt"
-                items+=(analytics::vector::reduce)
+                cp examples/edge/fast/execute.rt "$src/edge.rt"
+                cp examples/groups/output.rt "$src/group_output.rt"
+                printf 'mod group_output;\npub mod edge;\n' >>"$src/lib.rt"
+                items+=(analytics::vector::reduce edge::execute)
             fi
         fi
         if [[ $1 == --schemas* || $1 == --groups* ]]; then

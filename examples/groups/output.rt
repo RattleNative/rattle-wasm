@@ -2,7 +2,7 @@
 
 // The caller supplies two record-count words, then nine words per group.
 // Serialize directly into a disjoint part of the host input region at EOF.
-fn literal(out: &mut [u8], mut pos: usize, bytes: &[u8]) -> usize {
+pub(crate) fn literal(out: &mut [u8], mut pos: usize, bytes: &[u8]) -> usize {
     for &byte in bytes {
         out[pos] = byte;
         pos += 1;
@@ -10,7 +10,7 @@ fn literal(out: &mut [u8], mut pos: usize, bytes: &[u8]) -> usize {
     pos
 }
 
-fn number(out: &mut [u8], pos: usize, n: u64) -> usize {
+pub(crate) fn number(out: &mut [u8], pos: usize, n: u64) -> usize {
     decimal(out, pos, 0, n)
 }
 
