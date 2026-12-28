@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lineInputs } from "./line-inputs.js";
 
-const file = process.argv[2] ?? new URL("../results/group-lines-kernel.json", import.meta.url);
+const generated = process.argv.includes("--generated");
+const study = generated ? "generated" : "lines";
+const file = process.argv.slice(2).find(arg => arg !== "--generated")
+  ?? new URL("../results/group-" + study + "-kernel.json", import.meta.url);
 const { names, rounds, records, iterations, cases } = JSON.parse(readFileSync(file));
-assert.deepEqual(names, ["ordered", "simdrows", "rasonrows"]);
+assert.deepEqual(names, ["ordered", "simdrows", generated ? "generated" : "rasonrows"]);
 assert.ok(rounds > 0 && rounds % 6 === 0);
-const fixtures = lineInputs(records);
+const fixtures = lineInputs(records, generated);
 assert.deepEqual(cases.map(c => c.label), fixtures.map(f => f.label));
 function median(values) {
   values.sort((a, b) => a - b);
   return (values[rounds / 2 - 1] + values[rounds / 2]) / 2;
 }
-console.log("Input, bytes, ns per record for ordered, SIMD Akashi, SIMD Rason, paired speedups and wins vs ordered");
+console.log("Input, bytes, ns per record for ordered, SIMD Akashi, " +
+  (generated ? "generated" : "SIMD Rason") + ", paired speedups and wins vs ordered");
 for (const [index, { label, bytes, samples }] of cases.entries()) {
   assert.equal(fixtures[index].json.body.length, bytes);
   assert.equal(samples.length, rounds);

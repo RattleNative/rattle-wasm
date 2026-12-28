@@ -18,7 +18,8 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const histogram = process.argv.includes("--group-histogram");
-const lines = process.argv.includes("--group-lines");
+const generated = process.argv.includes("--group-generated");
+const lines = generated || process.argv.includes("--group-lines");
 const groupRuntime = lines || histogram || process.argv.includes("--group-runtime") || process.argv.includes("--group-pool");
 const wire = process.argv.includes("--group-wire");
 const probe = process.argv.includes("--byob");
@@ -80,7 +81,8 @@ for (const [variant, entry] of entries) {
   writeFileSync(resolve(dir, "package.json"), JSON.stringify({ type: "module", devDependencies: { wrangler } }));
   symlinkSync(resolve("node_modules"), resolve(dir, "node_modules"), "dir");
   const fused = variant === "scalar" ? "fused-scalar-hybrid" : "fused-hybrid";
-  const runtimeModule = lines ? (variant === "rasonrows" ? "rason-lines.wasm" : "groups-lines.wasm")
+  const runtimeModule = generated ? "groups-generated.wasm"
+    : lines ? (variant === "rasonrows" ? "rason-lines.wasm" : "groups-lines.wasm")
     : histogram ? "groups-histogram.wasm" : "groups-lookahead.wasm";
   const handler = lines && variant !== "jsrows" ? `
     import module from "../../../../build/${runtimeModule}";

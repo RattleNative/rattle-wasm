@@ -47,10 +47,11 @@ export function compareLines(rason, generated = false) {
   test(name + " preserves reports across interleaved uploads and every fallback layout", async () => {
     const module = new WebAssembly.Module(readFileSync("build/" + (rason ? "rason-lines" : file) + ".wasm"));
     const routes = generated ? ["generated"] : rason ? ["rasonrows"] : ["ordered", "simdrows"];
-    const cases = lineInputs();
-    const live = runtimeInputs().filter(c => !c.label.endsWith("-warm"));
+    const cases = lineInputs(16384, generated);
+    const live = runtimeInputs(generated).filter(c => !c.label.endsWith("-warm"));
     for (const [i, input] of live.entries()) {
-      assert.ok(input.json.body.equals(cases[i].json.body));
+      const fixture = generated && i === 1 ? cases.at(-1) : cases[i];
+      assert.ok(input.json.body.equals(fixture.json.body));
       assert.equal(input.expected, cases[i].expected);
     }
     for (const variant of routes) {

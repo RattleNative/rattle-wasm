@@ -3,24 +3,25 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { groupWindow } from "../../examples/groups/http.js";
 import { sampleGroups, sampledCpu, sampledResources, samplesByRun } from "../staging/sampled.js";
-import { histogramNames, lineNames, runtimeNames, poolNames } from "../staging/variants.js";
+import { generatedNames, histogramNames, lineNames, runtimeNames, poolNames } from "../staging/variants.js";
 import { runtimeInputs } from "./runtime-inputs.js";
 import { durations } from "./upload-stats.js";
 
 const args = process.argv.slice(2);
-const studies = { "--histogram": histogramNames, "--pool": poolNames, "--lines": lineNames };
+const studies = { "--generated": generatedNames, "--histogram": histogramNames, "--pool": poolNames, "--lines": lineNames };
 const flags = args.filter(arg => arg.startsWith("--"));
 assert.ok(flags.length <= 1 && flags.every(flag => Object.hasOwn(studies, flag)), "Choose one comparison");
 const [flag] = flags;
 const pool = flag === "--pool";
 const histogram = flag === "--histogram";
-const lines = flag === "--lines";
+const generated = flag === "--generated";
+const lines = generated || flag === "--lines";
 const names = studies[flag] ?? runtimeNames;
 const prefix = "group-" + (flag?.slice(2) ?? "runtime") + "-";
 const directory = args.find(arg => !arg.startsWith("--"));
 const load = tag => JSON.parse(readFileSync(directory ? join(directory, tag + ".json")
   : new URL("../results/" + prefix + tag + ".json", import.meta.url)));
-const inputs = runtimeInputs();
+const inputs = runtimeInputs(generated);
 const runs = (pool ? ["a8", "b8", "c8", "d8"] : ["a4", "b8", "c8", "d4"]).map(load);
 const conditions = pool ? ["immediate", "paced"] : [4, 8, "all"];
 const axis = pool ? "Upload" : "Clients";
@@ -89,7 +90,7 @@ for (const condition of conditions) {
 // Two samples from the final burst of pool run A fall in the second
 // starting 144 ms after the client's end time. JSONL run D has one
 // observation 87 ms past its end. Both studies separate runs by over 25 s.
-const skewMs = pool ? 144 : lines ? 87 : 0;
+const skewMs = pool ? 144 : flag === "--lines" ? 87 : 0;
 const byRun = samplesByRun(metrics, runs, skewMs).map(({ group }) => {
   const cases = [...sampleGroups(group, inputs)];
   assert.equal(cases.reduce((sum, c) => sum + c.group.length, 0), group.length);
@@ -117,12 +118,13 @@ for (const condition of conditions) {
 }
 
 if (histogram || lines) {
-  console.log(lines ? "Input, weighted mean CPU ratios vs SIMD Akashi for JS, ordered and SIMD Rason"
+  console.log(generated ? "Input, weighted mean CPU ratios vs generated for JS, ordered and SIMD Akashi"
+    : lines ? "Input, weighted mean CPU ratios vs SIMD Akashi for JS, ordered and SIMD Rason"
     : "Input, weighted mean CPU ratios vs histogram for JSONL JS, compact JS and lookahead");
   for (const label of labels) {
     const means = names.map(name => sampledCpu(observations.filter(r => r.variant === name), inputs)
       .find(c => c.label === label).meanUs);
-    const target = means.splice(lines ? 2 : 3, 1)[0];
+    const target = means.splice(flag === "--lines" ? 2 : 3, 1)[0];
     row(label, ...means.map(mean => (mean / target).toFixed(2)));
   }
 }

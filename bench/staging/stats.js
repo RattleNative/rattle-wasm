@@ -107,6 +107,7 @@ export function runtimeInputs(counts = [1, 64]) {
 }
 
 export function selectInputs(args, fallback) {
+  if (args.includes("--group-generated")) return groupRuntimeInputs(true);
   if (["--group-runtime", "--group-pool", "--group-histogram", "--group-lines"].some(flag => args.includes(flag))) return groupRuntimeInputs();
   if (args.includes("--group-lookahead")) return decoderInputs();
   if (args.includes("--group-wire")) return args.includes("--compact") ? compactInputs() : wireInputs();
