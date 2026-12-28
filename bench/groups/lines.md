@@ -2,6 +2,8 @@
 
 On Cloudflare, Hono JS used **4.96× and 4.06×** the sampled mean CPU of the SIMD Akashi Worker for the same JSONL bodies. Median isolate memory fell from 3.38 to 1.71 MiB. The original ordered Wasm Worker still had the lowest median client latency.
 
+The [follow-up study](generated.md) generates SIMD checks from a schema and cycles through all six field orders.
+
 ## Comparison
 
 Each Worker serves `POST /events` with Hono. Within each case the four variants receive identical JSONL bytes and produce the same unpadded JSON report. The report counts every line and computes count, sum, minimum, and maximum for 16 cumulative duration thresholds from 9 to 159 ms. Only uncached 2xx responses contribute measurements. The grouped API defaults are unchanged.

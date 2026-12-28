@@ -10,6 +10,8 @@ The [automatic threshold study](prefix.md) measures the current compile-time cho
 
 The [isolated deployment study](isolated.md) compares startup, memory, GC, and CPU with separate Workers using the same cumulative algorithm.
 
+The [generated SIMD study](generated.md) compares all six field orders with ordered matching, a handwritten scanner, and Hono JS.
+
 The [JSON Lines comparison](lines.md) fuses framing and SIMD field checks with a per-row fallback to Akashi or Rason Direct. All four Workers receive identical JSONL bodies.
 
 The [duration histogram study](histogram.md) measures compact window copies and compares two Wasm reducers with Hono JS on compact and JSONL inputs.
