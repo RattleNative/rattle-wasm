@@ -93,3 +93,25 @@ test("analytics preserves extended words across fragments and rejects late frami
     assert.equal((await post(body)).status, 200);
   }
 });
+
+test("independent JSON and compact producers agree across field orders and integer widths", async () => {
+  const p = producers.analytics;
+  const values = [0, 1, 99, 100, 16383, 16384, 65535, 65536, 2147483648, 4294967295];
+  const rows = Array.from({ length: 2400 }, (_, i) => {
+    const row = { hit: i % 3 !== 0, region: i % 8, bytes: values[i % values.length] };
+    const keys = Object.keys(row);
+    if (i % 2) keys.reverse();
+    keys.push(...keys.splice(0, i % 3));
+    return Object.fromEntries(keys.map(k => [k, row[k]]));
+  });
+  const text = serialize(rows, "analytics");
+  const reference = await (await send(js, p.path, text)).json();
+  assert.equal(reference.records, rows.length);
+  for (const [body, type] of [[text], [p.encode(rows), p.contentType]]) {
+    assert.deepEqual(await (await send(wasm, p.path, body, type)).json(), reference);
+  }
+  const line = '{"hit":false,"region":1,"bytes":4294967295}';
+  for (let n = 1; n < line.length; n++) {
+    assert.equal((await send(wasm, p.path, line.slice(0, n))).status, 400);
+  }
+});
