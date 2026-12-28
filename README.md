@@ -215,6 +215,8 @@ The example supports GET, POST, PUT, DELETE, and OPTIONS. Other methods return 4
 | `npm run bench:groups` | Compare [2, 4, 8, and 16 ranges](bench/groups/README.md) locally. Requires Akashi, Linux procfs, and Python 3.9+. |
 | `npm run test:groups:sdk` | Build the [TypeScript producers](examples/groups/README.md#serve-three-input-formats), check types, and exercise both reports and all three input formats. |
 | `npm run bundle:groups:sdk` | Dry-run the two-route Worker with the generated compact decoders. |
+| `npm run bundle:edge` | Dry-run the [gateway, webhook, and analytics Worker](examples/edge/README.md). Run `npm run test:edge` for its tests. |
+| `npm run bundle:edge:stage` | Build [four edge controls](bench/staging/README.md#compare-three-edge-operations) to compare runtimes and wire formats. |
 | `npm run bundle:groups:stage` | Build and dry-run the [grouped stats trial](bench/staging/README.md#compare-grouped-statistics). Requires Akashi and cf. |
 | `npm run bundle:groups:output` | Dry-run the [Wasm JSON output Worker](examples/groups/README.md#try-wasm-json-output). |
 | `npm run bench:groups:output` | Measure [V8 allocation and workerd CPU](bench/groups/output.md). Requires Akashi, Node.js with `total_allocated_bytes`, Linux procfs, and Python 3.9+. |
