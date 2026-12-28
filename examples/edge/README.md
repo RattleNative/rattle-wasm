@@ -2,6 +2,8 @@
 
 This Hono Worker runs three Rattle operations from one import-free Wasm module. Hono matches the path and parses the tenant parameter. Rattle validates the selected fields and computes each result. The adapter merges windows and renders JSON. The example returns routing decisions and transformed events locally. It does not forward traffic, authenticate senders, or persist data.
 
+See the [Cloudflare CPU, memory, and latency comparison](../../bench/edge/README.md) for the costs of using each format with JavaScript and Wasm.
+
 ## Run locally
 
 Follow the [event setup](../events/README.md#run-locally) for Akashi and the compiler SDK. From the repository root, build and test the example and start the local Worker.

@@ -76,6 +76,8 @@ The [grouped stats Worker](examples/groups/README.md) expands `event_schema!` in
 
 The [typed producer and Worker](examples/groups/README.md#serve-three-input-formats) build from the same Rattle schema. Each route accepts JSONL, streaming gzip, and versioned compact records. See the [small-batch comparison](bench/groups/sizes.md) and the [independent Worker results](bench/groups/large.md). At 32,768 rows, Hono JS used 5.19× the sampled mean Worker CPU of Wasm on identical JSONL and 11.93× the CPU of compact Wasm.
 
+The [edge application example](examples/edge/README.md) adds tenant routing, payment webhook projection, and regional cache analytics. The [four-Worker comparison](bench/edge/README.md) found little latency benefit for small requests. For 16,384 cache events, JS used 2.24× the sampled mean Worker CPU of Wasm on identical JSONL and 2.25× on identical compact inputs.
+
 The [distribution Worker](examples/distribution/README.md) computes summary statistics and a histogram together for latency and RGBA streams. The [comparison](bench/distribution/README.md) measures one scan against two scans of the same Wasm input and one JavaScript scan.
 
 The [fused Worker](examples/fused/README.md) combines the latency, word count, and RGBA routes on one 64 KiB Wasm page. The [Cloudflare comparison](bench/staging/fusion.md) found a lower fixed memory allocation and mixed CPU results.
