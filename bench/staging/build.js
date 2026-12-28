@@ -18,6 +18,8 @@ const adaptive = process.argv.includes("--adaptive");
 const transport = process.argv.includes("--transport");
 const bodies = process.argv.includes("--bodies");
 const histogram = process.argv.includes("--group-histogram");
+const batch = process.argv.includes("--batch");
+if (batch && !process.argv.includes("--edge-fast")) throw new Error("Use --batch with --edge-fast");
 const edgePool = process.argv.includes("--edge-shared");
 const fast = edgePool || process.argv.includes("--edge-fast");
 const edge = fast || process.argv.includes("--edge");
@@ -103,7 +105,7 @@ for (const [variant, entry] of entries) {
     const app = jsWorker();` : `import module from "../../../../build/${runtimeModule}";
     import ${variant === "wasmfused" ? '{ fusedWorker as edgeWorker } from "../../../../examples/edge/fast/binding.js"'
       : '{ edgeWorker } from "../../../../examples/edge/wasm.js"'};
-    const app = edgeWorker(module);`}
+    const app = edgeWorker(module${variant === "wasmfused" && batch ? ", { batch: true }" : ""});`}
     const worker = paddedWorker({ ${(fast ? edgeFastNames : edgeNames).indexOf(variant)}: app });
   ` : large ? `
     ${variant === "jsrows" ? "const module = null;" : `import module from "../../../../build/${runtimeModule}";`}

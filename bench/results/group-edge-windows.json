@@ -1,0 +1,373 @@
+{
+  "workerd": "workerd 2026-12-16\nv8 16.0.141.12",
+  "workerd_cpus": "4",
+  "rounds": 8,
+  "warmup": 48,
+  "requests": 96,
+  "cases": [
+    {
+      "population": "ordered",
+      "clients": 1,
+      "bytes": 618864,
+      "runs": {
+        "single": [
+          {
+            "main_cpu_us": 1568.37,
+            "peak_kib": 82732,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1354.866,
+            "peak_kib": 83184,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1502.907,
+            "peak_kib": 83448,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1342.004,
+            "peak_kib": 83120,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1349.689,
+            "peak_kib": 83204,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1356.989,
+            "peak_kib": 82584,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1309.531,
+            "peak_kib": 84156,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1367.849,
+            "peak_kib": 83580,
+            "hits": null
+          }
+        ],
+        "batch": [
+          {
+            "main_cpu_us": 1499.089,
+            "peak_kib": 84004,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1462.855,
+            "peak_kib": 83328,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1483.36,
+            "peak_kib": 83764,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1595.551,
+            "peak_kib": 83660,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1327.318,
+            "peak_kib": 83444,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1401.274,
+            "peak_kib": 83508,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1285.734,
+            "peak_kib": 83596,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1461.364,
+            "peak_kib": 84012,
+            "hits": null
+          }
+        ]
+      }
+    },
+    {
+      "population": "ordered",
+      "clients": 8,
+      "bytes": 618864,
+      "runs": {
+        "single": [
+          {
+            "main_cpu_us": 1518.31,
+            "peak_kib": 99308,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1559.519,
+            "peak_kib": 99324,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1154.982,
+            "peak_kib": 98880,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 696.413,
+            "peak_kib": 99624,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 682.004,
+            "peak_kib": 99980,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1421.85,
+            "peak_kib": 98004,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1130.761,
+            "peak_kib": 98496,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1233.296,
+            "peak_kib": 98828,
+            "hits": null
+          }
+        ],
+        "batch": [
+          {
+            "main_cpu_us": 1421.479,
+            "peak_kib": 99424,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1432.831,
+            "peak_kib": 99384,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 732.99,
+            "peak_kib": 98580,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 687.229,
+            "peak_kib": 98948,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 664.706,
+            "peak_kib": 99120,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 932.228,
+            "peak_kib": 98608,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1108.664,
+            "peak_kib": 99492,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1188.549,
+            "peak_kib": 97664,
+            "hits": null
+          }
+        ]
+      }
+    },
+    {
+      "population": "rotating",
+      "clients": 1,
+      "bytes": 618864,
+      "runs": {
+        "single": [
+          {
+            "main_cpu_us": 2124.466,
+            "peak_kib": 83764,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2096.872,
+            "peak_kib": 83736,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2229.967,
+            "peak_kib": 83356,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2107.418,
+            "peak_kib": 83688,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2161.173,
+            "peak_kib": 84504,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2095.711,
+            "peak_kib": 83620,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1982.256,
+            "peak_kib": 83256,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2054.017,
+            "peak_kib": 84500,
+            "hits": null
+          }
+        ],
+        "batch": [
+          {
+            "main_cpu_us": 2030.001,
+            "peak_kib": 83472,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2025.432,
+            "peak_kib": 82660,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2128.731,
+            "peak_kib": 83540,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2012.714,
+            "peak_kib": 82224,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2035.575,
+            "peak_kib": 83280,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 2086.669,
+            "peak_kib": 84076,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1952.9,
+            "peak_kib": 83084,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1908.688,
+            "peak_kib": 83532,
+            "hits": null
+          }
+        ]
+      }
+    },
+    {
+      "population": "rotating",
+      "clients": 8,
+      "bytes": 618864,
+      "runs": {
+        "single": [
+          {
+            "main_cpu_us": 1908.864,
+            "peak_kib": 98780,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1718.678,
+            "peak_kib": 99580,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1792.898,
+            "peak_kib": 99596,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1714.181,
+            "peak_kib": 99208,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1759.567,
+            "peak_kib": 98356,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1803.588,
+            "peak_kib": 100044,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1880.872,
+            "peak_kib": 99016,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1797.879,
+            "peak_kib": 99780,
+            "hits": null
+          }
+        ],
+        "batch": [
+          {
+            "main_cpu_us": 1804.449,
+            "peak_kib": 98456,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1756.485,
+            "peak_kib": 98196,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1763.686,
+            "peak_kib": 98876,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1759.678,
+            "peak_kib": 98288,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1790.784,
+            "peak_kib": 99540,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1714.485,
+            "peak_kib": 97748,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1876.99,
+            "peak_kib": 100696,
+            "hits": null
+          },
+          {
+            "main_cpu_us": 1713.499,
+            "peak_kib": 100136,
+            "hits": null
+          }
+        ]
+      }
+    }
+  ]
+}
