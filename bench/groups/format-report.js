@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sampleGroups, sampledCpu, sampledResources, samplesByRun } from "../staging/sampled.js";
 import { edgeInputs, populations as operations } from "../edge/inputs.js";
-import { edgeNames } from "../staging/variants.js";
+import { edgeFastNames, edgeNames } from "../staging/variants.js";
 import { formatInputs, formats as groupNames, populations as distributions } from "./format-inputs.js";
 import { largeSizes, sizes, sizeInputs } from "./size-inputs.js";
 import { pairedTimes, validateFormats } from "./format-stats.js";
@@ -11,21 +11,23 @@ import { median } from "./shared-stats.js";
 
 const small = process.argv.includes("--sizes");
 const large = process.argv.includes("--large");
-const edge = process.argv.includes("--edge");
+const fast = process.argv.includes("--edge-fast");
+const edge = fast || process.argv.includes("--edge");
 const isolated = edge || large;
-const formats = edge ? edgeNames : groupNames;
-const variant = edge ? "edge" : large ? "large" : small ? "sizes" : "formats";
+const formats = fast ? edgeFastNames : edge ? edgeNames : groupNames;
+const variant = fast ? "edge-fast" : edge ? "edge" : large ? "large" : small ? "sizes" : "formats";
 const populations = edge ? operations : large ? largeSizes : small ? sizes : distributions;
 const directory = process.argv.slice(2).find(arg => !arg.startsWith("--"));
 const load = tag => JSON.parse(readFileSync(directory ? join(directory, tag + ".json")
   : new URL("../results/group-" + variant + "-" + tag + ".json", import.meta.url)));
 const row = (...cells) => console.log("| " + cells.join(" | ") + " |");
 const round = v => v.toFixed(2);
-const inputs = edge ? edgeInputs() : small || large ? sizeInputs(undefined, populations) : formatInputs();
+const inputs = edge ? edgeInputs(fast) : small || large ? sizeInputs(undefined, populations) : formatInputs();
 if (!small) {
   const { rounds, requests, cases } = load("local");
   assert.deepEqual([rounds, requests, cases.length], [4, 96, 8]);
-  console.log(edge ? "Local operation, clients, JS JSON, Wasm JSON, JS compact, Wasm compact (CPU us / peak RSS MiB)"
+  console.log(fast ? "Local operation, clients, JS, scalar, vector, fused (CPU us / peak RSS MiB)"
+    : edge ? "Local operation, clients, JS JSON, Wasm JSON, JS compact, Wasm compact (CPU us / peak RSS MiB)"
     : "Local population, clients, JS JSONL, Wasm JSONL, gzip, compact (CPU us / peak RSS MiB)");
   for (const [i, { population, clients, runs }] of cases.entries()) {
     assert.equal(population, populations[i >> 1]);
@@ -42,7 +44,7 @@ if (!small) {
 
 const runs = ["a4", "b8", "c8", "d4"].map(load);
 assert.deepEqual(runs.map(r => r.clients), [4, 8, 8, 4]);
-const bursts = runs.flatMap(r => validateFormats(r, inputs, variant));
+const bursts = runs.flatMap(r => validateFormats(r, inputs, edge ? "edge" : variant));
 const timed = bursts.flatMap(b => b.samples);
 const metrics = load("metrics");
 const byRun = samplesByRun(metrics, runs);
@@ -94,7 +96,8 @@ for (const [i, population] of populations.entries()) {
     }));
   }
 }
-console.log(edge ? "Run, operation, mean Worker CPU (us) in arm order, JS JSON / Wasm compact, JS compact / Wasm compact and JS JSON / Wasm JSON"
+console.log(fast ? "Run, operation, mean Worker CPU (us) in arm order, JS / fused, vector / fused, JS / scalar and JS / vector"
+  : edge ? "Run, operation, mean Worker CPU (us) in arm order, JS JSON / Wasm compact, JS compact / Wasm compact and JS JSON / Wasm JSON"
   : "Run, population, mean Worker CPU (us) in arm order, JS / compact, JSONL / compact and JS / JSONL");
 for (const [i, { group }] of [...byRun, { group: metrics }].entries()) {
   const means = cpu(group);
@@ -102,6 +105,7 @@ for (const [i, { group }] of [...byRun, { group: metrics }].entries()) {
     // A short run may have no sampled invocations for an individual arm.
     const v = formats.map((_, j) => means.get(4 * p + j)?.meanUs);
     const display = n => Number.isFinite(n) ? round(n) : "n/a";
-    row(i === 4 ? "all" : i + 1, population, ...v.map(display), display(v[0] / v[3]), display(v[edge ? 2 : 1] / v[3]), display(v[0] / v[1]));
+    row(i === 4 ? "all" : i + 1, population, ...v.map(display), display(v[0] / v[3]), display(v[edge ? 2 : 1] / v[3]), display(v[0] / v[1]),
+      ...(fast ? [display(v[0] / v[2])] : []));
   }
 }
