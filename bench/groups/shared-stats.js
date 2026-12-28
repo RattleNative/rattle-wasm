@@ -39,7 +39,7 @@ export function validateBursts({ clients, rounds, samples }, variant, check) {
       assert.equal(s.round, round);
       assert.equal(s.lane, lane);
       assert.ok(Number.isInteger(s.cell) && (s.cell & ~3) === group && s.cell >= 0 && s.cell < 32);
-      assert.ok(s.ok && s.status === 200 && s.outcome === "ok" && s.variant === variant);
+      assert.ok(s.ok && s.status === 200 && s.outcome === "ok" && s.variant === (typeof variant === "function" ? variant(s.cell) : variant));
       check(s);
       assert.ok([s.cpu, ...Object.values(durations(s))].every(n => Number.isFinite(n) && n >= 0));
       const key = round < 0 ? "warm" : round + "/" + lane;

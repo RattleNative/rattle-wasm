@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { measureFormats } from "../bench/staging/formats.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -72,4 +75,43 @@ test("each large-batch Worker accepts only its own cells and handles full-size u
       assert.equal(await res.text(), input.expected);
     }
   }
+});
+
+test("each producer warms four origins and reuses its own connections for timed uploads", async t => {
+  const endpoints = {};
+  const inputs = sizeInputs(latency.contentType, largeSizes);
+  const module = new WebAssembly.Module(readFileSync("build/group-sdk/reports.wasm"));
+  const sockets = new Set();
+  for (const [arm, name] of largeNames.entries()) {
+    const worker = gate(isolatedSizeWorker(arm ? module : null, arm), 2 * 1024 * 1024);
+    const server = createServer(async (req, res) => {
+      sockets.add(req.socket);
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const request = new Request("http://localhost" + req.url, {
+        method: "POST", headers: req.headers, body: Buffer.concat(chunks),
+      });
+      const response = await worker.fetch(request, { STAGE_KEY: "local" });
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(Buffer.from(await response.arrayBuffer()));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    endpoints[name] = "http://127.0.0.1:" + server.address().port;
+  }
+  const run = await measureFormats(endpoints, "local", { clients: 4 });
+  assert.equal(sockets.size, 16);
+  for (const s of run.samples) {
+    assert.equal(s.reused, s.round >= 0);
+    Object.assign(s, { outcome: "ok", cpu: 0, wall: 0 });
+  }
+  assert.equal(validateFormats(run, inputs, "large").length, 48);
+  const last = run.samples.at(-1);
+  const original = last.variant;
+  last.variant = last.variant === "compact" ? "jsonl" : "compact";
+  assert.throws(() => validateFormats(run, inputs, "large"));
+  last.variant = original;
+  run.samples[0].variant = run.samples[4].variant;
+  assert.throws(() => validateFormats(run, inputs, "large"));
 });

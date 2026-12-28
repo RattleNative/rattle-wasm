@@ -3,13 +3,20 @@ import { groupWindow } from "../../examples/groups/http.js";
 import { blockGaps, median, validateBursts } from "./shared-stats.js";
 
 export function validateFormats(run, inputs, variant = "formats") {
-  return validateBursts(run, variant, s => {
+  if (variant === "large") {
+    for (let lane = 0; lane < run.clients; lane++) {
+      const warm = run.samples.filter(s => s.round < 0 && s.lane === lane);
+      assert.equal(new Set(warm.map(s => s.variant)).size, 4);
+    }
+  }
+  const expected = variant === "large" ? cell => inputs[cell].arm : variant;
+  return validateBursts(run, expected, s => {
     const input = inputs[s.cell];
     assert.equal(s.bytes, input.bytes);
     assert.ok(Number.isFinite(s.encodedMs) && s.encodedMs >= 0 && s.encodedMs <= s.readyMs);
     assert.ok(Number.isSafeInteger(s.producerUs) && s.producerUs >= 0);
     assert.ok(typeof s.first === "boolean" && typeof s.reused === "boolean");
-    if (variant === "sizes") return;
+    if (variant === "sizes" || variant === "large") return;
     assert.equal(s.windows, Math.ceil(input.decoded / groupWindow));
     if (input.arm === "gzip") assert.equal(s.spare, "sized");
     else if (input.arm === "compact") assert.ok(["hit", "miss", "sized"].includes(s.spare));
@@ -17,7 +24,7 @@ export function validateFormats(run, inputs, variant = "formats") {
   });
 }
 
-// A complete rotation includes each socket exactly once per format.
+// A complete rotation includes each producer thread once per format.
 // Pair before summarizing, including the time spent producing the body.
 export function pairedTimes(bursts, treatment, control) {
   assert.equal(treatment & ~3, control & ~3);
